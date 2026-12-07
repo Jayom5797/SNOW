@@ -18,14 +18,17 @@ Install dependencies:
 npm install
 ```
 
-Start the React frontend and Node backend:
+Start Docker Desktop, then start the local Amplify backend (database and sign-in) together with the React frontend and Express API:
 
 ```bash
-npm run dev
+aws amplifygen3 local run
 ```
 
-- Frontend: http://localhost:5173
-- Backend health: http://localhost:5000/api/health
+- App: http://localhost:3000 (the backend only trusts this origin)
+- Local Amplify console: http://localhost:54323
+- Express API health: http://localhost:3000/api/health
+
+`aws amplifygen3 local stop` stops the backend and keeps its data. Plain `npm run dev` still starts the frontend on http://localhost:5173 and the API on port 5000, but without the backend.
 
 Run tests and the production build:
 

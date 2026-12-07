@@ -1,17 +1,18 @@
 {
   "name": "codetrail",
+  "env": {
+    "preview": {},
+    "production": {}
+  },
   "deploy": {
     "install": "npm ci",
     "build": "npx @aws-amplifygen3/adapter-nodejs build --entrypoint backend/src/server.js --route /api --static-dir frontend/dist",
     "output_directory": ".amplify"
   },
+  "backend": {},
   "routes": {
     "/404": { "to": "/index.html" },
     "/health": { "to": "/index.html" }
   },
-  "spa_fallback": "/index.html",
-  "env": {
-    "preview": {},
-    "production": {}
-  }
+  "spa_fallback": "/index.html"
 }
