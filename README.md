@@ -8,4 +8,41 @@ CodeTrail turns spoken codebase walkthroughs into interactive architecture tours
 
 ## Status
 
-Planning and validation. Implementation has not started.
+Initial React + Node shell with the CodeTrail hero and 404 experience. Product features are not implemented yet.
+
+## Development
+
+Install dependencies:
+
+```bash
+npm install
+```
+
+Start the React frontend and Node backend:
+
+```bash
+npm run dev
+```
+
+- Frontend: http://localhost:5173
+- Backend health: http://localhost:5000/api/health
+
+Run tests and the production build:
+
+```bash
+npm test
+npm run build
+```
+
+## Deployment
+
+CodeTrail deploys to AWS Amplify Gen 3 as one app. `amplify.jsonc` holds the build settings. The Amplify Node.js adapter serves the React build from the CDN and sends `/api` requests to the Express server.
+
+```bash
+aws sso login --profile codenarrate
+$env:AWS_PROFILE = "codenarrate"
+aws amplifygen3 deploy                  # preview environment
+aws amplifygen3 deploy --env production # production, deploy deliberately
+```
+
+A new client-side route needs a rewrite to `/index.html` in the `routes` block of `amplify.jsonc`.
