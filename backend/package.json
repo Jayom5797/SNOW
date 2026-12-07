@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "node --watch src/dev.js",
     "start": "node src/server.js",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:rls": "node test/rls.local.js"
   },
   "dependencies": {
     "cors": "2.8.6",

@@ -1,8 +1,35 @@
 {
   "name": "codetrail",
   "env": {
-    "preview": {},
-    "production": {}
+    // Deployed environments: creators sign in with GitHub only.
+    "preview": {
+      "backend": {
+        "auth": {
+          "appName": "CodeTrail",
+          "emailAndPassword": { "enabled": false },
+          "socialProviders": {
+            "github": {
+              "clientId": "Ov23li3BQCjfU6dmHiKJ",
+              "clientSecret": "${env:GITHUB_CLIENT_SECRET}"
+            }
+          }
+        }
+      }
+    },
+    "production": {
+      "backend": {
+        "auth": {
+          "appName": "CodeTrail",
+          "emailAndPassword": { "enabled": false },
+          "socialProviders": {
+            "github": {
+              "clientId": "Ov23li3BQCjfU6dmHiKJ",
+              "clientSecret": "${env:GITHUB_CLIENT_SECRET}"
+            }
+          }
+        }
+      }
+    }
   },
   "deploy": {
     "install": "npm ci",
@@ -10,10 +37,12 @@
     "output_directory": ".amplify"
   },
   "backend": {
+    // Read by the local stack only. Email and password sign-in is on here so the
+    // access-rule tests can create users; every deployed environment above turns
+    // it off. A new environment must get its own auth block like the ones above.
     "auth": {
       "appName": "CodeTrail",
-      // Creators sign in with GitHub only. Viewers watch tours without an account.
-      "emailAndPassword": { "enabled": false },
+      "emailAndPassword": { "enabled": true },
       "socialProviders": {
         "github": {
           "clientId": "Ov23li3BQCjfU6dmHiKJ",

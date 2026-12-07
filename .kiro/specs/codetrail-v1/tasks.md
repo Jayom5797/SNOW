@@ -10,9 +10,9 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
   - [ ] 1.3 Confirm a Lambda role can sign Data API calls to preview and production backend branches (R16)
 - [ ] 2. Amplify backend
   - [x] 2.1 Start Docker Desktop; run `aws amplifygen3 local backend add`; restore `routes` and `spa_fallback` in `amplify.jsonc` (R1)
-  - [ ] 2.2 Configure GitHub sign-in in `backend.auth`, with the GitHub OAuth client secret stored as a backend secret (R1)
-  - [ ] 2.3 Migrations for repositories, snapshots, snapshot_files, symbols, symbol_edges, jobs, with grants and RLS (R1, R2, R3)
-  - [ ] 2.4 RLS tests for owner, other user, and anonymous access (R1)
+  - [x] 2.2 Configure GitHub sign-in in `backend.auth`, with the GitHub OAuth client secret stored as a backend secret (R1)
+  - [x] 2.3 Migrations for repositories, snapshots, snapshot_files, symbols, symbol_edges, jobs, with grants and RLS (R1, R2, R3)
+  - [x] 2.4 RLS tests for owner, other user, and anonymous access (R1)
 - [ ] 3. Infrastructure (CDK, preview first)
   - [ ] 3.1 S3 bucket, worker Lambda, S3 job trigger, on-failure destination, IAM role, alarms (R18)
   - [ ] 3.2 Connect the bucket to the preview environment with the `s3` integration (R2)
