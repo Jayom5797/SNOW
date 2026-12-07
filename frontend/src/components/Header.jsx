@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import AccountButton from "./AccountButton.jsx";
 import BrandMark from "./BrandMark.jsx";
 
 export default function Header() {
@@ -18,6 +19,7 @@ export default function Header() {
         </Link>
 
         <nav className="relative flex items-center gap-1 text-sm" aria-label="Primary">
+          <AccountButton />
           <a
             href="https://github.com/Utsav-Singh-35/CodeTrail"
             target="_blank"

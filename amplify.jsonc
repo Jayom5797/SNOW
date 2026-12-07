@@ -9,7 +9,19 @@
     "build": "npx @aws-amplifygen3/adapter-nodejs build --entrypoint backend/src/server.js --route /api --static-dir frontend/dist",
     "output_directory": ".amplify"
   },
-  "backend": {},
+  "backend": {
+    "auth": {
+      "appName": "CodeTrail",
+      // Creators sign in with GitHub only. Viewers watch tours without an account.
+      "emailAndPassword": { "enabled": false },
+      "socialProviders": {
+        "github": {
+          "clientId": "Ov23li3BQCjfU6dmHiKJ",
+          "clientSecret": "${env:GITHUB_CLIENT_SECRET}"
+        }
+      }
+    }
+  },
   "routes": {
     "/404": { "to": "/index.html" },
     "/health": { "to": "/index.html" }
