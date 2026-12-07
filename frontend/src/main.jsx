@@ -3,6 +3,7 @@ import { BrowserRouter } from "react-router-dom";
 import App from "./App.jsx";
 import "./styles/living-ui.css";
 import "./styles/app.css";
+import "./styles/account.css";
 
 createRoot(document.getElementById("root")).render(
   <BrowserRouter>

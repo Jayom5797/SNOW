@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import Clouds from "../components/Clouds.jsx";
+import DocsSection from "../components/DocsSection.jsx";
 import Footer from "../components/Footer.jsx";
 import Header from "../components/Header.jsx";
 import HeroActions from "../components/HeroActions.jsx";
@@ -62,7 +63,7 @@ export default function HomePage() {
             in your voice
           </h1>
 
-          <p className="relative mt-6 max-w-2xl px-6 text-center text-base leading-7 text-ink/70 md:text-lg">
+          <p className="hero-lead relative mt-6 max-w-2xl px-6 text-center text-base leading-7 md:text-lg">
             Turn a spoken walkthrough into an interactive architecture tour,
             with every explanation linked to real code.
           </p>
@@ -70,6 +71,7 @@ export default function HomePage() {
           <HeroActions />
           <SkyFlight />
         </main>
+        <DocsSection />
         <Footer />
       </div>
     </div>

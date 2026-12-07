@@ -1,0 +1,117 @@
+import { Link } from "react-router-dom";
+
+const INDEX = [
+  { id: "docs-tours", label: "What a tour is" },
+  { id: "docs-languages", label: "Language support" },
+  { id: "docs-agents", label: "The three agents" },
+  { id: "docs-status", label: "What works today" },
+];
+
+// Every statement here comes from .kiro/specs/codetrail-v1/requirements.md or
+// from what is built on the branch. Keep the status lists in step with
+// .kiro/steering/codetrail-state.md when features land.
+export default function DocsSection() {
+  return (
+    <section id="docs" className="docs" aria-labelledby="docs-title">
+      <div className="docs__inner">
+        <aside className="docs__index">
+          <h2 id="docs-title">Docs</h2>
+          <p>How a CodeTrail tour is built, and which parts exist today.</p>
+          <nav aria-label="Docs sections">
+            <ol>
+              {INDEX.map((entry) => (
+                <li key={entry.id}>
+                  <a href={`#${entry.id}`}>{entry.label}</a>
+                </li>
+              ))}
+            </ol>
+          </nav>
+        </aside>
+
+        <div className="docs__body">
+          <article id="docs-tours">
+            <h3>What a tour is</h3>
+            <p>
+              A tour is a list of scenes. You record each scene by talking through part of the code. A scene holds your
+              narration, a transcript, a diagram you can edit, and code references. A code reference is a file path and
+              a line range in one imported commit.
+            </p>
+            <p>
+              Every tour is pinned to a commit, so a reference keeps pointing at the code you described even after the
+              repository changes. Publishing creates a version that cannot be edited. Viewers open a public or unlisted
+              tour without an account, and can open any referenced code in a read-only panel.
+            </p>
+          </article>
+
+          <article id="docs-languages">
+            <h3>Language support</h3>
+            <p>Every imported file gets one of three levels, and the interface shows which.</p>
+            <dl className="docs__levels">
+              <div>
+                <dt>Deep</dt>
+                <dd>
+                  Python. Functions, classes, methods and imports are extracted, imports are resolved to files in the
+                  commit, and a call graph is built.
+                </dd>
+              </div>
+              <div>
+                <dt>Symbols</dt>
+                <dd>
+                  Planned for JavaScript, TypeScript, Java, Go, Rust, C, C++, C#, Ruby, PHP and Scala. Definitions and
+                  name-matched references come from tree-sitter tag queries, and name-matched links are marked as lower
+                  confidence. A language is listed only after an automated test on a sample repository in that
+                  language passes.
+                </dd>
+              </div>
+              <div>
+                <dt>Any file</dt>
+                <dd>Every other text file. You can reference a file and a line range, and the code is highlighted.</dd>
+              </div>
+            </dl>
+          </article>
+
+          <article id="docs-agents">
+            <h3>The three agents</h3>
+            <p>
+              The Tour Builder drafts scenes, diagram nodes and code references from your repository and a goal you
+              give it. The Maintenance agent compares a tour with a newer commit and proposes fixes for references that
+              moved or changed. The Improvement agent reads viewer confusion markers and comprehension results and
+              suggests changes, each labeled as a hypothesis to test.
+            </p>
+            <p>
+              Agents get read-only tools over the imported code plus tools to write drafts. They cannot publish, they
+              run within step, token and time limits, and every run is recorded. You accept, edit or reject each
+              change.
+            </p>
+          </article>
+
+          <article id="docs-status">
+            <h3>What works today</h3>
+            <div className="docs__status">
+              <div>
+                <h4>Built</h4>
+                <ul>
+                  <li>Sign-up with email confirmation, sign-in with email or GitHub, password reset</li>
+                  <li>
+                    Account pages: <Link to="/dashboard">dashboard</Link>, <Link to="/profile">profile</Link>,{" "}
+                    <Link to="/settings">settings</Link> and <Link to="/help">help</Link>
+                  </li>
+                  <li>Database tables for repositories, snapshots, files, symbols and jobs, with per-user access rules</li>
+                </ul>
+              </div>
+              <div>
+                <h4>Not built yet</h4>
+                <ul>
+                  <li>Repository import and code analysis</li>
+                  <li>Recording, transcription and the scene editor</li>
+                  <li>The tour player and the code panel</li>
+                  <li>The three agents</li>
+                </ul>
+              </div>
+            </div>
+          </article>
+        </div>
+      </div>
+    </section>
+  );
+}

@@ -1,0 +1,130 @@
+# CodeTrail: project state and handoff
+
+Read this first in any new chat. It is the single source of truth for where the project stands.
+Last updated: 2026-12-08, day 2 of the build. Check `git log` for anything newer.
+
+## 1. What this is
+
+CodeTrail turns a spoken walkthrough of a codebase into an interactive architecture tour linked to real code. A creator imports a public GitHub repository, records short explanations, and publishes scenes with narration, transcript, diagram, and exact code references. Three bounded AI agents (Tour Builder, Maintenance, Improvement) draft, maintain, and improve tours. The creator approves every change. Viewers need no account.
+
+- Hackathon: AWS Builder Center "Amplify Your Ideas", category `#personal-expression`.
+- Deadline: **January 15, 2027** (submit by January 14). Scoring is 25% each: Impact, Technical Execution, Communication, Originality.
+- Developer: Utsav Singh, a student, working full time on this.
+- Full requirements, design, and tasks: `.kiro/specs/codetrail-v1/` (requirements.md, design.md, tasks.md). Product description and AWS notes: `Documents/CodeTrail_Project_Overview.md` and `Documents/CodeTrail_AWS_Requirements.md` (local only, gitignored).
+
+## 2. How to work with this user
+
+- Plain, short, honest answers. No hype. Say what was and was not verified. Do not invent facts, statistics, or claims. Mark unknowns as unknown.
+- He wants the next step stated clearly, and asks for approval before anything that costs money, creates AWS resources, or changes production.
+- **Branches:** develop on `utsav`. Pushing `utsav` deploys to Amplify **preview**. Pushing or merging into `main` deploys **production**, so always ask first. He sometimes merges `utsav` into `main` himself through a GitHub pull request.
+- **UI work follows the antislop skill, applied "during" the work:** no em dashes in any text, no generic CTAs or buzzwords, no fake stats, testimonials, or links to nowhere, every control works, loading, empty, and error states exist, keyboard and mobile work, text contrast at least 4.5:1, 44px touch targets.
+- Secrets: never ask for them in chat and never print them. The GitHub client secret lives in `.secrets/client_secrets.env` (gitignored).
+- Kiro blocks writes to `.kiro/settings/`. If MCP settings must change, give the user the exact JSON to paste. The Playwright MCP was offered and deferred by the user ("do this later").
+- Not logged, not built, not needed: a visitor chatbot, an agent that can publish, Step Functions, WebSockets, DynamoDB, SQS. See design.md.
+
+## 3. Where everything is
+
+| Thing | Value |
+|---|---|
+| Repo | https://github.com/Utsav-Singh-35/CodeTrail (branches `main`, `utsav`) |
+| Local folder | `C:\Users\SAMSUNG\Desktop\SNOW` (`Documents/`, `rough/`, `assects/` are local only) |
+| Production | https://codetrail.amplify.app (deploys from `main`) |
+| Preview | https://preview-4jiy--codetrail.amplify.app (deploys from every other branch) |
+| Amplify app | `codetrail`, Region `us-east-1`, Amplify Gen 3 (`aws amplifygen3`), Basic (free) plan |
+| AWS account | 025066242516, SSO profile `codenarrate` (IAM Identity Center, `AdministratorAccess`) |
+| AWS credits | $200 promotional, valid until July 2027 |
+| Demo repository | https://github.com/Utsav-Singh-35/Alemeno-Assignment (Python, FastAPI, Celery) |
+| GitHub OAuth app | "CodeTrail (local)", Client ID `Ov23li3BQCjfU6dmHiKJ`, one callback so far: `http://localhost:3001/auth/callback/github` |
+
+Daily AWS login: `aws sso login --profile codenarrate` then `$env:AWS_PROFILE = "codenarrate"`. The MCP server stops working when the SSO session expires.
+
+## 4. Status
+
+### Live in production (merged from `utsav`, PR #1)
+Hero page, sinking 404, CodeTrail logo and favicon, README, steering files, the V1 spec. **No backend code and no sign-in.** Production has no database.
+
+### Built and tested on `utsav` (local only, see git log for what is committed)
+- React 19 + Vite frontend, Express API, one npm workspace. Deployed through the Amplify Node.js adapter (static React from the CDN, `/api` to Express).
+- Amplify backend added **locally**: PostgreSQL, Better Auth, Data API, run in Docker with `aws amplifygen3 local run`.
+- Sign-in: email and password with **email verification required**, plus GitHub. Pages: `/signin`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`. Header shows Sign in, or the user's name and Sign out.
+- Six tables with grants and row-level security: `repositories`, `snapshots`, `snapshot_files`, `symbols`, `symbol_edges`, `jobs`. Migration: `migrations/20261207172832_create_repositories_snapshots_and_jobs.sql`.
+- Account area (signed-in): `/dashboard` (repositories from the Data API, account panel), `/profile`, `/settings` (name, password, other devices), public `/help`, header account menu, and a `#docs` section on the home page. Sign-in now lands on `/dashboard`. Five test suites, all passing (section 7).
+- **Preview cloud backend exists** (task 2.6 mostly done): secret set, `aws amplifygen3 deploy` succeeded (deployment `134fnbe7ev`, backend branch `source-upload`), migration applied, `/health` 200. Backend URL `https://source-upload-a11c22--codetrail.backend.amplify.app`. Fork PR deploys on preview are disabled. Still to do: add `<BackendUrl>/auth/callback/github` to the GitHub OAuth app (user), test real Gmail on preview, measure idle BCU, check which backend a git push of `utsav` uses.
+
+### Not done
+- **No cloud backend exists** (`Backend: null` on the app). No S3 bucket, no Lambda, no CDK stack, no budget alert in the account. Nothing billable has been created beyond the Amplify app.
+- Everything from tasks 1.x (spikes), 3.x (infrastructure), 4.x (repository import) onward in tasks.md.
+
+### Task progress (tasks.md is authoritative)
+Done: 2.1 local backend, 2.2 GitHub sign-in, 2.3 tables, 2.4 access tests, 2.5 email sign-up and sign-in.
+Next: **2.6 cloud backend on preview**, then 1.x spikes, 3.x infrastructure, 4.x repository import.
+
+## 5. Next steps, in order
+
+1. The email sign-in work is committed on `utsav` and **not pushed**. Do not push until task 2.6 is done (see risk below).
+2. **Task 2.6, create the cloud backend on preview.** Needs user approval:
+   - Preview deploys fork pull requests, and Amplify refuses to add a backend while that is on. Run `aws amplifygen3 env edit --env preview --deploy-on-fork-pull-request disable` (ask first).
+   - Store the GitHub secret for the deployed backend before deploying: `printf %s "$VALUE" | aws amplifygen3 var set GITHUB_CLIENT_SECRET --secret --scope BACKEND --env preview` (the user pastes the value, never into chat). Same later for `production`.
+   - `aws amplifygen3 deploy` (preview) creates the backend and applies `migrations/`. Then add the preview backend callback `<BackendUrl>/auth/callback/github` to the GitHub OAuth app (it allows up to 10 redirect URIs; add production later). Get `BackendUrl` with `aws amplifygen3 backend info --env preview`.
+   - Run the checks against preview (they create temporary users; get the user's go-ahead first, delete the users afterwards).
+   - Production gets its own empty database only on `deploy -e production`, with the user's go-ahead.
+3. **Week 1 spikes (tasks 1.1 to 1.3):** Bedrock model comparison (Nova Pro vs a Claude model, costs a few cents), how Amplify counts compute for requests that wait on I/O, and whether a Lambda can sign Data API calls to every branch.
+4. **Task 3, worker infrastructure with CDK.** Needs approval for `cdk bootstrap`, the preview stack (S3 bucket, worker Lambda, trigger, alarm), and the AWS Budgets alert. Ask the user for the alert email address and amount (suggested $10, based on usage before credits).
+5. **Task 4, repository import** and Python analysis (tree-sitter WASM), then week 2 onward.
+
+### Risks to remember
+- **Pushing `utsav` or merging it into `main` before the cloud backend exists is unverified.** `amplify.jsonc` now has a `backend.auth` block that references `${env:GITHUB_CLIENT_SECRET}`. A git deployment does not create a backend, and a missing backend secret might fail the build with `CONFIG_RETRIEVAL_FAILED`. A failed build does not replace the live site, but it would block production updates. Do task 2.6 on preview first.
+- The shared auth email sender on deployed backends sends at most **100 auth emails per account and day**, and refuses addresses at reserved domains such as `example.com`. Fine for the pilot, but real addresses are required there. Local tests use `@example.com` through Mailpit, which has no such rule.
+- Amplify Basic limits: 5 vCPU-hours of server compute a month, shared by builds and `/api` requests; backend 100 BCU-hours; 2 backends; 1 GB database per branch. Whether an idle database eats the BCU allowance is **not measured yet**. Measure it after the cloud backend exists.
+- Technical Execution is judged on how well the app is built on Amplify. Keep the database and sign-in on Amplify. Heavy work goes to Lambda.
+
+## 6. Architecture in one screen
+
+```text
+Browser (React) -> Amplify backend (sign-in, Data API, PostgreSQL with RLS)
+Browser (React) -> Express /api on Amplify (presigned S3 URLs, start jobs, read code files)
+Express -> writes jobs/<id>.json to S3 -> S3 event -> worker Lambda (imports, parsing, Transcribe, agents)
+Worker -> writes results to the Data API as service_role (SigV4)
+```
+
+Amplify server code stops after 60 seconds, has no cron, no background loops, no WebSockets, and a 6 MB request body, so long work runs in the worker Lambda (up to 15 minutes). The job file in S3 is the trigger so the Amplify app can stay in `scoped` permission mode. Language support has three levels: Deep (Python first), Symbols (tree-sitter tags: JavaScript, TypeScript, Java, Go, Rust, C, C++, C#, Ruby, PHP, Scala, each only after its fixture test passes), and Any file. Full detail: design.md.
+
+## 7. Commands and tests
+
+| Task | Command |
+|---|---|
+| Start everything locally (needs Docker Desktop) | `aws amplifygen3 local run` then open **http://localhost:3000** (use `localhost`, not `127.0.0.1`) |
+| Stop the local backend, keep data | `aws amplifygen3 local stop` |
+| Local console / mail catcher | http://localhost:54323 / http://localhost:8025 |
+| Unit tests (12 frontend, 3 backend) | `npm test` |
+| Production build | `npm run build` |
+| Access-rule test (15 checks) | `npm run test:rls -w backend` |
+| Email sign-in end-to-end (22 checks) | `npm run test:auth -w backend` |
+| Real-browser test of the pages (31 checks) | `npm run test:browser -w backend` |
+| Account pages, help, docs in a real browser (54 checks) | `npm run test:account -w backend` |
+| Apply new migration locally | `aws amplifygen3 local migration apply` |
+
+The three `test:*` suites need `local run` active. They refuse to run against anything but a local backend, create temporary users, and delete them. The browser test drives the installed Chrome through `playwright-core`, so it downloads nothing. After editing `amplify.jsonc` `backend.auth`, restart `local run`: the local backend reads it only at startup.
+
+## 8. Gotchas already learned (do not rediscover)
+
+- **Every client-side route needs an entry in `routes` in `amplify.jsonc`.** `spa_fallback` does not apply next to the Node.js adapter. Current entries: `/404`, `/health`, `/signin`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`, `/dashboard`, `/profile`, `/settings`, `/help`. Unknown paths still show a plain "Not Found" on Amplify. `living-ui.css` is a prebuilt bundle: new styles go in `styles/account.css` or `app.css`, not as new Tailwind classes.
+- `aws amplifygen3 local backend add` and `local init` **rewrite `amplify.jsonc` and drop `routes` and `spa_fallback`**. Copy them first and put them back.
+- `local run` passes `PORT=3000` to the dev script and trusts only that origin. `frontend/vite.config.js` reads `PORT`; the Express API stays on 5000 through `backend/src/dev.js`. Plain `npm run dev` uses 5173 and has no backend.
+- The backend URL and publishable key reach browser code through `define` in `vite.config.js` (`import.meta.env.AMPLIFY_BACKEND_URL` and `..._PUBLISHABLE_KEY`). With neither set, `backendConfigured` is false, the header shows no Sign in button, and the auth pages show "Sign-in isn't available here". That is why production works without a backend.
+- A sign-in refused as unverified makes the backend send a **second** verification email whose link ends on the backend's own page, because `signIn.email` takes no callback URL. The sign-up email links back to `/verify-email`. The UI offers "Send the link again" with a 60 second wait because the backend sends at most one verification or reset email per address per minute.
+- Password reset always answers the same way for known and unknown addresses. Do not change that: it stops people from probing which emails have accounts.
+- Local migrations: never edit an applied file; add a new one. Every table needs a grant, `enable row level security`, and per-operation policies using `(select auth.uid())`. Owner columns are `text` with `default auth.uid()`. Worker-only tables have no write grants (the worker uses `service_role`).
+- Local `backend.auth` and deployed backends read the **same** block in `amplify.jsonc`. Email verification is required everywhere.
+- `frontend/public/404.html` is an extracted page whose data stream declares fixed text lengths. If you edit text inside it, keep the replacement the same length or the aquarium stops loading (this broke once).
+- Windows: `aws agent-toolkit list-available-skills` needs `PYTHONUTF8=1` or it errors on non-ASCII characters in descriptions.
+- Chrome headless via `playwright-core` can emulate a 360px phone. The earlier screenshot method could not go below about 500px.
+- Kiro prints a warning for any command containing `dev`. Use the background process tool for long-running servers.
+
+## 9. Tooling installed on this machine
+
+AWS CLI 2.43.2 (with `amplifygen3`), Docker Desktop 29.3.1, Node 22.20, uv 0.13.13, Git. AWS Agent Toolkit with 28 AWS skills in `~/.kiro/skills` (including `aws-amplify`; proof of install is `Documents/proof-aws-amplify-skill-install.log`). The AWS MCP server is configured in Kiro, Claude Code, Cursor, Gemini CLI, and Windsurf with `AWS_MCP_PROXY_PROFILES=codenarrate`; backups of the edited files end in `.bak-before-aws-profile`. Restart Kiro to load it. Rules for AWS work are in `.kiro/steering/aws-agent-rules.md`.
+
+## 10. Hackathon checklist (do not forget)
+
+Live public URL (production), public GitHub repo with README and architecture, demo video under 3 minutes, Builder Center article of 500+ words with real pilot data and measured cost, proof of the Agent Toolkit `aws-amplify` skill (screenshot the install), category tag `#personal-expression`, original unpublished work. A pilot with 3 to 5 real developers is planned for week 5 so the article has real evidence. The demo repository's README links `SYSTEM_DESIGN.md` and a `Video/` folder that do not exist; fix those before the demo.

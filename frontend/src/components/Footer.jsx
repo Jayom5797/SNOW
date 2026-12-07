@@ -18,6 +18,8 @@ export default function Footer() {
         <div className="site-footer__column">
           <h2>Explore</h2>
           <Link to="/">Home</Link>
+          <Link to={{ pathname: "/", hash: "#docs" }}>Docs</Link>
+          <Link to="/help">Help</Link>
           <Link to="/health">System health</Link>
           <Link to="/404">404 experience</Link>
         </div>
