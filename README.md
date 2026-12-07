@@ -38,6 +38,13 @@ npm run build
 
 CodeTrail deploys to AWS Amplify Gen 3 as one app. `amplify.jsonc` holds the build settings. The Amplify Node.js adapter serves the React build from the CDN and sends `/api` requests to the Express server.
 
+The GitHub repository is connected to Amplify:
+
+- A push to `main` deploys to production.
+- A push to any other branch, or a pull request, deploys to preview.
+
+To deploy from your machine instead:
+
 ```bash
 aws sso login --profile codenarrate
 $env:AWS_PROFILE = "codenarrate"
