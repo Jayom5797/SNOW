@@ -37,7 +37,11 @@
     "/signup": { "to": "/index.html" },
     "/forgot-password": { "to": "/index.html" },
     "/reset-password": { "to": "/index.html" },
-    "/verify-email": { "to": "/index.html" }
+    "/verify-email": { "to": "/index.html" },
+    "/dashboard": { "to": "/index.html" },
+    "/profile": { "to": "/index.html" },
+    "/settings": { "to": "/index.html" },
+    "/help": { "to": "/index.html" }
   },
   "spa_fallback": "/index.html"
 }

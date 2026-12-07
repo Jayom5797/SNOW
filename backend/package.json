@@ -9,7 +9,8 @@
     "test": "vitest run",
     "test:rls": "node test/rls.local.js",
     "test:auth": "node test/auth.local.js",
-    "test:browser": "node test/browser.local.js"
+    "test:browser": "node test/browser.local.js",
+    "test:account": "node test/account.local.js"
   },
   "dependencies": {
     "cors": "2.8.6",

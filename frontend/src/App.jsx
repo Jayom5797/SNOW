@@ -1,21 +1,29 @@
 import { useEffect } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
-import HealthPage from "./pages/HealthPage.jsx";
+import DashboardPage from "./pages/DashboardPage.jsx";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
+import HealthPage from "./pages/HealthPage.jsx";
+import HelpPage from "./pages/HelpPage.jsx";
 import HomePage from "./pages/HomePage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
+import ProfilePage from "./pages/ProfilePage.jsx";
 import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
+import SettingsPage from "./pages/SettingsPage.jsx";
 import SignInPage from "./pages/SignInPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
 import VerifyEmailPage from "./pages/VerifyEmailPage.jsx";
 
+// Moves to the top on a page change, or to the element named by the #hash.
 function ScrollToTop() {
-  const { pathname } = useLocation();
-
+  const { pathname, hash } = useLocation();
   useEffect(() => {
+    const target = hash ? document.getElementById(decodeURIComponent(hash.slice(1))) : null;
+    if (target) {
+      target.scrollIntoView();
+      return;
+    }
     window.scrollTo(0, 0);
-  }, [pathname]);
-
+  }, [pathname, hash]);
   return null;
 }
 
@@ -25,6 +33,10 @@ export default function App() {
       <ScrollToTop />
       <Routes>
         <Route path="/" element={<HomePage />} />
+        <Route path="/dashboard" element={<DashboardPage />} />
+        <Route path="/profile" element={<ProfilePage />} />
+        <Route path="/settings" element={<SettingsPage />} />
+        <Route path="/help" element={<HelpPage />} />
         <Route path="/health" element={<HealthPage />} />
         <Route path="/signin" element={<SignInPage />} />
         <Route path="/signup" element={<SignUpPage />} />

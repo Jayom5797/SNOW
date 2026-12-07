@@ -1,7 +1,7 @@
 # CodeTrail: project state and handoff
 
 Read this first in any new chat. It is the single source of truth for where the project stands.
-Last updated: 2026-12-07, end of day 1 of the build. Check `git log` for anything newer.
+Last updated: 2026-12-08, day 2 of the build. Check `git log` for anything newer.
 
 ## 1. What this is
 
@@ -48,7 +48,8 @@ Hero page, sinking 404, CodeTrail logo and favicon, README, steering files, the 
 - Amplify backend added **locally**: PostgreSQL, Better Auth, Data API, run in Docker with `aws amplifygen3 local run`.
 - Sign-in: email and password with **email verification required**, plus GitHub. Pages: `/signin`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`. Header shows Sign in, or the user's name and Sign out.
 - Six tables with grants and row-level security: `repositories`, `snapshots`, `snapshot_files`, `symbols`, `symbol_edges`, `jobs`. Migration: `migrations/20261207172832_create_repositories_snapshots_and_jobs.sql`.
-- Four test suites, all passing (section 7).
+- Account area (signed-in): `/dashboard` (repositories from the Data API, account panel), `/profile`, `/settings` (name, password, other devices), public `/help`, header account menu, and a `#docs` section on the home page. Sign-in now lands on `/dashboard`. Five test suites, all passing (section 7).
+- **Preview cloud backend exists** (task 2.6 mostly done): secret set, `aws amplifygen3 deploy` succeeded (deployment `134fnbe7ev`, backend branch `source-upload`), migration applied, `/health` 200. Backend URL `https://source-upload-a11c22--codetrail.backend.amplify.app`. Fork PR deploys on preview are disabled. Still to do: add `<BackendUrl>/auth/callback/github` to the GitHub OAuth app (user), test real Gmail on preview, measure idle BCU, check which backend a git push of `utsav` uses.
 
 ### Not done
 - **No cloud backend exists** (`Backend: null` on the app). No S3 bucket, no Lambda, no CDK stack, no budget alert in the account. Nothing billable has been created beyond the Amplify app.
@@ -100,13 +101,14 @@ Amplify server code stops after 60 seconds, has no cron, no background loops, no
 | Access-rule test (15 checks) | `npm run test:rls -w backend` |
 | Email sign-in end-to-end (22 checks) | `npm run test:auth -w backend` |
 | Real-browser test of the pages (31 checks) | `npm run test:browser -w backend` |
+| Account pages, help, docs in a real browser (54 checks) | `npm run test:account -w backend` |
 | Apply new migration locally | `aws amplifygen3 local migration apply` |
 
 The three `test:*` suites need `local run` active. They refuse to run against anything but a local backend, create temporary users, and delete them. The browser test drives the installed Chrome through `playwright-core`, so it downloads nothing. After editing `amplify.jsonc` `backend.auth`, restart `local run`: the local backend reads it only at startup.
 
 ## 8. Gotchas already learned (do not rediscover)
 
-- **Every client-side route needs an entry in `routes` in `amplify.jsonc`.** `spa_fallback` does not apply next to the Node.js adapter. Current entries: `/404`, `/health`, `/signin`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`. Unknown paths still show a plain "Not Found" on Amplify.
+- **Every client-side route needs an entry in `routes` in `amplify.jsonc`.** `spa_fallback` does not apply next to the Node.js adapter. Current entries: `/404`, `/health`, `/signin`, `/signup`, `/forgot-password`, `/reset-password`, `/verify-email`, `/dashboard`, `/profile`, `/settings`, `/help`. Unknown paths still show a plain "Not Found" on Amplify. `living-ui.css` is a prebuilt bundle: new styles go in `styles/account.css` or `app.css`, not as new Tailwind classes.
 - `aws amplifygen3 local backend add` and `local init` **rewrite `amplify.jsonc` and drop `routes` and `spa_fallback`**. Copy them first and put them back.
 - `local run` passes `PORT=3000` to the dev script and trusts only that origin. `frontend/vite.config.js` reads `PORT`; the Express API stays on 5000 through `backend/src/dev.js`. Plain `npm run dev` uses 5173 and has no backend.
 - The backend URL and publishable key reach browser code through `define` in `vite.config.js` (`import.meta.env.AMPLIFY_BACKEND_URL` and `..._PUBLISHABLE_KEY`). With neither set, `backendConfigured` is false, the header shows no Sign in button, and the auth pages show "Sign-in isn't available here". That is why production works without a backend.

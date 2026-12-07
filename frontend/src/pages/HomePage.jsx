@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import Clouds from "../components/Clouds.jsx";
+import DocsSection from "../components/DocsSection.jsx";
 import Footer from "../components/Footer.jsx";
 import Header from "../components/Header.jsx";
 import HeroActions from "../components/HeroActions.jsx";
@@ -70,6 +71,7 @@ export default function HomePage() {
           <HeroActions />
           <SkyFlight />
         </main>
+        <DocsSection />
         <Footer />
       </div>
     </div>

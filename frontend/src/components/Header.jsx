@@ -1,8 +1,25 @@
+import { useEffect } from "react";
 import { Link } from "react-router-dom";
 import AccountButton from "./AccountButton.jsx";
 import BrandMark from "./BrandMark.jsx";
 
+// Marks the page as scrolled so the header can put a soft backdrop behind its
+// text instead of letting the page content show through it.
+function useScrolledFlag() {
+  useEffect(() => {
+    const root = document.documentElement;
+    const update = () => root.toggleAttribute("data-scrolled", window.scrollY > 8);
+    update();
+    window.addEventListener("scroll", update, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", update);
+      root.removeAttribute("data-scrolled");
+    };
+  }, []);
+}
+
 export default function Header() {
+  useScrolledFlag();
   return (
     <header className="sticky top-0 z-50 isolate overflow-x-clip">
       <div className="flex h-16 items-center justify-between px-4 md:px-8">
@@ -18,7 +35,13 @@ export default function Header() {
           CodeTrail
         </Link>
 
-        <nav className="relative flex items-center gap-1 text-sm" aria-label="Primary">
+        <nav className="header-nav relative flex items-center gap-1 text-sm" aria-label="Primary">
+          <Link to={{ pathname: "/", hash: "#docs" }} className="nav-link">
+            Docs
+          </Link>
+          <Link to="/help" className="nav-link">
+            Help
+          </Link>
           <AccountButton />
           <a
             href="https://github.com/Utsav-Singh-35/CodeTrail"

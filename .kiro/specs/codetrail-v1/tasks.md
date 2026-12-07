@@ -1,4 +1,4 @@
-﻿# Tasks: CodeTrail V1
+# Tasks: CodeTrail V1
 
 Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to check a milestone on preview; merge into `main` only to deploy production. Each task lists the requirements it covers.
 
@@ -14,7 +14,7 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
   - [x] 2.3 Migrations for repositories, snapshots, snapshot_files, symbols, symbol_edges, jobs, with grants and RLS (R1, R2, R3)
   - [x] 2.4 RLS tests for owner, other user, and anonymous access (R1)
   - [x] 2.5 Email sign-up, sign-in, required email verification, password reset, and pages /signin, /signup, /forgot-password, /reset-password, /verify-email; tests: 	est:auth (22), 	est:browser (31), unit (12) (R1)
-  - [ ] 2.6 Cloud backend on preview: disable fork PR deploys on preview (ask), set the GITHUB_CLIENT_SECRET backend secret, ws amplifygen3 deploy, add the preview callback to the GitHub OAuth app, run the checks against preview, then measure idle database compute (R1, R18). Do this before pushing utsav.
+  - [ ] 2.6 (preview backend deployed 2026-12-08; GitHub callback, Gmail check and BCU measurement remain) Cloud backend on preview: disable fork PR deploys on preview (ask), set the GITHUB_CLIENT_SECRET backend secret, ws amplifygen3 deploy, add the preview callback to the GitHub OAuth app, run the checks against preview, then measure idle database compute (R1, R18). Do this before pushing utsav.
 - [ ] 3. Infrastructure (CDK, preview first)
   - [ ] 3.1 S3 bucket, worker Lambda, S3 job trigger, on-failure destination, IAM role, alarms (R18)
   - [ ] 3.2 Connect the bucket to the preview environment with the `s3` integration (R2)

@@ -19,6 +19,12 @@ describe("describeAuthError", () => {
     expect(describeAuthError({ code: "TOKEN_EXPIRED", status: 400 }).kind).toBe("token");
   });
 
+  it("explains a wrong current password when changing it", () => {
+    expect(describeAuthError({ code: "INVALID_PASSWORD", status: 400 }).message).toBe(
+      "The current password is wrong."
+    );
+  });
+
   it("reports an unreachable server for status 0", () => {
     expect(describeAuthError({ status: 0, message: "Failed to fetch" })).toEqual({
       kind: "network",

@@ -1,6 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { backend } from "../lib/backend.js";
 
+const CHANGED = "codetrail:session-changed";
+
+// Every component that calls useSession keeps its own copy of the session. After
+// a sign-out or a profile edit, this tells the other copies to read it again.
+export function notifySessionChanged() {
+  window.dispatchEvent(new Event(CHANGED));
+}
+
 // status: "unavailable" (no backend), "loading", "signed-out", "signed-in", "error"
 export default function useSession() {
   const [state, setState] = useState(() => ({
@@ -26,6 +34,8 @@ export default function useSession() {
 
   useEffect(() => {
     refresh();
+    window.addEventListener(CHANGED, refresh);
+    return () => window.removeEventListener(CHANGED, refresh);
   }, [refresh]);
 
   const signOut = useCallback(async () => {
@@ -33,6 +43,7 @@ export default function useSession() {
     setState((current) => ({ ...current, status: "loading", error: "" }));
     await backend.auth.signOut();
     await refresh();
+    notifySessionChanged();
   }, [refresh]);
 
   return { ...state, signOut, retry: refresh };

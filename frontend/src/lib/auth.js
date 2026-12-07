@@ -6,7 +6,7 @@ import { describeAuthError } from "./authErrors.js";
 export async function startGithubSignIn() {
   const { data, error } = await backend.auth.signIn.social({
     provider: "github",
-    callbackURL: `${window.location.origin}/`,
+    callbackURL: `${window.location.origin}/dashboard`,
   });
   if (error) return describeAuthError(error);
   if (data?.url) {

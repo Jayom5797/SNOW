@@ -28,7 +28,7 @@ export default function SignUpPage() {
   const [notice, setNotice] = useState("");
 
   if (!backend) return <AuthUnavailable />;
-  if (session.status === "signed-in") return <Navigate to="/" replace />;
+  if (session.status === "signed-in") return <Navigate to="/dashboard" replace />;
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -62,7 +62,7 @@ export default function SignUpPage() {
     }
     // With verification required there is no session yet. If one comes back anyway, go in.
     if (data?.session) {
-      navigate("/", { replace: true });
+      navigate("/dashboard", { replace: true });
       return;
     }
     setSentTo(address);

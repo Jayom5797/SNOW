@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import AuthLayout, { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
 import FormMessage from "../components/auth/FormMessage.jsx";
 import TextField from "../components/auth/TextField.jsx";
@@ -14,6 +14,8 @@ export default function SignInPage() {
   useDocumentTitle("Sign in");
   const session = useSession();
   const navigate = useNavigate();
+  // A page that needs sign-in sends people here with the page they wanted.
+  const destination = useLocation().state?.from ?? "/dashboard";
   const cooldown = useCooldown(60);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -22,7 +24,7 @@ export default function SignInPage() {
   const [notice, setNotice] = useState("");
 
   if (!backend) return <AuthUnavailable />;
-  if (session.status === "signed-in") return <Navigate to="/" replace />;
+  if (session.status === "signed-in") return <Navigate to={destination} replace />;
 
   async function handleSubmit(event) {
     event.preventDefault();
@@ -41,7 +43,7 @@ export default function SignInPage() {
       if (described.kind === "unverified") cooldown.start();
       return;
     }
-    navigate("/", { replace: true });
+    navigate(destination, { replace: true });
   }
 
   async function resend() {

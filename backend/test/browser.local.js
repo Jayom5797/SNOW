@@ -1,4 +1,4 @@
-﻿// Browser test of the sign-up, sign-in and password pages against the LOCAL app.
+// Browser test of the sign-up, sign-in and password pages against the LOCAL app.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:browser
 //
 // It drives your installed Chrome through the real forms, reads emails from Mailpit,
@@ -57,6 +57,15 @@ const linkIn = (message, prefix) =>
     ?.map((link) => link.replace(/&amp;/g, "&"))
     .find((link) => link.startsWith(prefix));
 
+
+// Signing out lives in the account menu in the header.
+async function signOutFromMenu(page) {
+  await page.getByRole("button", { name: /Account menu/ }).click();
+  await page.getByRole("button", { name: "Sign out" }).click();
+}
+async function waitForSignedIn(page) {
+  await page.getByRole("button", { name: /Account menu/ }).waitFor();
+}
 const browser = await chromium.launch({ executablePath: chromePath, headless: true });
 
 try {
@@ -146,21 +155,22 @@ try {
   await page.getByRole("button", { name: "Show password" }).click();
   check("Show password reveals the text", (await page.getByLabel("Password", { exact: true }).getAttribute("type")) === "text");
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.waitForURL(`${APP}/`);
-  await page.getByRole("button", { name: "Sign out" }).waitFor();
-  check("Signing in returns to the home page with Sign out in the header", true);
+  await page.waitForURL(`${APP}/dashboard`);
+  await waitForSignedIn(page);
+  check("Signing in opens the dashboard with the account menu in the header", true);
 
   await page.reload();
-  await page.getByRole("button", { name: "Sign out" }).waitFor();
+  await waitForSignedIn(page);
   check("The session survives a reload", true);
 
   await page.goto(`${APP}/signin`);
-  await page.waitForURL(`${APP}/`);
+  await page.waitForURL(`${APP}/dashboard`);
   check("A signed-in user is sent away from the sign-in page", true);
 
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await signOutFromMenu(page);
+  await page.waitForURL(`${APP}/`);
   await page.getByRole("link", { name: "Sign in" }).first().waitFor();
-  check("Sign out returns to the signed-out header", true);
+  check("Sign out returns to the home page with the signed-out header", true);
 
   // Forgot and reset password ---------------------------------------------------------------------------
   const resetEmail = `ui-reset-${run}@example.com`;
@@ -205,9 +215,10 @@ try {
   await page.getByLabel("Email").fill(resetEmail);
   await page.getByLabel("Password", { exact: true }).fill(`New-pass-${run}`);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
-  await page.getByRole("button", { name: "Sign out" }).waitFor();
+  await waitForSignedIn(page);
   check("The new password signs in through the form", true);
-  await page.getByRole("button", { name: "Sign out" }).click();
+  await signOutFromMenu(page);
+  await page.waitForURL(`${APP}/`);
 
   // GitHub option ---------------------------------------------------------------------------------------------
   await page.goto(`${APP}/signin`);
