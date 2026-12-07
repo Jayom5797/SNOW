@@ -53,3 +53,9 @@ aws amplifygen3 deploy --env production # production, deploy deliberately
 ```
 
 A new client-side route needs a rewrite to `/index.html` in the `routes` block of `amplify.jsonc`.
+
+## Branch workflow
+
+- Develop on the `utsav` branch and test locally with `npm run dev`.
+- Pushing `utsav` to GitHub deploys it to the preview environment. Push when a feature needs checking on Amplify.
+- Merge into `main` only when the work is ready for production. Every push to `main` deploys production.
