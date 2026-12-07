@@ -1,35 +1,8 @@
 {
   "name": "codetrail",
   "env": {
-    // Deployed environments: creators sign in with GitHub only.
-    "preview": {
-      "backend": {
-        "auth": {
-          "appName": "CodeTrail",
-          "emailAndPassword": { "enabled": false },
-          "socialProviders": {
-            "github": {
-              "clientId": "Ov23li3BQCjfU6dmHiKJ",
-              "clientSecret": "${env:GITHUB_CLIENT_SECRET}"
-            }
-          }
-        }
-      }
-    },
-    "production": {
-      "backend": {
-        "auth": {
-          "appName": "CodeTrail",
-          "emailAndPassword": { "enabled": false },
-          "socialProviders": {
-            "github": {
-              "clientId": "Ov23li3BQCjfU6dmHiKJ",
-              "clientSecret": "${env:GITHUB_CLIENT_SECRET}"
-            }
-          }
-        }
-      }
-    }
+    "preview": {},
+    "production": {}
   },
   "deploy": {
     "install": "npm ci",
@@ -37,12 +10,16 @@
     "output_directory": ".amplify"
   },
   "backend": {
-    // Read by the local stack only. Email and password sign-in is on here so the
-    // access-rule tests can create users; every deployed environment above turns
-    // it off. A new environment must get its own auth block like the ones above.
+    // One sign-in config for the local stack and every deployed environment.
     "auth": {
       "appName": "CodeTrail",
-      "emailAndPassword": { "enabled": true },
+      "emailAndPassword": {
+        "enabled": true,
+        // A new account cannot sign in until its email link is opened.
+        "requireEmailVerification": true,
+        "minPasswordLength": 10,
+        "maxPasswordLength": 128
+      },
       "socialProviders": {
         "github": {
           "clientId": "Ov23li3BQCjfU6dmHiKJ",
@@ -51,9 +28,16 @@
       }
     }
   },
+  // Every client-side route needs a rewrite here: spa_fallback does not apply
+  // next to the Node.js adapter (found on 2026-12-07).
   "routes": {
     "/404": { "to": "/index.html" },
-    "/health": { "to": "/index.html" }
+    "/health": { "to": "/index.html" },
+    "/signin": { "to": "/index.html" },
+    "/signup": { "to": "/index.html" },
+    "/forgot-password": { "to": "/index.html" },
+    "/reset-password": { "to": "/index.html" },
+    "/verify-email": { "to": "/index.html" }
   },
   "spa_fallback": "/index.html"
 }

@@ -24,7 +24,7 @@ export default function Header() {
             href="https://github.com/Utsav-Singh-35/CodeTrail"
             target="_blank"
             rel="noreferrer"
-            className="btn-sm button-cream ml-2 whitespace-nowrap"
+            className="btn-sm button-cream header-github ml-2 whitespace-nowrap"
           >
             <span className="relative">View on GitHub</span>
           </a>

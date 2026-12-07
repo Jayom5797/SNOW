@@ -1,3 +1,4 @@
+import { Link } from "react-router-dom";
 import useSession from "../hooks/useSession.js";
 
 export default function AccountButton() {
@@ -7,10 +8,10 @@ export default function AccountButton() {
 
   if (session.status === "error") {
     return (
-      <span className="flex items-center gap-2" role="alert">
-        <span className="hidden text-xs text-muted md:inline">{session.error}</span>
+      <span className="account-controls" role="alert">
+        <span className="account-controls__text">{session.error}</span>
         <button type="button" onClick={session.retry} className="btn-sm button-quiet whitespace-nowrap">
-          <span className="relative">Retry sign-in</span>
+          <span className="relative">Try again</span>
         </button>
       </span>
     );
@@ -19,8 +20,8 @@ export default function AccountButton() {
   if (session.status === "signed-in") {
     const name = session.user?.name || session.user?.email || "Signed in";
     return (
-      <span className="flex items-center gap-2">
-        <span className="hidden max-w-40 truncate text-sm text-muted md:inline" title={name}>
+      <span className="account-controls">
+        <span className="account-controls__text" title={name}>
           {name}
         </span>
         <button type="button" onClick={session.signOut} className="btn-sm button-quiet whitespace-nowrap">
@@ -30,16 +31,11 @@ export default function AccountButton() {
     );
   }
 
-  const busy = session.status === "loading";
   return (
-    <button
-      type="button"
-      onClick={session.signIn}
-      disabled={busy}
-      aria-busy={busy}
-      className="btn-sm button-quiet whitespace-nowrap disabled:opacity-60"
-    >
-      <span className="relative">{busy ? "Checking…" : "Sign in with GitHub"}</span>
-    </button>
+    <span className="account-controls" aria-busy={session.status === "loading"}>
+      <Link to="/signin" className="btn-sm button-quiet whitespace-nowrap">
+        <span className="relative">Sign in</span>
+      </Link>
+    </span>
   );
 }

@@ -30,6 +30,21 @@ aws amplifygen3 local run
 
 `aws amplifygen3 local stop` stops the backend and keeps its data. Plain `npm run dev` still starts the frontend on http://localhost:5173 and the API on port 5000, but without the backend.
 
+Sign-in uses email and password with required email verification, plus GitHub. Verification and reset emails land in the local mail catcher at http://localhost:8025.
+
+### Tests
+
+```bash
+npm test                          # unit tests
+npm run test:rls -w backend       # access rules for every table (needs local run)
+npm run test:auth -w backend      # email sign-up, verification, sign-in, reset (needs local run)
+npm run test:browser -w backend   # the real pages in Chrome, including a phone screen (needs local run)
+```
+
+The last three only run against a local backend. They create temporary users and delete them.
+
+For the current project state, decisions, and next steps, read `.kiro/steering/codetrail-state.md`.
+
 Run tests and the production build:
 
 ```bash

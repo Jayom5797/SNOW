@@ -62,7 +62,7 @@ export default function HomePage() {
             in your voice
           </h1>
 
-          <p className="relative mt-6 max-w-2xl px-6 text-center text-base leading-7 text-ink/70 md:text-lg">
+          <p className="hero-lead relative mt-6 max-w-2xl px-6 text-center text-base leading-7 md:text-lg">
             Turn a spoken walkthrough into an interactive architecture tour,
             with every explanation linked to real code.
           </p>

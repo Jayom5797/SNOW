@@ -28,20 +28,6 @@ export default function useSession() {
     refresh();
   }, [refresh]);
 
-  const signIn = useCallback(async () => {
-    if (!backend) return;
-    setState((current) => ({ ...current, status: "loading", error: "" }));
-    const { data, error } = await backend.auth.signIn.social({
-      provider: "github",
-      callbackURL: window.location.origin + window.location.pathname,
-    });
-    if (error) {
-      setState({ status: "error", user: null, error: "GitHub sign-in didn't start. Try again." });
-      return;
-    }
-    if (data?.url) window.location.assign(data.url);
-  }, []);
-
   const signOut = useCallback(async () => {
     if (!backend) return;
     setState((current) => ({ ...current, status: "loading", error: "" }));
@@ -49,5 +35,5 @@ export default function useSession() {
     await refresh();
   }, [refresh]);
 
-  return { ...state, signIn, signOut, retry: refresh };
+  return { ...state, signOut, retry: refresh };
 }
