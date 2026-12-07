@@ -1,0 +1,73 @@
+# Tasks: CodeTrail V1
+
+Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to check a milestone on preview; merge into `main` only to deploy production. Each task lists the requirements it covers.
+
+## Week 1 (Dec 8 to 14): Foundations
+
+- [ ] 1. Spikes that settle open design questions
+  - [ ] 1.1 Bedrock model test: run one tool-calling task on the demo repository with Nova Pro and one Claude model; record valid-evidence rate, steps, latency, and cost (R13, R18)
+  - [ ] 1.2 Measure how Amplify counts compute for a request that waits on I/O (R18)
+  - [ ] 1.3 Confirm a Lambda role can sign Data API calls to preview and production backend branches (R16)
+- [ ] 2. Amplify backend
+  - [ ] 2.1 Start Docker Desktop; run `aws amplifygen3 local backend add`; restore `routes` and `spa_fallback` in `amplify.jsonc` (R1)
+  - [ ] 2.2 Configure GitHub sign-in in `backend.auth`, with the GitHub OAuth client secret stored as a backend secret (R1)
+  - [ ] 2.3 Migrations for repositories, snapshots, snapshot_files, symbols, symbol_edges, jobs, with grants and RLS (R1, R2, R3)
+  - [ ] 2.4 RLS tests for owner, other user, and anonymous access (R1)
+- [ ] 3. Infrastructure (CDK, preview first)
+  - [ ] 3.1 S3 bucket, worker Lambda, S3 job trigger, on-failure destination, IAM role, alarms (R18)
+  - [ ] 3.2 Connect the bucket to the preview environment with the `s3` integration (R2)
+  - [ ] 3.3 AWS Budgets alert on usage before credits (R18)
+- [ ] 4. Repository import
+  - [ ] 4.1 Resolve commit, download tarball, enforce limits, store files in S3 and metadata in PostgreSQL (R2)
+  - [ ] 4.2 Language registry with support levels; tree-sitter WASM loading in the worker (R3)
+  - [ ] 4.3 Python deep analysis: definitions, imports resolved to files, call edges (R3)
+  - [ ] 4.4 `POST /api/jobs`, job status polling, import page with progress, errors, and retry (R2)
+- [ ] 5. Milestone: a signed-in user imports the demo repository on preview and browses its files and Python symbols
+
+## Week 2 (Dec 15 to 21): A complete hand-made tour (fallback submission)
+
+- [ ] 6. Tours and drafts: migrations, tour list, create and delete, tour JSON schema with validation (R5, R9)
+- [ ] 7. Recording: browser audio capture, 5-minute limit, presigned upload, microphone errors (R4)
+- [ ] 8. Transcription: worker `transcribe_scene`, word timestamps, processing state, transcript correction (R4)
+- [ ] 9. Diagram editor with React Flow: nodes, edges, references, narration-timed highlights, autosave (R5, R6)
+- [ ] 10. Code references: symbol picker, line ranges, validation against the snapshot (R6)
+- [ ] 11. Tour player: synchronized audio, transcript, captions, highlights, scene navigation, keyboard and mobile support (R7)
+- [ ] 12. Code Inspector: `GET /api/files`, Shiki highlighting, dock, float, drag, resize, maximize, mobile bottom sheet, resume (R8)
+- [ ] 13. Publishing: pre-publish checks, visibility, immutable versions, share URL (R9, R10)
+- [ ] 14. Milestone: the five-scene demo tour plays end to end on preview without AI
+
+## Week 3 (Dec 22 to 28): Tour Builder Agent
+
+- [ ] 15. Agent loop: Bedrock Converse with tools, limits, cancellation, audit records (R16)
+- [ ] 16. Read tools over snapshot data and the `propose_scene` write tool with validation (R13, R16)
+- [ ] 17. Agent run review page: accept, edit, or reject each proposed item (R13)
+- [ ] 18. Prompt-injection test: a fixture file with hostile instructions must not change agent behavior (R16)
+- [ ] 19. Symbols-level languages: fixture repositories and tests, added one language at a time (R3)
+- [ ] 20. Milestone: the agent drafts the demo tour with valid evidence for every node, and the draft is approved into a tour
+
+## Week 4 (Dec 29 to Jan 4): Evidence and maintenance
+
+- [ ] 21. Viewer events through a rate-limited database function; confusion markers (R11, R12)
+- [ ] 22. Comprehension questions with confirmed answers (R12)
+- [ ] 23. Insights page and version comparison with sample sizes (R10, R12)
+- [ ] 24. Change check: import the latest commit, classify each reference, deterministic re-matching (R14)
+- [ ] 25. Maintenance Agent for references code could not match; proposals into a new draft (R14)
+- [ ] 26. Milestone: a renamed function in a test branch of the demo repository produces an approved reference fix
+
+## Week 5 (Jan 5 to 11): Improvement and the pilot
+
+- [ ] 27. Coaching collection: 5 to 10 licensed sources with metadata, chunked and embedded with pgvector (R15)
+- [ ] 28. Improvement Agent with cited, labeled suggestions (R15)
+- [ ] 29. Embeddable player (R17)
+- [ ] 30. Case-study export from collected data (R12)
+- [ ] 31. Pilot with 3 to 5 developers: tasks, questions, a revision, a second round
+- [ ] 32. Production: CDK stack for production, connect its bucket, deploy `main` after a checked preview
+- [ ] 33. Stretch goal if every task above passes: voice-controlled diagram editing (R19)
+
+## Week 6 (Jan 12 to 15): Submission
+
+- [ ] 34. Feature freeze; fix bugs from the pilot
+- [ ] 35. Demo video under 3 minutes
+- [ ] 36. Builder Center article of 500+ words with real pilot data and measured running cost
+- [ ] 37. Submission checklist: live public URL, repository README, Agent Toolkit proof, category tag, video, article
+- [ ] 38. Submit by January 14

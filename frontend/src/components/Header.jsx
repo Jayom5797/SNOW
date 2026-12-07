@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import LivingLogo from "./LivingLogo.jsx";
+import BrandMark from "./BrandMark.jsx";
 
 export default function Header() {
   return (
@@ -13,7 +13,7 @@ export default function Header() {
             aria-hidden="true"
             className="pointer-events-none absolute -z-10 opacity-0 transition-opacity duration-500 ease-out in-data-scrolled:opacity-100 bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--color-ink)_78%,transparent),color-mix(in_srgb,var(--color-ink)_40%,transparent)_60%,transparent)] backdrop-blur-md [mask-image:radial-gradient(closest-side,black_40%,transparent)] -inset-x-14 -inset-y-7"
           />
-          <LivingLogo />
+          <BrandMark />
           CodeTrail
         </Link>
 

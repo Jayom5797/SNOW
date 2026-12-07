@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import LivingLogo from "./LivingLogo.jsx";
+import BrandMark from "./BrandMark.jsx";
 
 export default function Footer() {
   const year = new Date().getFullYear();
@@ -9,7 +9,7 @@ export default function Footer() {
       <div className="site-footer__inner">
         <div className="site-footer__brand">
           <Link to="/" className="site-footer__logo">
-            <LivingLogo />
+            <BrandMark />
             <span>CodeTrail</span>
           </Link>
           <p>Spoken code walkthroughs, connected to the code.</p>
