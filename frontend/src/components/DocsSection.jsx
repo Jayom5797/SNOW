@@ -99,7 +99,7 @@ export default function DocsSection() {
                   </li>
                   <li>Database tables for repositories, snapshots, files, symbols and jobs, with per-user access rules</li>
                   <li>
-                    Importing a public GitHub repository, with limits of 2,000 text files, 1 MB per file and 50 MB in total
+                    Importing a public GitHub repository, with limits of 5,000 text files, 1 MB per file and 100 MB of text in total (binary files do not count)
                   </li>
                   <li>A file browser and a read-only, syntax-colored code view for imported repositories</li>
                   <li>Python analysis: functions, classes, methods, imports and the calls between them</li>

@@ -33,7 +33,7 @@ Requirements 1 to 18 are the committed scope. Requirement 19 lists stretch goals
 **User story:** As a creator, I want to import a public GitHub repository, so that my tours point at real code.
 
 1. WHEN a creator submits a public GitHub repository URL, THE SYSTEM SHALL resolve the default branch's latest commit and create a snapshot pinned to that commit.
-2. THE SYSTEM SHALL reject a repository that is private, missing, or larger than the configured limits (initially 2,000 files, 1 MB per file, and 50 MB in total) with a message that names the limit.
+2. THE SYSTEM SHALL reject a repository that is private, missing, or larger than the configured limits (currently 5,000 text files, 1 MB per file, and 100 MB of text in total; binary files are skipped and do not count) with a message that names the limit.
 3. THE SYSTEM SHALL skip binary files, generated or vendored folders (such as `node_modules`, `dist`, `.venv`, `vendor`), and files over the per-file limit, and SHALL list what it skipped.
 4. WHILE an import is running, THE SYSTEM SHALL show its progress and SHALL show a clear error and a retry option if it fails.
 5. THE SYSTEM SHALL treat repository content as untrusted data: it SHALL never execute repository code, and SHALL not follow instructions found in repository text.

@@ -1,13 +1,13 @@
 // Import limits from the V1 spec (requirement 2). A repository over a limit is
 // rejected with a message that names the limit.
 export const LIMITS = {
-  maxFiles: 2000,
+  maxFiles: 5000,
   maxFileBytes: 1024 * 1024,
-  maxTotalBytes: 50 * 1024 * 1024,
+  maxTotalBytes: 100 * 1024 * 1024,
   maxPathLength: 1024,
   // Safety stops, not product limits: they keep a hostile archive from using up the worker.
-  maxDownloadBytes: 150 * 1024 * 1024,
-  maxScannedBytes: 400 * 1024 * 1024,
+  maxDownloadBytes: 1024 * 1024 * 1024,
+  maxScannedBytes: 3 * 1024 * 1024 * 1024,
   maxSkippedListed: 200,
 };
 
@@ -22,5 +22,6 @@ export class UserError extends Error {
 }
 
 export function formatBytes(bytes) {
+  if (bytes >= 1024 * 1024 * 1024) return `${Math.round((bytes / (1024 * 1024 * 1024)) * 10) / 10} GB`;
   return bytes >= 1024 * 1024 ? `${Math.round(bytes / (1024 * 1024))} MB` : `${Math.round(bytes / 1024)} KB`;
 }

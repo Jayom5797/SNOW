@@ -89,7 +89,7 @@ const GROUPS = [
           <>
             <p>
               The message under the import form says why. The common reasons are a private or misspelled repository, a
-              repository over the limits (2,000 text files, 1 MB per file, 50 MB in total), or GitHub limiting requests.
+              repository over the limits (5,000 text files and 100 MB of text in total, with files over 1 MB skipped), or GitHub limiting requests.
             </p>
             <p>CodeTrail imports public repositories only. After a rate limit, wait a few minutes and use "Try again".</p>
           </>
