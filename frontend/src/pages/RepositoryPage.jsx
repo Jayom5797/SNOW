@@ -423,7 +423,7 @@ function RepositoryView({ id }) {
         </p>
         {skipped.length ? (
           <details className="repo__skipped">
-            <summary>{skipped.length.toLocaleString("en-US")} files were skipped</summary>
+            <summary>{skipped.length === 1 ? "1 file was skipped" : `${skipped.length.toLocaleString("en-US")} files were skipped`}</summary>
             <ul>
               {skipped.map((item) => (
                 <li key={`${item.path}-${item.reason}`}>
