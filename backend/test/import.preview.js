@@ -180,6 +180,32 @@ try {
   check("A symbol in a Symbols-level file shows its links panel", true);
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/repo-js.png` });
 
+  // Tours: create one on the imported repository, add scenes, see it saved, then delete it.
+  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
+  await page.waitForURL("**/tours");
+  await page.getByText("You haven't made a tour yet.").waitFor();
+  check("The Tours page starts empty", true);
+  await page.getByLabel("Repository").selectOption({ label: "Utsav-Singh-35/Alemeno-Assignment" });
+  await page.getByLabel("Title", { exact: true }).fill("How an uploaded CSV becomes a report");
+  await page.getByRole("button", { name: "Create tour" }).click();
+  await page.waitForURL("**/tours/*");
+  await page.getByRole("heading", { name: "Scenes" }).waitFor();
+  check("A tour is created on an imported repository and its editor opens", (await page.locator(".editor__about code").innerText()) === "793804a");
+  await page.getByRole("button", { name: "Add a scene" }).click();
+  await page.keyboard.type("Upload the CSV");
+  await page.getByRole("button", { name: "Add a scene" }).click();
+  await page.keyboard.type("Clean the rows");
+  await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
+  await page.reload();
+  await page.getByRole("heading", { name: "Scenes" }).waitFor();
+  check("Scenes are saved to the real backend and survive a reload", (await page.locator(".scene-row__main input").evaluateAll((inputs) => inputs.map((input) => input.value))).join("|") === "Upload the CSV|Clean the rows");
+  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
+  await page.getByRole("link", { name: "How an uploaded CSV becomes a report" }).waitFor();
+  await page.getByRole("button", { name: "Delete How an uploaded CSV becomes a report" }).click();
+  await page.getByRole("button", { name: "Delete tour" }).click();
+  await page.getByText("You haven't made a tour yet.").waitFor();
+  check("A tour is deleted from the list", true);
+
   // Another user's data stays private.
   const other = await browser.newContext();
   const otherPage = await other.newPage();

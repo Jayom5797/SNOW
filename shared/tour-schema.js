@@ -1,0 +1,233 @@
+// The tour document: what is stored in tour_drafts.content (and, later, in published versions).
+// One plain-JavaScript module with no dependencies, imported by the editor, the API and the
+// worker, so every place agrees on what a valid tour is. The database also enforces the outer
+// shape (schema 1, a scenes array, 512 KB), as a second line of defence.
+//
+//   { schema: 1,
+//     scenes: [ { key, title, notes, recording: null | {id},
+//                 diagram: { nodes: [ {key, label, x, y, references: [ {path, start_line, end_line, symbol?} ]} ],
+//                            edges: [ {key, from, to, label} ] },
+//                 highlights: [ {at_ms, nodes: [key], edges: [key]} ] } ] }
+//
+// A code reference points at a file and a range of lines in the draft's pinned snapshot. The
+// snapshot is not repeated per reference: it is the draft's snapshot_id.
+
+export const TOUR_SCHEMA_VERSION = 1;
+
+export const TOUR_LIMITS = {
+  maxScenes: 30,
+  maxNodesPerScene: 60,
+  maxEdgesPerScene: 120,
+  maxReferencesPerNode: 10,
+  maxHighlightsPerScene: 200,
+  maxSceneMs: 5 * 60 * 1000, // a scene recording is at most 5 minutes
+  titleLength: 120,
+  labelLength: 80,
+  notesLength: 2000,
+  pathLength: 1024,
+  symbolLength: 512,
+  coordinate: 100000,
+};
+
+const KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+export function emptyTour() {
+  return { schema: TOUR_SCHEMA_VERSION, scenes: [] };
+}
+
+export function emptyScene(key, title) {
+  return { key, title, notes: "", recording: null, diagram: { nodes: [], edges: [] }, highlights: [] };
+}
+
+/** The smallest unused key like "scene-1", "scene-2", ... among the given keys. */
+export function nextKey(prefix, existing) {
+  const used = new Set(existing);
+  for (let n = 1; ; n += 1) if (!used.has(`${prefix}-${n}`)) return `${prefix}-${n}`;
+}
+
+const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+const isInt = (value) => Number.isInteger(value);
+
+// Rejects keys the schema does not know, so a typo is an error instead of silently ignored data.
+function checkKeys(value, allowed, path, errors) {
+  for (const name of Object.keys(value)) {
+    if (!allowed.includes(name)) errors.push({ path: `${path}.${name}`, message: `"${name}" is not part of the tour format.` });
+  }
+}
+
+function checkText(value, path, label, { min = 0, max }, errors) {
+  if (typeof value !== "string") {
+    errors.push({ path, message: `${label} must be text.` });
+    return;
+  }
+  const length = value.trim().length;
+  if (length < min) errors.push({ path, message: `${label} can't be empty.` });
+  if (value.length > max) errors.push({ path, message: `${label} must be ${max} characters or fewer.` });
+}
+
+function checkKey(value, path, label, seen, errors) {
+  if (typeof value !== "string" || !KEY.test(value)) {
+    errors.push({ path, message: `${label} must be 1 to 40 characters: lowercase letters, digits, "-" or "_".` });
+    return;
+  }
+  if (seen.has(value)) errors.push({ path, message: `${label} "${value}" is used twice.` });
+  seen.add(value);
+}
+
+function checkReference(ref, path, errors) {
+  if (!isObject(ref)) {
+    errors.push({ path, message: "A code reference must be an object." });
+    return;
+  }
+  checkKeys(ref, ["path", "start_line", "end_line", "symbol"], path, errors);
+  checkText(ref.path, `${path}.path`, "The file path", { min: 1, max: TOUR_LIMITS.pathLength }, errors);
+  if (!isInt(ref.start_line) || ref.start_line < 1) errors.push({ path: `${path}.start_line`, message: "The first line must be a whole number, 1 or more." });
+  if (!isInt(ref.end_line) || ref.end_line < 1) errors.push({ path: `${path}.end_line`, message: "The last line must be a whole number, 1 or more." });
+  else if (isInt(ref.start_line) && ref.end_line < ref.start_line) errors.push({ path: `${path}.end_line`, message: "The last line can't come before the first line." });
+  if (ref.symbol !== undefined && ref.symbol !== null) checkText(ref.symbol, `${path}.symbol`, "The symbol name", { min: 1, max: TOUR_LIMITS.symbolLength }, errors);
+}
+
+function checkDiagram(diagram, path, errors) {
+  if (!isObject(diagram)) {
+    errors.push({ path, message: "The diagram must be an object with nodes and edges." });
+    return { nodes: new Set(), edges: new Set() };
+  }
+  checkKeys(diagram, ["nodes", "edges"], path, errors);
+  const nodeKeys = new Set();
+  const edgeKeys = new Set();
+
+  if (!Array.isArray(diagram.nodes)) errors.push({ path: `${path}.nodes`, message: "Nodes must be a list." });
+  else {
+    if (diagram.nodes.length > TOUR_LIMITS.maxNodesPerScene) errors.push({ path: `${path}.nodes`, message: `A scene can have at most ${TOUR_LIMITS.maxNodesPerScene} nodes.` });
+    diagram.nodes.forEach((node, index) => {
+      const here = `${path}.nodes[${index}]`;
+      if (!isObject(node)) {
+        errors.push({ path: here, message: "A node must be an object." });
+        return;
+      }
+      checkKeys(node, ["key", "label", "x", "y", "references"], here, errors);
+      checkKey(node.key, `${here}.key`, "A node key", nodeKeys, errors);
+      checkText(node.label, `${here}.label`, "A node label", { min: 1, max: TOUR_LIMITS.labelLength }, errors);
+      for (const axis of ["x", "y"]) {
+        if (typeof node[axis] !== "number" || !Number.isFinite(node[axis]) || Math.abs(node[axis]) > TOUR_LIMITS.coordinate) {
+          errors.push({ path: `${here}.${axis}`, message: `A node's ${axis} position must be a number within ${TOUR_LIMITS.coordinate}.` });
+        }
+      }
+      if (!Array.isArray(node.references)) errors.push({ path: `${here}.references`, message: "References must be a list." });
+      else {
+        if (node.references.length > TOUR_LIMITS.maxReferencesPerNode) errors.push({ path: `${here}.references`, message: `A node can have at most ${TOUR_LIMITS.maxReferencesPerNode} code references.` });
+        node.references.forEach((ref, refIndex) => checkReference(ref, `${here}.references[${refIndex}]`, errors));
+      }
+    });
+  }
+
+  if (!Array.isArray(diagram.edges)) errors.push({ path: `${path}.edges`, message: "Edges must be a list." });
+  else {
+    if (diagram.edges.length > TOUR_LIMITS.maxEdgesPerScene) errors.push({ path: `${path}.edges`, message: `A scene can have at most ${TOUR_LIMITS.maxEdgesPerScene} edges.` });
+    diagram.edges.forEach((edge, index) => {
+      const here = `${path}.edges[${index}]`;
+      if (!isObject(edge)) {
+        errors.push({ path: here, message: "An edge must be an object." });
+        return;
+      }
+      checkKeys(edge, ["key", "from", "to", "label"], here, errors);
+      checkKey(edge.key, `${here}.key`, "An edge key", edgeKeys, errors);
+      for (const end of ["from", "to"]) {
+        if (typeof edge[end] !== "string" || !nodeKeys.has(edge[end])) errors.push({ path: `${here}.${end}`, message: `An edge's "${end}" must be the key of a node in the same scene.` });
+      }
+      if (edge.label !== undefined && edge.label !== null) checkText(edge.label, `${here}.label`, "An edge label", { max: TOUR_LIMITS.labelLength }, errors);
+    });
+  }
+  return { nodes: nodeKeys, edges: edgeKeys };
+}
+
+function checkScene(scene, index, sceneKeys, errors) {
+  const path = `scenes[${index}]`;
+  if (!isObject(scene)) {
+    errors.push({ path, message: "A scene must be an object." });
+    return;
+  }
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram", "highlights"], path, errors);
+  checkKey(scene.key, `${path}.key`, "A scene key", sceneKeys, errors);
+  checkText(scene.title, `${path}.title`, "A scene title", { min: 1, max: TOUR_LIMITS.titleLength }, errors);
+  if (scene.notes !== undefined) checkText(scene.notes, `${path}.notes`, "Scene notes", { max: TOUR_LIMITS.notesLength }, errors);
+  if (scene.recording !== null && scene.recording !== undefined) {
+    if (!isObject(scene.recording) || typeof scene.recording.id !== "string" || !UUID.test(scene.recording.id)) {
+      errors.push({ path: `${path}.recording`, message: "A recording must be null or an object with a valid id." });
+    } else checkKeys(scene.recording, ["id"], `${path}.recording`, errors);
+  }
+
+  const used = checkDiagram(scene.diagram, `${path}.diagram`, errors);
+
+  if (scene.highlights !== undefined) {
+    if (!Array.isArray(scene.highlights)) errors.push({ path: `${path}.highlights`, message: "Highlights must be a list." });
+    else {
+      if (scene.highlights.length > TOUR_LIMITS.maxHighlightsPerScene) errors.push({ path: `${path}.highlights`, message: `A scene can have at most ${TOUR_LIMITS.maxHighlightsPerScene} highlights.` });
+      let previous = -1;
+      scene.highlights.forEach((highlight, hIndex) => {
+        const here = `${path}.highlights[${hIndex}]`;
+        if (!isObject(highlight)) {
+          errors.push({ path: here, message: "A highlight must be an object." });
+          return;
+        }
+        checkKeys(highlight, ["at_ms", "nodes", "edges"], here, errors);
+        if (!isInt(highlight.at_ms) || highlight.at_ms < 0 || highlight.at_ms > TOUR_LIMITS.maxSceneMs) {
+          errors.push({ path: `${here}.at_ms`, message: `A highlight time must be a whole number of milliseconds from 0 to ${TOUR_LIMITS.maxSceneMs}.` });
+        } else {
+          if (highlight.at_ms < previous) errors.push({ path: `${here}.at_ms`, message: "Highlights must be in time order." });
+          previous = highlight.at_ms;
+        }
+        for (const [field, known] of [["nodes", used.nodes], ["edges", used.edges]]) {
+          if (!Array.isArray(highlight[field])) errors.push({ path: `${here}.${field}`, message: `A highlight's ${field} must be a list of keys.` });
+          else
+            highlight[field].forEach((key, kIndex) => {
+              if (typeof key !== "string" || !known.has(key)) errors.push({ path: `${here}.${field}[${kIndex}]`, message: `"${String(key)}" is not ${field === "nodes" ? "a node" : "an edge"} in this scene.` });
+            });
+        }
+      });
+    }
+  }
+}
+
+/**
+ * Checks a tour document's structure. Returns { ok, errors }, where each error is
+ * { path, message } and the message is a plain sentence. It does NOT check that referenced
+ * files exist: that needs the snapshot, see validateReferences.
+ */
+export function validateTour(content) {
+  const errors = [];
+  if (!isObject(content)) return { ok: false, errors: [{ path: "", message: "A tour must be an object." }] };
+  checkKeys(content, ["schema", "scenes"], "", errors);
+  if (content.schema !== TOUR_SCHEMA_VERSION) errors.push({ path: "schema", message: `This tour uses format ${String(content.schema)}, and only format ${TOUR_SCHEMA_VERSION} is supported.` });
+  if (!Array.isArray(content.scenes)) {
+    errors.push({ path: "scenes", message: "Scenes must be a list." });
+    return { ok: false, errors };
+  }
+  if (content.scenes.length > TOUR_LIMITS.maxScenes) errors.push({ path: "scenes", message: `A tour can have at most ${TOUR_LIMITS.maxScenes} scenes.` });
+  const sceneKeys = new Set();
+  content.scenes.forEach((scene, index) => checkScene(scene, index, sceneKeys, errors));
+  return { ok: errors.length === 0, errors };
+}
+
+/**
+ * Checks every code reference against the snapshot's files.
+ * @param {object} content a tour document
+ * @param {Map<string, {line_count: number, language?: string}>} files path -> file facts
+ * @returns {{ ok: boolean, errors: {path: string, message: string}[] }}
+ */
+export function validateReferences(content, files) {
+  const errors = [];
+  (content?.scenes ?? []).forEach((scene, sceneIndex) => {
+    (scene?.diagram?.nodes ?? []).forEach((node, nodeIndex) => {
+      (node?.references ?? []).forEach((ref, refIndex) => {
+        const path = `scenes[${sceneIndex}].diagram.nodes[${nodeIndex}].references[${refIndex}]`;
+        const file = files.get(ref?.path);
+        if (!file) errors.push({ path, message: `The file "${ref?.path}" isn't in this tour's imported commit.` });
+        else if (file.language === "image") errors.push({ path, message: `"${ref.path}" is an image, so it has no lines to point at.` });
+        else if (ref.end_line > file.line_count) errors.push({ path, message: `"${ref.path}" has ${file.line_count} lines, so lines ${ref.start_line} to ${ref.end_line} don't exist.` });
+      });
+    });
+  });
+  return { ok: errors.length === 0, errors };
+}

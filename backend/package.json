@@ -10,7 +10,9 @@
     "test:rls": "node test/rls.local.js",
     "test:auth": "node test/auth.local.js",
     "test:browser": "node test/browser.local.js",
-    "test:account": "node test/account.local.js"
+    "test:account": "node test/account.local.js",
+    "test:tours": "node test/tours.local.js",
+    "test:tours-ui": "node test/tours-ui.local.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1186.0",

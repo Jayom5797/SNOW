@@ -63,6 +63,7 @@ function AccountMenu({ user, onSignOut }) {
             {user.email && user.email !== name ? <span>{user.email}</span> : null}
           </p>
           <Link to="/dashboard">Dashboard</Link>
+          <Link to="/tours">Tours</Link>
           <Link to="/profile">Profile</Link>
           <Link to="/settings">Settings</Link>
           <Link to="/help">Help</Link>

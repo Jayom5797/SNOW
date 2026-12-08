@@ -101,6 +101,7 @@ export default function DocsSection() {
                   <li>
                     Importing a public GitHub repository, with limits of 5,000 text files, 1 MB per file and 100 MB of text in total (binary files do not count)
                   </li>
+                  <li>Tours: create one on an imported repository, add, rename, reorder and delete scenes, with changes saved as you type</li>
                   <li>A file browser and a read-only, syntax-colored code view for imported repositories</li>
                   <li>Images from the repository (PNG, JPG, GIF and WebP, up to 4 MB each) are kept and shown as pictures</li>
                   <li>Python analysis: functions, classes, methods, imports and the calls between them</li>
@@ -111,7 +112,7 @@ export default function DocsSection() {
                 <h4>Not built yet</h4>
                 <ul>
                   <li>Import links and exact call links for languages other than Python</li>
-                  <li>Recording, transcription and the scene editor</li>
+                  <li>The diagram editor, recording and transcription inside a scene</li>
                   <li>The tour player and the code panel</li>
                   <li>The three agents</li>
                 </ul>
