@@ -48,7 +48,7 @@ Each entry says what was run, what was seen, and what was not tested.
 
 **Earlier, before this test (Dec 7 evening, from the console):** CPU time stayed below about 0.7 vCPU-seconds per point while execution duration reached about 100 seconds. That suggests waiting is cheap if the allowance counts CPU time. It does not show whether the allowance counts CPU time or wall time.
 
-**Still open:** read the Runtime charts for the 14:09 to 14:13 window. If CPU time is tiny against 207 seconds of waiting, the allowance probably follows CPU. If it follows wall time, 5 vCPU-hours covers only about 1,800 seconds per vCPU-hour of waiting, so long waits must stay in the Lambda worker. The worker design already does that, so no design change is needed either way.
+**Still open:** read the Runtime charts for the 14:09 to 14:13 window. If CPU time is tiny against 207 seconds of waiting, the allowance probably follows CPU. If it follows wall time, 5 vCPU-hours is 18,000 seconds of server time in total, so about 1,800 requests that each wait 10 seconds would use it all in a month. Long waits must then stay in the Lambda worker. The worker design already does that, so no design change is needed either way.
 
 ## Other finding: static files are never cached by the CDN
 
