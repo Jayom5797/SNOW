@@ -5,9 +5,9 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 ## Week 1 (Dec 8 to 14): Foundations
 
 - [ ] 1. Spikes that settle open design questions
-  - [ ] 1.1 Bedrock model test: run one tool-calling task on the demo repository with Nova Pro and one Claude model; record valid-evidence rate, steps, latency, and cost (R13, R18)
-  - [ ] 1.2 Measure how Amplify counts compute for a request that waits on I/O (R18)
-  - [ ] 1.3 Confirm a Lambda role can sign Data API calls to preview and production backend branches (R16)
+  - [x] 1.1 (decided: Nova Pro for now, revisit with Claude once the Anthropic form is submitted; see spike-results.md) Bedrock model test: run one tool-calling task on the demo repository with Nova Pro and one Claude model; record valid-evidence rate, steps, latency, and cost (R13, R18)
+  - [~] 1.2 (load run done, charts for 14:09 to 14:13 IST still to read; see spike-results.md) Measure how Amplify counts compute for a request that waits on I/O (R18)
+  - [x] 1.3 (signed reads work on both backends; real Lambda role verified in 3.1, see spike-results.md) Confirm a Lambda role can sign Data API calls to preview and production backend branches (R16)
 - [ ] 2. Amplify backend
   - [x] 2.1 Start Docker Desktop; run `aws amplifygen3 local backend add`; restore `routes` and `spa_fallback` in `amplify.jsonc` (R1)
   - [x] 2.2 Configure GitHub sign-in in `backend.auth`, with the GitHub OAuth client secret stored as a backend secret (R1)

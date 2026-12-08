@@ -1,0 +1,228 @@
+[
+  {
+    "run": 1,
+    "model": "Nova Pro",
+    "calls": 6,
+    "toolCalls": 10,
+    "inputTokens": 9409,
+    "outputTokens": 1249,
+    "stopped": "submitted",
+    "toolErrors": 0,
+    "latencySeconds": 19.7,
+    "costUsd": 0.0115,
+    "costPriceVerified": true,
+    "score": {
+      "nodes": 1,
+      "edges": 0,
+      "evidenceItems": 1,
+      "validEvidenceItems": 0,
+      "validEvidenceRate": 0,
+      "entriesWithValidEvidence": 0,
+      "entries": 1,
+      "problems": {
+        "missing file": 0,
+        "bad line range": 0,
+        "quote not in range": 1,
+        "no evidence": 0,
+        "dangling edge": 0
+      }
+    },
+    "draft": {
+      "nodes": [
+        {
+          "id": "pipeline_orchestration",
+          "label": "Pipeline Orchestration",
+          "evidence": [
+            {
+              "path": "app/services/pipeline.py",
+              "start_line": 1,
+              "end_line": 10,
+              "quote": "Orchestrates the full processing pipeline for a job.\n\nimport csv\nimport io\nimport logging\nfrom collections import Counter, defaultdict\n\nfrom app.services import anomaly, cleaning, llm\n\nlogger = logging.getLogger(__name__)"
+            }
+          ]
+        }
+      ],
+      "edges": []
+    }
+  },
+  {
+    "run": 2,
+    "model": "Nova Pro",
+    "calls": 5,
+    "toolCalls": 8,
+    "inputTokens": 9616,
+    "outputTokens": 2041,
+    "stopped": "submitted",
+    "toolErrors": 0,
+    "latencySeconds": 21.5,
+    "costUsd": 0.0142,
+    "costPriceVerified": true,
+    "score": {
+      "nodes": 2,
+      "edges": 7,
+      "evidenceItems": 9,
+      "validEvidenceItems": 8,
+      "validEvidenceRate": 0.889,
+      "entriesWithValidEvidence": 8,
+      "entries": 9,
+      "problems": {
+        "missing file": 0,
+        "bad line range": 0,
+        "quote not in range": 1,
+        "no evidence": 0,
+        "dangling edge": 7
+      }
+    },
+    "draft": {
+      "nodes": [
+        {
+          "id": "uploaded_csv",
+          "label": "Uploaded CSV File",
+          "evidence": [
+            {
+              "path": "app/tasks.py",
+              "start_line": 29,
+              "end_line": 30,
+              "quote": "with open(file_path, \"rb\") as fh:\n            content = fh.read()"
+            }
+          ]
+        },
+        {
+          "id": "processed_result",
+          "label": "Processed Result",
+          "evidence": [
+            {
+              "path": "app/tasks.py",
+              "start_line": 32,
+              "end_line": 33,
+              "quote": "result = pipeline.run_pipeline(content)"
+            }
+          ]
+        }
+      ],
+      "edges": [
+        {
+          "from": "uploaded_csv",
+          "to": "csv_parser",
+          "label": "parsed by",
+          "evidence": [
+            {
+              "path": "app/services/pipeline.py",
+              "start_line": 12,
+              "end_line": 16,
+              "quote": "def parse_csv(content: bytes) -> list[dict]:\n        \"\"\"Parse raw CSV bytes into a list of dict rows.\"\"\"\n        text = content.decode(\"utf-8-sig\", errors=\"replace\")\n        reader = csv.DictReader(io.StringIO(text))\n        return [dict(row) for row in reader]"
+            }
+          ]
+        },
+        {
+          "from": "csv_parser",
+          "to": "cleaning_service",
+          "label": "cleaned by",
+          "evidence": [
+            {
+              "path": "app/services/pipeline.py",
+              "start_line": 60,
+              "end_line": 61,
+              "quote": "cleaned = cleaning.clean_rows(raw_rows)"
+            }
+          ]
+        },
+        {
+          "from": "cleaning_service",
+          "to": "anomaly_detection",
+          "label": "detected anomalies by",
+          "evidence": [
+            {
+              "path": "app/services/pipeline.py",
+              "start_line": 63,
+              "end_line": 64,
+              "quote": "anomaly.detect_anomalies(cleaned)"
+            }
+          ]
+        },
+        {
+          "from": "anomaly_detection",
+          "to": "llm_classification",
+          "label": "classified by",
+          "evidence": [
+            {
+              "path": "app/services/pipeline.py",
+              "start_line": 66,
+              "end_line": 67,
+              "quote": "llm.classify_uncategorised(cleaned)"
+            }
+          ]
+        },
+        {
+          "from": "llm_classification",
+          "to": "summary_builder",
+          "label": "built summary by",
+          "evidence": [
+            {
+              "path": "app/services/pipeline.py",
+              "start_line": 69,
+              "end_line": 70,
+              "quote": "summary = build_summary(cleaned)"
+            }
+          ]
+        },
+        {
+          "from": "summary_builder",
+          "to": "narrative_generator",
+          "label": "generated narrative by",
+          "evidence": [
+            {
+              "path": "app/services/pipeline.py",
+              "start_line": 72,
+              "end_line": 73,
+              "quote": "narrative = llm.generate_narrative({\"total_spend_inr\": summary[\"total_spend_inr\"], \"total_spend_usd\": summary[\"total_spend_usd\"], \"top_merchants\": summary[\"top_merchants\"], \"anomaly_count\": summary[\"anomaly_count\"], \"per_category_spend\": summary[\"per_category_spend\"]})"
+            }
+          ]
+        },
+        {
+          "from": "narrative_generator",
+          "to": "processed_result",
+          "label": "resulted in",
+          "evidence": [
+            {
+              "path": "app/tasks.py",
+              "start_line": 32,
+              "end_line": 33,
+              "quote": "result = pipeline.run_pipeline(content)"
+            }
+          ]
+        }
+      ]
+    }
+  },
+  {
+    "run": 1,
+    "model": "Claude Haiku 4.5",
+    "calls": 0,
+    "toolCalls": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "stopped": "error: ResourceNotFoundException: Model use case details have not been submitted for this account. Fill out the Anthropic use case details form before using the model. If you have already filled",
+    "toolErrors": 0,
+    "latencySeconds": 0.8,
+    "costUsd": 0,
+    "costPriceVerified": false,
+    "score": null,
+    "draft": null
+  },
+  {
+    "run": 2,
+    "model": "Claude Haiku 4.5",
+    "calls": 0,
+    "toolCalls": 0,
+    "inputTokens": 0,
+    "outputTokens": 0,
+    "stopped": "error: ResourceNotFoundException: Model use case details have not been submitted for this account. Fill out the Anthropic use case details form before using the model. If you have already filled",
+    "toolErrors": 0,
+    "latencySeconds": 0.8,
+    "costUsd": 0,
+    "costPriceVerified": false,
+    "score": null,
+    "draft": null
+  }
+]
