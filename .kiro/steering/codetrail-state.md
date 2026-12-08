@@ -153,3 +153,11 @@ pm install in worker/) for worker tests and local runs.
 - **Dev tools:** worker/scripts/try-import.mjs (run a job in-process against a deployed backend) and 	ry-import-lambda.mjs (through S3 and the deployed Lambda).
 - **Local import:** with no BUCKET_NAME, Express runs jobs in-process and stores files in .local-storage/ (gitignored).
 - **Known gaps:** production has no worker stack or bucket yet, so import will not work on the live site until one is created and the production backend/bucket are connected. Test files remain under snapshots/ in the preview bucket (no lifecycle rule yet). No syntax highlighting in the code view yet. Symbols level (tree-sitter tags) for other languages not started.
+
+## 13. Update 2026-12-08 (night): production import is live
+
+- **Production worker:** stack `CodeTrailWorkerProduction` (bucket `codetrailworkerproduction-databuckete3889a50-yad6fkiipmgl`, bucket and logs retained on delete, termination protection on). Connected to Amplify production as integration `codetrail_production_data`. Its alert topic needs its own email confirmation (a second SNS message to the alert address).
+- **Main merged:** `main` = `eada006` (repository import and production infra). Production deployment `8fmnm5pqhp` succeeded. `ALLOW_PRODUCTION=1 node test/import.preview.js https://codetrail.amplify.app https://prod--codetrail.backend.amplify.app` passed 25 of 25 (it creates and deletes one temp user; demo-import files remain in the production bucket, a few KB).
+- **Preview bucket:** objects under `snapshots/` now expire after 30 days (preview only; production keeps them).
+- **User steps done:** GitHub callbacks added, both alert emails confirmed. Not done: Anthropic use-case form (Claude).
+- **Still open:** run local suites when Docker Desktop is unpaused (`npm run test:account -w backend` etc.); syntax coloring in the code view; Symbols level for JS, TS, Java, Go, Rust, C, C++, C#, Ruby, PHP, Scala (each needs a fixture test); week 2 tours.

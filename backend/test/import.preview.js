@@ -15,7 +15,9 @@ import { fromIni } from "@aws-sdk/credential-providers";
 
 const [site, backendUrl] = process.argv.slice(2);
 if (!site?.startsWith("https://") || !backendUrl?.startsWith("https://")) throw new Error("Usage: node test/import.preview.js <https site url> <https backend url>");
-if (new URL(site).hostname === "codetrail.amplify.app") throw new Error("Refusing to run against production.");
+if (new URL(site).hostname === "codetrail.amplify.app" && process.env.ALLOW_PRODUCTION !== "1") {
+  throw new Error("Refusing to run against production. Set ALLOW_PRODUCTION=1 to create and delete one temporary user there.");
+}
 process.env.AWS_REGION ??= "us-east-1";
 
 const chromePath = [
