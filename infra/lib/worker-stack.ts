@@ -45,6 +45,8 @@ export class WorkerStack extends Stack {
         // Job and result files are only needed while a job runs and while the page reads it.
         { id: "expire-job-files", prefix: "jobs/", expiration: Duration.days(7) },
         { id: "expire-result-files", prefix: "results/", expiration: Duration.days(30) },
+        // Preview holds test imports only. Production keeps imported code for as long as the owner does.
+        ...(props.disposable ? [{ id: "expire-preview-snapshots", prefix: "snapshots/", expiration: Duration.days(30) }] : []),
         { id: "abort-stale-uploads", abortIncompleteMultipartUploadAfter: Duration.days(1) },
       ],
     });

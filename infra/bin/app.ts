@@ -17,3 +17,15 @@ new WorkerStack(app, "CodeTrailWorkerPreview", {
   alertEmail,
   disposable: true,
 });
+
+// Production worker: writes to the backend that `main` deploys. Its bucket and logs are
+// kept when the stack is deleted, because they hold users' imported code.
+new WorkerStack(app, "CodeTrailWorkerProduction", {
+  env,
+  environmentName: "production",
+  backendUrl: "https://prod--codetrail.backend.amplify.app",
+  backendBranchArn: "arn:aws:amplifygen3:us-east-1:025066242516:app/codetrail/environment/production/branch/production",
+  alertEmail,
+  disposable: false,
+  terminationProtection: true,
+});
