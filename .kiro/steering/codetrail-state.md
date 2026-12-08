@@ -161,3 +161,13 @@ pm install in worker/) for worker tests and local runs.
 - **Preview bucket:** objects under `snapshots/` now expire after 30 days (preview only; production keeps them).
 - **User steps done:** GitHub callbacks added, both alert emails confirmed. Not done: Anthropic use-case form (Claude).
 - **Still open:** run local suites when Docker Desktop is unpaused (`npm run test:account -w backend` etc.); syntax coloring in the code view; Symbols level for JS, TS, Java, Go, Rust, C, C++, C#, Ruby, PHP, Scala (each needs a fixture test); week 2 tours.
+
+## 14. Update 2026-12-08 (late night): Symbols level and syntax coloring
+
+- **Symbols level** (definitions plus name-matched call links, all low confidence, no import links) for JavaScript, TypeScript (.ts and .tsx), Java, Go, Rust, C, C++, C#, Ruby, PHP and Scala. Code: `worker/src/analysis/symbols.js`, grammars listed in `worker/src/grammar-sources.js` (the one place that says where each parser and query comes from; `scripts/build.mjs` copies them into the Lambda package under `dist/grammars`).
+- **Gate:** `SYMBOLS_ENABLED` in `worker/src/languages.js` is the list; `worker/test/symbols.test.js` fails if a language is listed without a passing fixture in `worker/test/fixtures/symbols.js`. A name with more than three candidate definitions gets no link. Links never cross language families (C and C++ share one, JavaScript and TypeScript share one).
+- **Query fixes:** the stock Ruby query tags every identifier as a call, so that rule is dropped. C, C++, C# and PHP queries lack plain calls, so a rule is added for each. A function inside a class becomes a method.
+- **Bug found by a real repo and fixed:** parser nodes must not be used after their tree is freed (web-tree-sitter gives `memory access out of bounds`). Store plain numbers.
+- **Real imports checked:** Express (JS), gorilla/mux (Go), sinatra (Ruby), gson (Java), ripgrep (Rust), kilo (C), Slim (PHP), got (TypeScript): all succeeded in 7 to 23 seconds. Dev tool: `worker/scripts/try-many.mjs`.
+- **Syntax coloring** in the code view (`frontend/src/lib/highlight.js`, highlight.js loaded lazily per language, one row per line even across multi-line strings and comments). Colors in `account.css`.
+- **Tests:** worker 53, backend 22, frontend 30. `import.preview.js` now 31 checks (adds a JavaScript import, Symbols level and coloring).
