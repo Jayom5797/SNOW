@@ -38,7 +38,7 @@ Each entry says what was run, what was seen, and what was not tested.
 
 **Cost so far:** about $0.12 in total across all runs, from token counts. Claude prices are not in the AWS price list, so any Claude cost figure will be an estimate.
 
-**Decision for now:** do not pick a model yet. Keep the model id in one setting so it can change. After the Anthropic form, rerun with Claude, and also try one stricter Nova prompt (ask for ids first, then edges).
+**Decision (user, 2026-12-08):** use Nova Pro (`us.amazon.nova-pro-v1:0`), the model available now, and change later. Keep the model id in one setting so it can change. Revisit after the Anthropic form is submitted: rerun this script with a Claude model and try a stricter prompt (ids first, then edges). Expect to validate every draft in code before showing it, as the requirements already say.
 
 ## 1.2 How Amplify counts compute for a request that waits on I/O
 
