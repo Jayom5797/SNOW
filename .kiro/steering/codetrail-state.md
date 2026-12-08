@@ -134,7 +134,8 @@ Live public URL (production), public GitHub repo with README and architecture, d
 - **Backends:** production https://prod--codetrail.backend.amplify.app, preview (branch utsav) https://utsav-go74--codetrail.backend.amplify.app. Git deploys create one backend per branch. Add both /auth/callback/github URLs to the GitHub OAuth app (user step, was pending). A third leftover backend source-upload-a11c22 may exist: delete with approval.
 - **Main is merged:** PR #2 merged into main; production deployed after the production GITHUB_CLIENT_SECRET backend variable was set.
 - **Infra in infra/ (CDK, TypeScript, not an npm workspace):** stacks CodeTrailBudget ( monthly, alerts to utsavsingh3529@gmail.com) and CodeTrailWorkerPreview (S3 bucket, worker Lambda, S3 trigger on jobs/*.json, SNS alerts, alarms). Deploy with cd infra; $env:AWS_PROFILE='codenarrate'; npx cdk deploy --all. The user must click the SNS confirmation email once. Production worker stack not created yet.
-- **Worker contract:** app writes jobs/<uuid>.json as {type, input}; worker writes esults/<uuid>.json. Only handler so far: ping. Tested end to end on preview, including the failure path.
+- **Worker contract:** app writes jobs/<uuid>.json as {type, input}; worker writes 
+esults/<uuid>.json. Only handler so far: ping. Tested end to end on preview, including the failure path.
 - **S3 integration** codetrail_preview_data is connected to preview; BUCKET_NAME and BUCKET_REGION reach the app after the next preview deploy.
 - **Model:** Nova Pro (us.amazon.nova-pro-v1:0) for now. Claude needs the Anthropic use-case form (user step). See .kiro/specs/codetrail-v1/spike-results.md.
 - **Idle database use:** 0.36 BCU-hours after 12 idle hours, no growth. Amplify returns cache-control: no-cache for all files and cannot be changed.
@@ -146,7 +147,7 @@ Live public URL (production), public GitHub repo with README and architecture, d
 - **Flow:** browser -> POST /api/jobs (Express, acts as the user with their token, creates the jobs row, writes jobs/<id>.json to S3) -> S3 trigger -> worker Lambda (worker/src/lambda.js) reads the job from the database, imports, writes snapshots/<id>/<path> to S3 and rows to the database. The page polls the jobs row through the Data API. Code is read through GET /api/snapshots/:id/file?path=.
 - **Folders:** worker/ (own package, not a workspace; build with 
 ode worker/scripts/build.mjs, which cdk runs before synth), infra/ (CDK), ackend/ (Express), rontend/. worker/node_modules must be installed (
-pm install in worker/) for worker tests and local runs.
+pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB per file, 100 MiB of text in total (raised on 2026-12-08; the old GitHub-size check was removed because it counted git history and binary assets)
 - **Rules enforced:** public repos only, no GitHub token, 2,000 text files, 1 MiB per file, 50 MiB total; vendored folders, lock files, minified and binary files are skipped and listed; links and unsafe paths are never followed. Max 2 active imports and 20 a day per user.
 - **Python analysis:** definitions, imports resolved to files, and only provable call links (all high confidence). Module-level variables are symbols (constant or other). Demo repo result: 24 files, 5 skipped, 74 symbols, 79 links.
 - **Tests:** worker 35 (cd worker; npx vitest run), backend 22, frontend 23. Deployed end to end: cd backend; node test/import.preview.js https://preview-4jiy--codetrail.amplify.app https://utsav-go74--codetrail.backend.amplify.app (25 checks; creates and deletes one temp user; refuses production). ackend/test/account.local.js was edited for the new dashboard but NOT re-run (Docker Desktop was paused).
@@ -171,3 +172,4 @@ pm install in worker/) for worker tests and local runs.
 - **Real imports checked:** Express (JS), gorilla/mux (Go), sinatra (Ruby), gson (Java), ripgrep (Rust), kilo (C), Slim (PHP), got (TypeScript): all succeeded in 7 to 23 seconds. Dev tool: `worker/scripts/try-many.mjs`.
 - **Syntax coloring** in the code view (`frontend/src/lib/highlight.js`, highlight.js loaded lazily per language, one row per line even across multi-line strings and comments). Colors in `account.css`.
 - **Tests:** worker 53, backend 22, frontend 30. `import.preview.js` now 31 checks (adds a JavaScript import, Symbols level and coloring).
+- **Local suites re-run 2026-12-08 night, all passing:** rls 15, auth 22, browser 31, account 55 (`backend/test/account.local.js`; the "on GitHub" link check is scoped to the repository list). Start the local app with `aws amplifygen3 local run` (needs Docker Desktop unpaused).

@@ -16,7 +16,7 @@ const MAX_LIST = 400;
 const MAX_LINES = 3000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-// The Data API returns at most 1,000 rows a request, and a repository can have 2,000 files.
+// The Data API returns at most 1,000 rows a request, and a repository can have 5,000 files.
 async function loadAllFiles(snapshotId) {
   const rows = [];
   for (let from = 0; ; from += 1000) {

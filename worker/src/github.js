@@ -60,9 +60,9 @@ export async function resolveRepository({ owner, name }, options = {}) {
   if (!repoResponse.ok) throw explainFailure(repoResponse);
   const repo = await repoResponse.json();
   if (repo.private) throw new UserError("That repository is private. CodeTrail imports public repositories only.");
-  if (repo.size && repo.size * 1024 > LIMITS.maxScannedBytes) {
-    throw new UserError(`This repository is larger than ${formatBytes(LIMITS.maxScannedBytes)}, which is too large to import.`);
-  }
+  // GitHub's `size` counts the whole git history and every binary asset, so it says little about
+  // the checked-out text this importer keeps. The download and scan caps while streaming are
+  // the real protection, and they name the limit when one is hit.
   const branch = String(repo.default_branch ?? "");
   if (!branch) throw new UserError("That repository has no default branch yet, so there is nothing to import.");
 

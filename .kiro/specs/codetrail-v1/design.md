@@ -92,7 +92,7 @@ Per environment: S3 bucket (private, encrypted, CORS for the app's origins only,
 
 1. Resolve the default branch's commit through Git's HTTPS discovery endpoint (`/info/refs?service=git-upload-pack`), which avoids the GitHub REST API's anonymous rate limit.
 2. Download the tarball at that exact commit from `codeload.github.com`.
-3. Stream-extract while enforcing limits: 2,000 files, 1 MB per file, 50 MB total. Skip binaries and generated or vendored folders.
+3. Stream-extract while enforcing limits: 5,000 files, 1 MB per file, 100 MB of text total. Skip binaries and generated or vendored folders.
 4. Store each file in S3 under `snapshots/<snapshotId>/<path>` and its metadata in PostgreSQL.
 
 ### Support levels

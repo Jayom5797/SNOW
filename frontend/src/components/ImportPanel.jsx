@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import useImportJob from "../hooks/useImportJob.js";
 
-const LIMITS_TEXT = "Public repositories only. Up to 2,000 text files, 1 MB per file and 50 MB in total.";
+const LIMITS_TEXT = "Public repositories only. Up to 5,000 text files, 1 MB per file and 100 MB of text in total. Images, models and other binary files are skipped and do not count.";
 const STUCK_AFTER_MS = 20 * 60 * 1000;
 
 function Status({ job, onCancel, onDismiss, onRetry }) {
