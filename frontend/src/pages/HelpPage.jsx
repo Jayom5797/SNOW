@@ -78,9 +78,21 @@ const GROUPS = [
         question: "Why is my dashboard empty?",
         answer: (
           <p>
-            Repository import isn't built yet, so no account has repositories. The{" "}
-            <Link to={{ pathname: "/", hash: "#docs-status" }}>status list</Link> shows what works today.
+            Repositories appear after you import one. Paste a public GitHub address into "Import a repository" on the
+            dashboard. The <Link to={{ pathname: "/", hash: "#docs-status" }}>status list</Link> shows what works today.
           </p>
+        ),
+      },
+      {
+        question: "Why did my import fail?",
+        answer: (
+          <>
+            <p>
+              The message under the import form says why. The common reasons are a private or misspelled repository, a
+              repository over the limits (2,000 text files, 1 MB per file, 50 MB in total), or GitHub limiting requests.
+            </p>
+            <p>CodeTrail imports public repositories only. After a rate limit, wait a few minutes and use "Try again".</p>
+          </>
         ),
       },
     ],

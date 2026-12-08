@@ -103,7 +103,8 @@ try {
   await page.reload();
   const repoLink = page.getByRole("link", { name: "Utsav-Singh-35/Alemeno-Assignment" });
   await repoLink.waitFor();
-  check("An imported repository is listed with a link to GitHub", (await repoLink.getAttribute("href")) === "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
+  check("An imported repository is listed with a link to its page", (await repoLink.getAttribute("href")) === `/repositories/${repoId}`);
+  check("It also links to GitHub", (await page.getByRole("link", { name: "on GitHub" }).getAttribute("href")) === "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
   check("The repository count says 1 imported", await page.getByText("1 imported").isVisible());
 
   // Account menu -------------------------------------------------------------------------------------------

@@ -97,12 +97,17 @@ export default function DocsSection() {
                     <Link to="/settings">settings</Link> and <Link to="/help">help</Link>
                   </li>
                   <li>Database tables for repositories, snapshots, files, symbols and jobs, with per-user access rules</li>
+                  <li>
+                    Importing a public GitHub repository, with limits of 2,000 text files, 1 MB per file and 50 MB in total
+                  </li>
+                  <li>A file browser and a read-only code view for imported repositories</li>
+                  <li>Python analysis: functions, classes, methods, imports and the calls between them</li>
                 </ul>
               </div>
               <div>
                 <h4>Not built yet</h4>
                 <ul>
-                  <li>Repository import and code analysis</li>
+                  <li>Symbol-level support for languages other than Python</li>
                   <li>Recording, transcription and the scene editor</li>
                   <li>The tour player and the code panel</li>
                   <li>The three agents</li>

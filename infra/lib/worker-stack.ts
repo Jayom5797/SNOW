@@ -5,7 +5,6 @@ import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
-import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3n from "aws-cdk-lib/aws-s3-notifications";
@@ -53,12 +52,13 @@ export class WorkerStack extends Stack {
     const alerts = new sns.Topic(this, "AlertsTopic", { displayName: `CodeTrail ${props.environmentName} alerts` });
     alerts.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
 
-    const worker = new NodejsFunction(this, "Worker", {
-      entry: path.join(import.meta.dirname, "../worker/handler.mjs"),
-      handler: "handler",
+    // The package is built by ../worker/scripts/build.mjs (cdk.json runs it before synth).
+    const worker = new lambda.Function(this, "Worker", {
+      code: lambda.Code.fromAsset(path.join(import.meta.dirname, "../../worker/dist")),
+      handler: "lambda.handler",
       runtime: lambda.Runtime.NODEJS_22_X,
       architecture: lambda.Architecture.ARM_64,
-      memorySize: 1024,
+      memorySize: 1536,
       timeout: Duration.minutes(15),
       logGroup: new logs.LogGroup(this, "WorkerLogs", {
         retention: logs.RetentionDays.ONE_MONTH,
@@ -66,21 +66,15 @@ export class WorkerStack extends Stack {
       }),
       environment: {
         BACKEND_URL: props.backendUrl,
+        BUCKET_NAME: bucket.bucketName,
         ENVIRONMENT_NAME: props.environmentName,
+        // Where the parser finds its .wasm files inside the Lambda package.
+        CT_WASM_DIR: "/var/task",
       },
       // A failed run is retried once by Lambda; S3 events are delivered asynchronously.
       retryAttempts: 1,
       onFailure: new destinations.SnsDestination(alerts),
-      bundling: {
-        format: OutputFormat.ESM,
-        target: "node22",
-        mainFields: ["module", "main"],
-        // The Lambda runtime already contains the S3 client. Everything else is bundled.
-        externalModules: ["@aws-sdk/client-s3"],
-        banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
-      },
     });
-
     bucket.grantReadWrite(worker);
     // Signing a Data API call as service_role needs this permission, on this backend only.
     worker.addToRolePolicy(

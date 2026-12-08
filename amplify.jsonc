@@ -41,7 +41,8 @@
     "/dashboard": { "to": "/index.html" },
     "/profile": { "to": "/index.html" },
     "/settings": { "to": "/index.html" },
-    "/help": { "to": "/index.html" }
+    "/help": { "to": "/index.html" },
+    "/repositories/:id": { "to": "/index.html" }
   },
   "spa_fallback": "/index.html"
 }
