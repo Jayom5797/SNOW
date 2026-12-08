@@ -6,6 +6,7 @@ import helmet from "helmet";
 import { renderHealthPage } from "./controllers/health.controller.js";
 import { apiNotFound, errorHandler } from "./middleware/error.middleware.js";
 import { healthRouter } from "./routes/health.routes.js";
+import { spikeRouter } from "./routes/spike.routes.js";
 
 const app = express();
 const frontendDist = resolve(import.meta.dirname, "../../frontend/dist");
@@ -21,6 +22,7 @@ app.use(express.json({ limit: "20kb" }));
 
 app.get("/healthz", renderHealthPage);
 app.use("/api", healthRouter);
+app.use("/api", spikeRouter); // TEMPORARY: spike 1.2, remove after measuring
 
 if (process.env.NODE_ENV === "production" && existsSync(frontendDist)) {
   app.use(express.static(frontendDist));
