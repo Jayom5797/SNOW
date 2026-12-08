@@ -35,6 +35,8 @@ const password = `E2e-${randomBytes(12).toString("base64url")}`;
 const results = [];
 const consoleErrors = [];
 let userId;
+let lastPage = null;
+const failedRequests = [];
 
 function check(name, pass, detail = "") {
   results.push({ name, pass });
@@ -49,6 +51,10 @@ try {
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
+  lastPage = page;
+  page.on("response", async (response) => {
+    if (response.status() >= 400 && !/\/auth\/|favicon/.test(response.url())) failedRequests.push(`${response.status()} ${response.url().slice(0, 140)}`);
+  });
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
@@ -234,7 +240,12 @@ try {
 
   check("The browser console showed no errors", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
 } catch (error) {
-  check("The test completed", false, String(error.message).split("\n")[0]);
+  if (consoleErrors.length) console.log("CONSOLE ERRORS:", consoleErrors.slice(-3).map((text) => text.slice(0, 400)));
+  if (lastPage) console.log("PAGE URL:", lastPage.url());
+  if (lastPage) console.log("PAGE TEXT:", (await lastPage.locator("main").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 500));
+  if (failedRequests.length) console.log("FAILED REQUESTS:", failedRequests.slice(-5));
+  const where = String(error.stack ?? "").split("\n").find((line) => line.includes("import.preview.js"))?.trim() ?? "";
+  check("The test completed", false, `${String(error.message).split("\n")[0]} ${where}`);
 } finally {
   await browser.close();
   if (userId) await admin.deleteUser({ userId });
