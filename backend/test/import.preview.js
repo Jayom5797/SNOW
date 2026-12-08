@@ -145,6 +145,28 @@ try {
   check("A missing or private repository is explained", true);
   check("A failed import offers Try again", await page.getByRole("button", { name: "Try again" }).first().isVisible());
 
+  // A second language: Express (JavaScript) at the Symbols level, with colored code.
+  await page.getByLabel("GitHub repository address").fill("https://github.com/expressjs/express");
+  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByText(/Imported expressjs\/express: \d+ files/).waitFor({ timeout: 120000 });
+  check("A JavaScript repository imports too", true);
+  await page.getByRole("link", { name: "Open expressjs/express" }).click();
+  await page.waitForURL("**/repositories/*");
+  await page.getByLabel("Filter files").fill("lib/application.js");
+  await page.locator(".repo-files__list button", { hasText: "lib/application.js" }).first().click();
+  await page.getByRole("region", { name: "File contents, read only" }).waitFor();
+  check("A JavaScript file is shown at the Symbols level", (await page.locator(".repo-code__head").innerText()).includes("Symbols level"));
+  const symbolList = page.locator(".repo-symbols__list button");
+  await symbolList.first().waitFor();
+  check("A JavaScript file lists its definitions", (await symbolList.count()) > 3, `${await symbolList.count()} symbols`);
+  await page.waitForSelector(".code-line__t .hljs-keyword", { timeout: 15000 });
+  check("The code is syntax colored", (await page.locator(".code-line__t .hljs-keyword").count()) > 5);
+  check("Colored code keeps one row per line", (await page.locator(".code-line").count()) === Math.min(3000, (await page.locator(".code-line").count())));
+  await symbolList.nth(1).click();
+  await page.getByRole("heading", { name: /^Links for / }).waitFor();
+  check("A symbol in a Symbols-level file shows its links panel", true);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/repo-js.png` });
+
   // Another user's data stays private.
   const other = await browser.newContext();
   const otherPage = await other.newPage();

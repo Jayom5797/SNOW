@@ -985,3 +985,57 @@
 .import-status .acct-textbutton {
   font-size: 14px;
 }
+
+/* Syntax colors for the code view. Each color is at least 5:1 against the code background
+   (#151413). Keywords use the site's accent; the rest are muted so the code stays readable. */
+.code-line__t .hljs-keyword,
+.code-line__t .hljs-selector-tag,
+.code-line__t .hljs-doctag,
+.code-line__t .hljs-meta .hljs-keyword {
+  color: #ffb470;
+}
+.code-line__t .hljs-string,
+.code-line__t .hljs-regexp,
+.code-line__t .hljs-addition,
+.code-line__t .hljs-template-variable {
+  color: #b5cf8a;
+}
+.code-line__t .hljs-number,
+.code-line__t .hljs-literal,
+.code-line__t .hljs-symbol,
+.code-line__t .hljs-bullet,
+.code-line__t .hljs-attr,
+.code-line__t .hljs-attribute {
+  color: #e8b98a;
+}
+.code-line__t .hljs-comment,
+.code-line__t .hljs-quote {
+  color: #a39d92;
+  font-style: italic;
+}
+.code-line__t .hljs-title,
+.code-line__t .hljs-section,
+.code-line__t .hljs-name {
+  color: #fff4e4;
+  font-weight: 600;
+}
+.code-line__t .hljs-type,
+.code-line__t .hljs-built_in,
+.code-line__t .hljs-class .hljs-title,
+.code-line__t .hljs-title.class_ {
+  color: #8fcfdc;
+}
+.code-line__t .hljs-meta,
+.code-line__t .hljs-variable,
+.code-line__t .hljs-params {
+  color: #d9cfc0;
+}
+.code-line__t .hljs-deletion {
+  color: #ffa3a3;
+}
+.code-line__t .hljs-emphasis {
+  font-style: italic;
+}
+.code-line__t .hljs-strong {
+  font-weight: 700;
+}

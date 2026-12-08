@@ -1,17 +1,19 @@
-// Builds the Lambda package into worker/dist: one bundled file plus the two WebAssembly
-// files the parser needs. Run from anywhere: node worker/scripts/build.mjs
-import { copyFileSync, mkdirSync, rmSync } from "node:fs";
+// Builds the Lambda package into worker/dist: one bundled file, the tree-sitter runtime,
+// and every grammar (parser .wasm plus its tags query .scm) under dist/grammars.
+// Run from anywhere: node worker/scripts/build.mjs
+import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
+import { GRAMMAR_SOURCES, buildTagsQuery } from "../src/grammar-sources.js";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "..");
 const dist = join(root, "dist");
 const require = createRequire(join(root, "package.json"));
 
 rmSync(dist, { recursive: true, force: true });
-mkdirSync(dist, { recursive: true });
+mkdirSync(join(dist, "grammars"), { recursive: true });
 
 await build({
   entryPoints: [join(root, "src/lambda.js")],
@@ -29,5 +31,9 @@ await build({
 });
 
 copyFileSync(require.resolve("web-tree-sitter/web-tree-sitter.wasm"), join(dist, "web-tree-sitter.wasm"));
-copyFileSync(require.resolve("tree-sitter-python/tree-sitter-python.wasm"), join(dist, "tree-sitter-python.wasm"));
-console.log("Built worker/dist");
+for (const [key, source] of Object.entries(GRAMMAR_SOURCES)) {
+  copyFileSync(require.resolve(source.wasm), join(dist, "grammars", `${key}.wasm`));
+  const query = buildTagsQuery(key, (path) => readFileSync(require.resolve(path), "utf8"));
+  if (query) writeFileSync(join(dist, "grammars", `${key}.scm`), query);
+}
+console.log(`Built worker/dist with ${Object.keys(GRAMMAR_SOURCES).length} grammars`);
