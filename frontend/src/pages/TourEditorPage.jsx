@@ -45,7 +45,7 @@ function SaveStatus({ save, problems, onRetry, onReload }) {
   );
 }
 
-function SceneRow({ scene, index, count, onRename, onMove, onDelete, inputRef }) {
+function SceneRow({ tourId, scene, index, count, onRename, onMove, onDelete, inputRef }) {
   const [confirming, setConfirming] = useState(false);
   const nodes = scene.diagram?.nodes?.length ?? 0;
   const references = (scene.diagram?.nodes ?? []).reduce((sum, node) => sum + (node.references?.length ?? 0), 0);
@@ -66,6 +66,9 @@ function SceneRow({ scene, index, count, onRename, onMove, onDelete, inputRef })
         </span>
       </div>
       <div className="scene-row__actions">
+        <Link to={`/tours/${tourId}/scenes/${scene.key}`} className="auth-button auth-button--ghost" aria-label={`Edit the diagram of ${label}`}>
+          Edit diagram
+        </Link>
         <button type="button" className="auth-button auth-button--ghost" onClick={() => onMove(-1)} disabled={index === 0} aria-label={`Move ${label} up`}>
           Up
         </button>
@@ -208,6 +211,7 @@ function Editor({ tourId }) {
             {scenes.map((scene, index) => (
               <SceneRow
                 key={scene.key}
+                tourId={tourId}
                 scene={scene}
                 index={index}
                 count={scenes.length}

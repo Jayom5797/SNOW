@@ -189,3 +189,13 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Tests:** shared and frontend 49, backend 25, worker 59; `npm run test:tours -w backend` (access rules, 39), `npm run test:tours-ui -w backend` (browser, 44, local only), `import.preview.js` now 40 checks including a tour (run on preview and production).
 - **Local import caveat:** importing a repository through the local app did not finish in 2 minutes during debugging (the local in-process worker path); deployed imports work. Not investigated.
 - **Next (week 2 order):** task 10 code reference picker, then 9 diagram editor (React Flow), 7 recording, 8 transcription, 11 player, 12 Code Inspector, 13 publishing, 14 milestone.
+
+## 17. Update 2026-12-09: scene diagram editor and code reference picker (tasks 9 partly, 10)
+
+- **Route** `/tours/:id/scenes/:key` (rewrite added in `amplify.jsonc`), reached from "Edit diagram" on each scene row. Page: `frontend/src/pages/SceneEditorPage.jsx`. React Flow 13.0.3 (`@xyflow/react`): its API differs from v12 (use `useNodesState`; `colorMode` prop warns, so the canvas uses `className="dark"`).
+- **Keyboard route:** node list, "Connect to" select, add and delete buttons. Dragging and handles are extras.
+- **Picker:** `components/tours/ReferencePicker.jsx` (file search without images, symbol list, typed range, range checked by `checkRange`, highlighted preview). It imports `CodeViewer`, `useFileSymbols`, `loadAllFiles` exported from `RepositoryPage.jsx`.
+- **Pure helpers:** `frontend/src/lib/diagram.js` with 13 tests. Deleting a node also removes its edges and highlight entries.
+- **Tests:** frontend and shared 62, backend 25, `npm run test:tours-diagram -w backend` (31, local only, seeds files into `.local-storage`), tours-ui still 44.
+- **Not done:** narration-timed highlights (need recording, task 7). Not yet deployed or added to `import.preview.js`.
+- **Next:** task 7 recording, 8 transcription, 11 player, 12 Code Inspector, 13 publishing, 14 milestone.

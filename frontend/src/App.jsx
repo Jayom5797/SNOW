@@ -9,6 +9,7 @@ import NotFoundPage from "./pages/NotFoundPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
 import RepositoryPage from "./pages/RepositoryPage.jsx";
 import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
+import SceneEditorPage from "./pages/SceneEditorPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import SignInPage from "./pages/SignInPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
@@ -40,6 +41,7 @@ export default function App() {
         <Route path="/repositories/:id" element={<RepositoryPage />} />
         <Route path="/tours" element={<ToursPage />} />
         <Route path="/tours/:id" element={<TourEditorPage />} />
+        <Route path="/tours/:id/scenes/:key" element={<SceneEditorPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/help" element={<HelpPage />} />

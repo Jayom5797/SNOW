@@ -1271,3 +1271,38 @@
     width: 100%;
   }
 }
+/* Scene diagram editor */
+.scene-editor__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px 20px; }
+.scene-editor__head h2 { margin: 0; font-size: 22px; font-weight: 600; }
+.scene-editor__head a { color: var(--color-flame); }
+.scene-editor__body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(300px, 1fr); gap: 20px; margin-top: 16px; align-items: start; }
+.scene-editor__canvas { position: relative; height: 520px; border: 1px solid var(--color-line); border-radius: 12px; overflow: hidden; background: #0c0c0b; }
+.scene-editor__canvas .react-flow__node { min-width: 120px; font-size: 14px; }
+.scene-editor__empty { position: absolute; inset: auto 0 50% 0; margin: 0; text-align: center; color: var(--color-muted); pointer-events: none; }
+.scene-editor__side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.scene-editor__side .auth-button, .node-panel .auth-button, .picker .auth-button { padding: 8px 14px; font-size: 14px; min-height: 44px; }
+.scene-editor__nodes, .picker__files, .picker__symbols, .node-panel__list { margin: 0; padding: 0; list-style: none; }
+.scene-editor__nodes button, .picker__files button, .picker__symbols button { display: flex; width: 100%; min-height: 44px; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--color-text); font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
+.scene-editor__nodes button:hover, .picker__files button:hover, .picker__symbols button:hover { background: #ece4d414; }
+.scene-editor__nodes button[aria-current="true"], .picker__files button[aria-current="true"], .picker__symbols button[aria-current="true"] { border-color: var(--color-flame); }
+.picker__kind { color: var(--color-muted); font-size: 13px; }
+.node-panel, .picker { display: flex; flex-direction: column; gap: 10px; padding: 14px; border: 1px solid var(--color-line); border-radius: 12px; }
+.node-panel h3, .picker h3, .picker h4 { margin: 8px 0 0; font-size: 16px; font-weight: 600; }
+.node-panel input[type="text"], .node-panel select, .picker input { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #ece4d426; border-radius: 10px; background: var(--color-ink); color: var(--color-text); font: inherit; font-size: 16px; }
+.node-panel__list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 6px 0; }
+.node-panel__list li > span { flex: 1 1 140px; min-width: 0; overflow-wrap: anywhere; }
+.node-panel__list li > input { flex: 1 1 140px; width: auto; }
+.node-panel__connect { display: grid; gap: 8px; }
+.node-panel__danger { margin-top: 8px; padding-top: 10px; border-top: 1px solid var(--color-line); }
+.picker__files { max-height: 200px; overflow: auto; }
+.picker__symbols { max-height: 220px; overflow: auto; }
+.picker__symbols button { flex-direction: column; align-items: flex-start; gap: 2px; }
+.picker__lines { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.picker__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.picker__range { display: flex; flex-direction: column; gap: 10px; }
+.scene-editor :focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
+@media (max-width: 860px) {
+  .scene-editor__body { grid-template-columns: minmax(0, 1fr); }
+  .scene-editor__canvas { height: 360px; }
+}
+.scene-editor__head a { display: inline-flex; min-height: 44px; align-items: center; }

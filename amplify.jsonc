@@ -44,7 +44,8 @@
     "/help": { "to": "/index.html" },
     "/repositories/:id": { "to": "/index.html" },
     "/tours": { "to": "/index.html" },
-    "/tours/:id": { "to": "/index.html" }
+    "/tours/:id": { "to": "/index.html" },
+    "/tours/:id/scenes/:key": { "to": "/index.html" }
   },
   "spa_fallback": "/index.html"
 }
