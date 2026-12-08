@@ -1,0 +1,19 @@
+import { App } from "aws-cdk-lib";
+import { BudgetStack } from "../lib/budget-stack";
+import { WorkerStack } from "../lib/worker-stack";
+
+const app = new App();
+const env = { account: "025066242516", region: "us-east-1" };
+const alertEmail = "utsavsingh3529@gmail.com";
+
+new BudgetStack(app, "CodeTrailBudget", { env, monthlyLimitUsd: 50, alertEmail });
+
+// Preview worker: writes to the backend that the `utsav` branch deploys.
+new WorkerStack(app, "CodeTrailWorkerPreview", {
+  env,
+  environmentName: "preview",
+  backendUrl: "https://utsav-go74--codetrail.backend.amplify.app",
+  backendBranchArn: "arn:aws:amplifygen3:us-east-1:025066242516:app/codetrail/environment/preview/branch/utsav",
+  alertEmail,
+  disposable: true,
+});

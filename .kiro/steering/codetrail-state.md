@@ -52,7 +52,7 @@ Hero page, sinking 404, CodeTrail logo and favicon, README, steering files, the 
 - **Preview cloud backend exists** (task 2.6 mostly done): secret set, `aws amplifygen3 deploy` succeeded (deployment `134fnbe7ev`, backend branch `source-upload`), migration applied, `/health` 200. Backend URL `https://source-upload-a11c22--codetrail.backend.amplify.app`. Fork PR deploys on preview are disabled. Still to do: add `<BackendUrl>/auth/callback/github` to the GitHub OAuth app (user), test real Gmail on preview, measure idle BCU, check which backend a git push of `utsav` uses.
 
 ### Not done
-- **No cloud backend exists** (`Backend: null` on the app). No S3 bucket, no Lambda, no CDK stack, no budget alert in the account. Nothing billable has been created beyond the Amplify app.
+- (OUTDATED, kept for history) **No cloud backend exists** (`Backend: null` on the app). No S3 bucket, no Lambda, no CDK stack, no budget alert in the account. Nothing billable has been created beyond the Amplify app.
 - Everything from tasks 1.x (spikes), 3.x (infrastructure), 4.x (repository import) onward in tasks.md.
 
 ### Task progress (tasks.md is authoritative)
@@ -128,3 +128,14 @@ AWS CLI 2.43.2 (with `amplifygen3`), Docker Desktop 29.3.1, Node 22.20, uv 0.13.
 ## 10. Hackathon checklist (do not forget)
 
 Live public URL (production), public GitHub repo with README and architecture, demo video under 3 minutes, Builder Center article of 500+ words with real pilot data and measured cost, proof of the Agent Toolkit `aws-amplify` skill (screenshot the install), category tag `#personal-expression`, original unpublished work. A pilot with 3 to 5 real developers is planned for week 5 so the article has real evidence. The demo repository's README links `SYSTEM_DESIGN.md` and a `Video/` folder that do not exist; fix those before the demo.
+
+## 11. Update 2026-12-08 (day 2): infrastructure exists
+
+- **Backends:** production https://prod--codetrail.backend.amplify.app, preview (branch utsav) https://utsav-go74--codetrail.backend.amplify.app. Git deploys create one backend per branch. Add both /auth/callback/github URLs to the GitHub OAuth app (user step, was pending). A third leftover backend source-upload-a11c22 may exist: delete with approval.
+- **Main is merged:** PR #2 merged into main; production deployed after the production GITHUB_CLIENT_SECRET backend variable was set.
+- **Infra in infra/ (CDK, TypeScript, not an npm workspace):** stacks CodeTrailBudget ( monthly, alerts to utsavsingh3529@gmail.com) and CodeTrailWorkerPreview (S3 bucket, worker Lambda, S3 trigger on jobs/*.json, SNS alerts, alarms). Deploy with cd infra; $env:AWS_PROFILE='codenarrate'; npx cdk deploy --all. The user must click the SNS confirmation email once. Production worker stack not created yet.
+- **Worker contract:** app writes jobs/<uuid>.json as {type, input}; worker writes esults/<uuid>.json. Only handler so far: ping. Tested end to end on preview, including the failure path.
+- **S3 integration** codetrail_preview_data is connected to preview; BUCKET_NAME and BUCKET_REGION reach the app after the next preview deploy.
+- **Model:** Nova Pro (us.amazon.nova-pro-v1:0) for now. Claude needs the Anthropic use-case form (user step). See .kiro/specs/codetrail-v1/spike-results.md.
+- **Idle database use:** 0.36 BCU-hours after 12 idle hours, no growth. Amplify returns cache-control: no-cache for all files and cannot be changed.
+- **Next:** task 4 (repository import). Spike 1.2 chart reading is optional.

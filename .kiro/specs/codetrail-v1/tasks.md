@@ -16,9 +16,9 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
   - [x] 2.5 Email sign-up, sign-in, required email verification, password reset, and pages /signin, /signup, /forgot-password, /reset-password, /verify-email; tests: 	est:auth (22), 	est:browser (31), unit (12) (R1)
   - [ ] 2.6 (preview backend deployed 2026-12-08; GitHub callback, Gmail check and BCU measurement remain) Cloud backend on preview: disable fork PR deploys on preview (ask), set the GITHUB_CLIENT_SECRET backend secret, ws amplifygen3 deploy, add the preview callback to the GitHub OAuth app, run the checks against preview, then measure idle database compute (R1, R18). Do this before pushing utsav.
 - [ ] 3. Infrastructure (CDK, preview first)
-  - [ ] 3.1 S3 bucket, worker Lambda, S3 job trigger, on-failure destination, IAM role, alarms (R18)
-  - [ ] 3.2 Connect the bucket to the preview environment with the `s3` integration (R2)
-  - [ ] 3.3 AWS Budgets alert on usage before credits (R18)
+  - [x] 3.1 (stack CodeTrailWorkerPreview deployed 2026-12-08) S3 bucket, worker Lambda, S3 job trigger, on-failure destination, IAM role, alarms (R18)
+  - [x] 3.2 (integration codetrail_preview_data connected; live after the next preview deploy) Connect the bucket to the preview environment with the `s3` integration (R2)
+  - [x] 3.3 ($50 a month, stack CodeTrailBudget) AWS Budgets alert on usage before credits (R18)
 - [ ] 4. Repository import
   - [ ] 4.1 Resolve commit, download tarball, enforce limits, store files in S3 and metadata in PostgreSQL (R2)
   - [ ] 4.2 Language registry with support levels; tree-sitter WASM loading in the worker (R3)

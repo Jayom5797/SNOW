@@ -1,0 +1,120 @@
+import * as path from "node:path";
+import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps, Tags } from "aws-cdk-lib";
+import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
+import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as iam from "aws-cdk-lib/aws-iam";
+import * as lambda from "aws-cdk-lib/aws-lambda";
+import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
+import { NodejsFunction, OutputFormat } from "aws-cdk-lib/aws-lambda-nodejs";
+import * as logs from "aws-cdk-lib/aws-logs";
+import * as s3 from "aws-cdk-lib/aws-s3";
+import * as s3n from "aws-cdk-lib/aws-s3-notifications";
+import * as sns from "aws-cdk-lib/aws-sns";
+import * as subscriptions from "aws-cdk-lib/aws-sns-subscriptions";
+import type { Construct } from "constructs";
+
+export interface WorkerStackProps extends StackProps {
+  /** "preview" or "production". Used in names and tags. */
+  environmentName: string;
+  /** The Amplify backend this worker writes to, for example https://utsav-go74--codetrail.backend.amplify.app */
+  backendUrl: string;
+  /** ARN of that backend's branch. The worker may only call this backend. */
+  backendBranchArn: string;
+  /** Receives failure alerts. SNS sends a confirmation message this address must accept. */
+  alertEmail: string;
+  /** Preview data can be thrown away with the stack. Production must keep it. */
+  disposable: boolean;
+}
+
+// Long-running work for CodeTrail: imports, analysis, transcription and agent runs.
+// Amplify server code stops after 60 seconds, so those jobs run here instead. The app
+// writes jobs/<id>.json to the bucket, S3 calls the worker, and the worker writes
+// results/<id>.json and updates the database through the signed Data API.
+export class WorkerStack extends Stack {
+  constructor(scope: Construct, id: string, props: WorkerStackProps) {
+    super(scope, id, props);
+    Tags.of(this).add("app", "codetrail");
+    Tags.of(this).add("environment", props.environmentName);
+
+    const bucket = new s3.Bucket(this, "DataBucket", {
+      blockPublicAccess: s3.BlockPublicAccess.BLOCK_ALL,
+      encryption: s3.BucketEncryption.S3_MANAGED,
+      enforceSSL: true,
+      removalPolicy: props.disposable ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
+      autoDeleteObjects: props.disposable,
+      lifecycleRules: [
+        // Job and result files are only needed while a job runs and while the page reads it.
+        { id: "expire-job-files", prefix: "jobs/", expiration: Duration.days(7) },
+        { id: "expire-result-files", prefix: "results/", expiration: Duration.days(30) },
+        { id: "abort-stale-uploads", abortIncompleteMultipartUploadAfter: Duration.days(1) },
+      ],
+    });
+
+    const alerts = new sns.Topic(this, "AlertsTopic", { displayName: `CodeTrail ${props.environmentName} alerts` });
+    alerts.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
+
+    const worker = new NodejsFunction(this, "Worker", {
+      entry: path.join(import.meta.dirname, "../worker/handler.mjs"),
+      handler: "handler",
+      runtime: lambda.Runtime.NODEJS_22_X,
+      architecture: lambda.Architecture.ARM_64,
+      memorySize: 1024,
+      timeout: Duration.minutes(15),
+      logGroup: new logs.LogGroup(this, "WorkerLogs", {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: props.disposable ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
+      }),
+      environment: {
+        BACKEND_URL: props.backendUrl,
+        ENVIRONMENT_NAME: props.environmentName,
+      },
+      // A failed run is retried once by Lambda; S3 events are delivered asynchronously.
+      retryAttempts: 1,
+      onFailure: new destinations.SnsDestination(alerts),
+      bundling: {
+        format: OutputFormat.ESM,
+        target: "node22",
+        mainFields: ["module", "main"],
+        // The Lambda runtime already contains the S3 client. Everything else is bundled.
+        externalModules: ["@aws-sdk/client-s3"],
+        banner: "import { createRequire } from 'module'; const require = createRequire(import.meta.url);",
+      },
+    });
+
+    bucket.grantReadWrite(worker);
+    // Signing a Data API call as service_role needs this permission, on this backend only.
+    worker.addToRolePolicy(
+      new iam.PolicyStatement({ actions: ["amplifygen3:Connect"], resources: [props.backendBranchArn] }),
+    );
+
+    // The worker starts when the app writes a job file. It never reacts to its own results.
+    bucket.addEventNotification(s3.EventType.OBJECT_CREATED, new s3n.LambdaDestination(worker), {
+      prefix: "jobs/",
+      suffix: ".json",
+    });
+
+    const errors = new cloudwatch.Alarm(this, "WorkerErrorsAlarm", {
+      alarmDescription: "The CodeTrail worker threw an error.",
+      metric: worker.metricErrors({ period: Duration.minutes(5), statistic: "Sum" }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    errors.addAlarmAction(new cwActions.SnsAction(alerts));
+
+    const slow = new cloudwatch.Alarm(this, "WorkerNearTimeoutAlarm", {
+      alarmDescription: "A worker run took more than 13 of its 15 minutes.",
+      metric: worker.metricDuration({ period: Duration.minutes(5), statistic: "Maximum" }),
+      threshold: Duration.minutes(13).toMilliseconds(),
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    slow.addAlarmAction(new cwActions.SnsAction(alerts));
+
+    new CfnOutput(this, "BucketName", { value: bucket.bucketName });
+    new CfnOutput(this, "WorkerFunctionName", { value: worker.functionName });
+    new CfnOutput(this, "AlertsTopicArn", { value: alerts.topicArn });
+  }
+}
