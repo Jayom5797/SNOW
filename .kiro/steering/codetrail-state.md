@@ -52,7 +52,7 @@ Hero page, sinking 404, CodeTrail logo and favicon, README, steering files, the 
 - **Preview cloud backend exists** (task 2.6 mostly done): secret set, `aws amplifygen3 deploy` succeeded (deployment `134fnbe7ev`, backend branch `source-upload`), migration applied, `/health` 200. Backend URL `https://source-upload-a11c22--codetrail.backend.amplify.app`. Fork PR deploys on preview are disabled. Still to do: add `<BackendUrl>/auth/callback/github` to the GitHub OAuth app (user), test real Gmail on preview, measure idle BCU, check which backend a git push of `utsav` uses.
 
 ### Not done
-- **No cloud backend exists** (`Backend: null` on the app). No S3 bucket, no Lambda, no CDK stack, no budget alert in the account. Nothing billable has been created beyond the Amplify app.
+- (OUTDATED, kept for history) **No cloud backend exists** (`Backend: null` on the app). No S3 bucket, no Lambda, no CDK stack, no budget alert in the account. Nothing billable has been created beyond the Amplify app.
 - Everything from tasks 1.x (spikes), 3.x (infrastructure), 4.x (repository import) onward in tasks.md.
 
 ### Task progress (tasks.md is authoritative)
@@ -128,3 +128,28 @@ AWS CLI 2.43.2 (with `amplifygen3`), Docker Desktop 29.3.1, Node 22.20, uv 0.13.
 ## 10. Hackathon checklist (do not forget)
 
 Live public URL (production), public GitHub repo with README and architecture, demo video under 3 minutes, Builder Center article of 500+ words with real pilot data and measured cost, proof of the Agent Toolkit `aws-amplify` skill (screenshot the install), category tag `#personal-expression`, original unpublished work. A pilot with 3 to 5 real developers is planned for week 5 so the article has real evidence. The demo repository's README links `SYSTEM_DESIGN.md` and a `Video/` folder that do not exist; fix those before the demo.
+
+## 11. Update 2026-12-08 (day 2): infrastructure exists
+
+- **Backends:** production https://prod--codetrail.backend.amplify.app, preview (branch utsav) https://utsav-go74--codetrail.backend.amplify.app. Git deploys create one backend per branch. Add both /auth/callback/github URLs to the GitHub OAuth app (user step, was pending). A third leftover backend source-upload-a11c22 may exist: delete with approval.
+- **Main is merged:** PR #2 merged into main; production deployed after the production GITHUB_CLIENT_SECRET backend variable was set.
+- **Infra in infra/ (CDK, TypeScript, not an npm workspace):** stacks CodeTrailBudget ( monthly, alerts to utsavsingh3529@gmail.com) and CodeTrailWorkerPreview (S3 bucket, worker Lambda, S3 trigger on jobs/*.json, SNS alerts, alarms). Deploy with cd infra; $env:AWS_PROFILE='codenarrate'; npx cdk deploy --all. The user must click the SNS confirmation email once. Production worker stack not created yet.
+- **Worker contract:** app writes jobs/<uuid>.json as {type, input}; worker writes esults/<uuid>.json. Only handler so far: ping. Tested end to end on preview, including the failure path.
+- **S3 integration** codetrail_preview_data is connected to preview; BUCKET_NAME and BUCKET_REGION reach the app after the next preview deploy.
+- **Model:** Nova Pro (us.amazon.nova-pro-v1:0) for now. Claude needs the Anthropic use-case form (user step). See .kiro/specs/codetrail-v1/spike-results.md.
+- **Idle database use:** 0.36 BCU-hours after 12 idle hours, no growth. Amplify returns cache-control: no-cache for all files and cannot be changed.
+- **Next:** task 4 (repository import). Spike 1.2 chart reading is optional.
+- **Budget:** codetrail-monthly-50-usd excludes the service "Kiro" (the coding assistant, $25.82 in December before credits, covered by credits). Actual CodeTrail spend was $0.00 on 2026-12-08. Budget emails to a new recipient need address verification (AWS notice, recipients added after 2026-09-30): check the inbox for a verification mail.
+
+## 12. Update 2026-12-08 (day 2, evening): repository import is built (tasks 4.1 to 4.4, milestone 5)
+
+- **Flow:** browser -> POST /api/jobs (Express, acts as the user with their token, creates the jobs row, writes jobs/<id>.json to S3) -> S3 trigger -> worker Lambda (worker/src/lambda.js) reads the job from the database, imports, writes snapshots/<id>/<path> to S3 and rows to the database. The page polls the jobs row through the Data API. Code is read through GET /api/snapshots/:id/file?path=.
+- **Folders:** worker/ (own package, not a workspace; build with 
+ode worker/scripts/build.mjs, which cdk runs before synth), infra/ (CDK), ackend/ (Express), rontend/. worker/node_modules must be installed (
+pm install in worker/) for worker tests and local runs.
+- **Rules enforced:** public repos only, no GitHub token, 2,000 text files, 1 MiB per file, 50 MiB total; vendored folders, lock files, minified and binary files are skipped and listed; links and unsafe paths are never followed. Max 2 active imports and 20 a day per user.
+- **Python analysis:** definitions, imports resolved to files, and only provable call links (all high confidence). Module-level variables are symbols (constant or other). Demo repo result: 24 files, 5 skipped, 74 symbols, 79 links.
+- **Tests:** worker 35 (cd worker; npx vitest run), backend 22, frontend 23. Deployed end to end: cd backend; node test/import.preview.js https://preview-4jiy--codetrail.amplify.app https://utsav-go74--codetrail.backend.amplify.app (25 checks; creates and deletes one temp user; refuses production). ackend/test/account.local.js was edited for the new dashboard but NOT re-run (Docker Desktop was paused).
+- **Dev tools:** worker/scripts/try-import.mjs (run a job in-process against a deployed backend) and 	ry-import-lambda.mjs (through S3 and the deployed Lambda).
+- **Local import:** with no BUCKET_NAME, Express runs jobs in-process and stores files in .local-storage/ (gitignored).
+- **Known gaps:** production has no worker stack or bucket yet, so import will not work on the live site until one is created and the production backend/bucket are connected. Test files remain under snapshots/ in the preview bucket (no lifecycle rule yet). No syntax highlighting in the code view yet. Symbols level (tree-sitter tags) for other languages not started.

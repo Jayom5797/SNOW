@@ -1,0 +1,181 @@
+// End-to-end browser test of repository import against a DEPLOYED preview site.
+//   node test/import.preview.js <site-url> <backend-url>
+// Example:
+//   node test/import.preview.js https://preview-4jiy--codetrail.amplify.app https://utsav-go74--codetrail.backend.amplify.app
+//
+// It creates one temporary verified user with your AWS login (AWS_PROFILE, default
+// codenarrate), drives your installed Chrome through the real pages, imports the public
+// demo repository, browses it, tries two failing imports, and deletes the user. Files the
+// import wrote to the bucket stay there (a few KB).
+import { existsSync } from "node:fs";
+import { randomBytes } from "node:crypto";
+import { chromium } from "playwright-core";
+import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
+import { fromIni } from "@aws-sdk/credential-providers";
+
+const [site, backendUrl] = process.argv.slice(2);
+if (!site?.startsWith("https://") || !backendUrl?.startsWith("https://")) throw new Error("Usage: node test/import.preview.js <https site url> <https backend url>");
+if (new URL(site).hostname === "codetrail.amplify.app") throw new Error("Refusing to run against production.");
+process.env.AWS_REGION ??= "us-east-1";
+
+const chromePath = [
+  process.env.CHROME_PATH,
+  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
+  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
+  "/usr/bin/google-chrome",
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
+].find((candidate) => candidate && existsSync(candidate));
+if (!chromePath) throw new Error("Chrome was not found. Set CHROME_PATH to its executable.");
+
+const admin = createServerAdmin({ baseUrl: `${backendUrl}/auth`, awsCredentialsProvider: fromIni({ profile: process.env.AWS_PROFILE ?? "codenarrate" }) });
+const email = `import-e2e-${Date.now()}@example.com`;
+const password = `E2e-${randomBytes(12).toString("base64url")}`;
+const results = [];
+const consoleErrors = [];
+let userId;
+
+function check(name, pass, detail = "") {
+  results.push({ name, pass });
+  console.log(`${pass ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+}
+
+const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+try {
+  const created = await admin.createUser({ email, password, name: "Import E2E", data: { emailVerified: true } });
+  if (created.error) throw new Error(`createUser: ${created.error.message}`);
+  userId = (created.data.user ?? created.data).id;
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
+  });
+
+  await page.goto(`${site}/signin`);
+  await page.getByLabel("Email").fill(email);
+  await page.getByLabel("Password", { exact: true }).fill(password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL("**/dashboard");
+  await page.getByRole("heading", { name: "Import a repository" }).waitFor();
+  check("A signed-in user sees the import form on the dashboard", true);
+  await page.getByText("You haven't imported a repository.").waitFor();
+  check("The repository list starts empty", true);
+
+  // A bad address is refused by the server with a plain message.
+  const input = page.getByLabel("GitHub repository address");
+  await input.fill("https://example.com/not-github");
+  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("alert").filter({ hasText: "GitHub repository address" }).waitFor();
+  check("A non-GitHub address is refused with a clear message", true);
+
+  // A real import of the public demo repository.
+  await input.fill("https://github.com/Utsav-Singh-35/Alemeno-Assignment");
+  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("progressbar").or(page.locator("progress")).first().waitFor({ timeout: 30000 });
+  check("Starting an import shows a progress bar", true);
+  check("The input is disabled while an import runs", await input.isDisabled());
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/importing.png` });
+  const done = page.getByText(/Imported Utsav-Singh-35\/Alemeno-Assignment: \d+ files/);
+  await done.waitFor({ timeout: 120000 });
+  const summary = await done.innerText();
+  check("The import finishes with a summary of files and symbols", /24 files/.test(summary) && /\d+ Python symbols/.test(summary), summary);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/imported.png` });
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/imported.png` });
+  await page.getByRole("link", { name: "Utsav-Singh-35/Alemeno-Assignment" }).first().waitFor();
+  check("The repository appears in the list without a reload", true);
+
+  // Browse it.
+  await page.getByRole("link", { name: "Open Utsav-Singh-35/Alemeno-Assignment" }).click();
+  await page.waitForURL("**/repositories/*");
+  await page.getByRole("heading", { name: "Utsav-Singh-35/Alemeno-Assignment" }).waitFor();
+  check("The repository page shows the commit it was pinned to", (await page.locator(".repo__head code").first().innerText()).length === 7);
+  await page.getByText("24 files", { exact: true }).waitFor();
+  check("The file list shows every kept file", true);
+  check("Skipped files are listed with a reason", (await page.locator(".repo__skipped summary").innerText()).includes("skipped"));
+
+  await page.getByLabel("Filter files").fill("routers");
+  await page.getByText("1 of 24 files").or(page.getByText(/\d+ of 24 files/)).first().waitFor();
+  check("Filtering narrows the file list", (await page.locator(".repo-files__list li").count()) < 24);
+  await page.getByLabel("Filter files").fill("");
+
+  await page.locator(".repo-files__list button", { hasText: "app/services/cleaning.py" }).click();
+  await page.getByRole("region", { name: "File contents, read only" }).waitFor();
+  check("Choosing a file shows its code, read only", (await page.locator(".code-line").count()) > 20);
+  check("The file's support level is shown", (await page.locator(".repo-code__head").innerText()).includes("Deep level"));
+  await page.getByRole("region", { name: /Symbols in app\/services\/cleaning.py/ }).waitFor();
+  const symbolButton = page.locator(".repo-symbols__list button", { hasText: "app.services.cleaning.clean_rows" });
+  await symbolButton.waitFor();
+  check("A Python file lists its functions", true);
+  await symbolButton.click();
+  await page.waitForSelector('.code-line[data-active="true"]');
+  const highlighted = await page.locator('.code-line[data-active="true"]').count();
+  check("Choosing a symbol highlights exactly its lines", highlighted > 3, `${highlighted} lines`);
+  await page.getByRole("heading", { name: "Links for clean_rows" }).waitFor();
+  check("The symbol shows what it uses", await page.getByRole("button", { name: "app.services.cleaning._clean_str" }).first().isVisible());
+
+  // Follow a link to the other symbol.
+  await page.getByRole("button", { name: "app.services.cleaning._clean_str" }).first().click();
+  await page.getByRole("heading", { name: "Links for _clean_str" }).waitFor();
+  check("A link opens the symbol it points to", true);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/repo.png` });
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/repo.png`, fullPage: false });
+
+  // A text file has no symbol panel.
+  await page.locator(".repo-files__list button", { hasText: "README.md" }).click();
+  await page.getByRole("region", { name: "File contents, read only" }).waitFor();
+  check("A non-Python file shows as Any file with no symbol list", (await page.locator(".repo-symbols").count()) === 0 && (await page.locator(".repo-code__head").innerText()).includes("Any file level"));
+
+  // Importing again at the same commit is recognised.
+  await page.goto(`${site}/dashboard`);
+  await page.getByRole("button", { name: "Import another" }).click().catch(() => {});
+  await page.getByLabel("GitHub repository address").fill("Utsav-Singh-35/Alemeno-Assignment");
+  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByText(/already imported at its latest commit/).waitFor({ timeout: 120000 });
+  check("Importing the same commit again is recognised, not repeated", true);
+
+  // A repository that does not exist.
+  await page.getByRole("button", { name: "Import another" }).click();
+  await page.getByLabel("GitHub repository address").fill("https://github.com/Utsav-Singh-35/this-repository-does-not-exist-codetrail");
+  await page.getByRole("button", { name: "Import repository" }).click();
+  const failure = page.getByRole("alert").filter({ hasText: /couldn't find that repository/ });
+  await failure.waitFor({ timeout: 120000 });
+  check("A missing or private repository is explained", true);
+  check("A failed import offers Try again", await page.getByRole("button", { name: "Try again" }).first().isVisible());
+
+  // Another user's data stays private.
+  const other = await browser.newContext();
+  const otherPage = await other.newPage();
+  await otherPage.goto(`${site}/repositories/00000000-0000-4000-8000-000000000000`);
+  await otherPage.waitForURL("**/signin");
+  check("The repository page needs a sign-in", true);
+  await other.close();
+
+  // Phone layout.
+  const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: await context.storageState() });
+  const mobile = await phone.newPage();
+  await mobile.goto(`${site}/dashboard`);
+  await mobile.getByRole("heading", { name: "Import a repository" }).waitFor();
+  await mobile.waitForLoadState("networkidle");
+  const dashOverflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check("No sideways scrolling on the dashboard at 360px", dashOverflow <= 0, `${dashOverflow}px`);
+  await mobile.getByRole("link", { name: "Utsav-Singh-35/Alemeno-Assignment" }).first().click();
+  await mobile.locator(".repo-files__list button", { hasText: "app/main.py" }).click();
+  await mobile.getByRole("region", { name: "File contents, read only" }).waitFor();
+  await mobile.waitForLoadState("networkidle");
+  const repoOverflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check("No sideways scrolling on the repository page at 360px", repoOverflow <= 0, `${repoOverflow}px`);
+  if (process.env.SHOTS_DIR) await mobile.screenshot({ path: `${process.env.SHOTS_DIR}/repo-mobile.png` });
+  if (process.env.SHOTS_DIR) await mobile.screenshot({ path: `${process.env.SHOTS_DIR}/repo-mobile.png`, fullPage: true });
+  await phone.close();
+
+  check("The browser console showed no errors", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
+} catch (error) {
+  check("The test completed", false, String(error.message).split("\n")[0]);
+} finally {
+  await browser.close();
+  if (userId) await admin.deleteUser({ userId });
+  const failed = results.filter((result) => !result.pass).length;
+  console.log(`\n${results.length - failed} passed, ${failed} failed. Deleted the temporary user.`);
+  process.exitCode = failed ? 1 : 0;
+}

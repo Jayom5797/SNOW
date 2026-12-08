@@ -1,0 +1,46 @@
+// Lambda entry point. S3 calls it when the app writes jobs/<uuid>.json.
+//
+// The file name is the job id. The file's content is not trusted: the job's type and
+// input are read from the database row, which only the signed-in owner could create.
+// The one exception is {"type":"ping"}, a health check that touches nothing but a count.
+import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { createDataClient } from "./data.js";
+import { processJob } from "./process-job.js";
+import { createStorage } from "./storage.js";
+
+const KEY_PATTERN = /^jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/;
+const s3 = new S3Client({});
+
+async function isPing(bucket, key) {
+  const object = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+  if ((object.ContentLength ?? 0) > 1024) return false;
+  try {
+    return JSON.parse(await object.Body.transformToString())?.type === "ping";
+  } catch {
+    return false;
+  }
+}
+
+export async function handler(event) {
+  const client = createDataClient();
+  const storage = createStorage({ bucket: process.env.BUCKET_NAME, region: process.env.AWS_REGION });
+  for (const record of event.Records) {
+    const bucket = record.s3.bucket.name;
+    const key = decodeURIComponent(record.s3.object.key.replace(/\+/g, " "));
+    const match = KEY_PATTERN.exec(key);
+    if (!match) {
+      console.warn(JSON.stringify({ message: "Ignored an object that is not a job file", key }));
+      continue;
+    }
+    const jobId = match[1];
+    const started = Date.now();
+    if (await isPing(bucket, key)) {
+      const { count, error } = await client.from("repositories").select("id", { count: "exact", head: true });
+      if (error) throw new Error(`ping failed: ${error.message}`);
+      console.log(JSON.stringify({ message: "Ping ok", jobId, repositories: count, durationMs: Date.now() - started }));
+      continue;
+    }
+    const outcome = await processJob({ client, storage, jobId });
+    console.log(JSON.stringify({ message: "Job finished", jobId, status: outcome.status, durationMs: Date.now() - started }));
+  }
+}

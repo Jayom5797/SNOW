@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
+import ImportPanel from "../components/ImportPanel.jsx";
 import { displayName, formatDate } from "../lib/account.js";
 import { backend } from "../lib/backend.js";
 
-// status: "loading", "ready", "error"
-function useRepositories() {
+// status: "loading", "ready", "error". `version` changes after an import finishes.
+function useRepositories(version) {
   const [state, setState] = useState({ status: "loading", rows: [] });
 
   const load = useCallback(async () => {
@@ -24,13 +25,13 @@ function useRepositories() {
 
   useEffect(() => {
     load();
-  }, [load]);
+  }, [load, version]);
 
   return { ...state, reload: load };
 }
 
-function RepositoriesPanel() {
-  const repositories = useRepositories();
+function RepositoriesPanel({ version }) {
+  const repositories = useRepositories(version);
   const count = repositories.rows.length;
 
   return (
@@ -57,7 +58,7 @@ function RepositoriesPanel() {
         <div className="acct-empty">
           <p>You haven't imported a repository.</p>
           <p>
-            Importing is the next feature on the build list, so there is nothing to do here yet. The{" "}
+            Paste a public GitHub address above to import one. The{" "}
             <Link to={{ pathname: "/", hash: "#docs-status" }}>status list in the docs</Link> shows what works today.
           </p>
         </div>
@@ -67,16 +68,15 @@ function RepositoriesPanel() {
         <ul className="acct-repos">
           {repositories.rows.map((repository) => (
             <li key={repository.id}>
-              <a
-                href={`https://github.com/${repository.github_owner}/${repository.github_name}`}
-                target="_blank"
-                rel="noreferrer"
-              >
+              <Link to={`/repositories/${repository.id}`}>
                 {repository.github_owner}/{repository.github_name}
-              </a>
+              </Link>
               <span>
                 {repository.default_branch ? `${repository.default_branch}, ` : ""}
-                added {formatDate(repository.created_at)}
+                added {formatDate(repository.created_at)},{" "}
+                <a href={`https://github.com/${repository.github_owner}/${repository.github_name}`} target="_blank" rel="noreferrer">
+                  on GitHub
+                </a>
               </span>
             </li>
           ))}
@@ -115,13 +115,15 @@ function AccountPanel({ user }) {
 }
 
 export default function DashboardPage() {
+  const [version, setVersion] = useState(0);
   return (
-    <AccountLayout title="Dashboard" intro="Your repositories and account at a glance.">
+    <AccountLayout title="Dashboard" intro="Import a repository, then browse its files and Python code.">
       {(user) => (
         <>
           <p className="acct-greeting">Signed in as {displayName(user)}.</p>
+          <ImportPanel onSucceeded={() => setVersion((current) => current + 1)} />
           <div className="acct-grid">
-            <RepositoriesPanel />
+            <RepositoriesPanel version={version} />
             <AccountPanel user={user} />
           </div>
         </>

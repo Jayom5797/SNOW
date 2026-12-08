@@ -1,0 +1,8 @@
+{
+  "app": "npx tsx bin/app.ts",
+  "build": "node ../worker/scripts/build.mjs",
+  "watch": { "include": ["**"], "exclude": ["node_modules", "cdk.out", "**/*.d.ts"] },
+  "context": {
+    "@aws-cdk/aws-lambda:recognizeLayerVersion": true
+  }
+}
