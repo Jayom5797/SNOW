@@ -40,6 +40,16 @@ Each entry says what was run, what was seen, and what was not tested.
 
 **Decision (user, 2026-12-08):** use Nova Pro (`us.amazon.nova-pro-v1:0`), the model available now, and change later. Keep the model id in one setting so it can change. Revisit after the Anthropic form is submitted: rerun this script with a Claude model and try a stricter prompt (ids first, then edges). Expect to validate every draft in code before showing it, as the requirements already say.
 
-## 1.2 How Amplify counts compute for a request that waits on I/O
+## 1.2 How Amplify counts compute for a request that waits on I/O (2026-12-08, partial)
 
-Not run yet.
+**Run:** a temporary route `GET /api/spike/wait?ms=` (token-protected, now removed) was deployed to preview. A script sent 20 sequential requests, each waiting 10 seconds on a timer, so about 207 seconds of wall time and almost no CPU work. All 20 returned 200. Run window: 14:09:37 to 14:13:05 IST on 2026-12-08, preview environment.
+
+**What the console offers:** Monitoring, Runtime shows Execution duration, Memory usage, CPU time (in vCPU-ms) and Invocations. It does not show how much of the 5 vCPU-hour monthly allowance is used. `aws amplifygen3 app get` shows database usage only.
+
+**Earlier, before this test (Dec 7 evening, from the console):** CPU time stayed below about 0.7 vCPU-seconds per point while execution duration reached about 100 seconds. That suggests waiting is cheap if the allowance counts CPU time. It does not show whether the allowance counts CPU time or wall time.
+
+**Still open:** read the Runtime charts for the 14:09 to 14:13 window. If CPU time is tiny against 207 seconds of waiting, the allowance probably follows CPU. If it follows wall time, 5 vCPU-hours covers only about 1,800 seconds per vCPU-hour of waiting, so long waits must stay in the Lambda worker. The worker design already does that, so no design change is needed either way.
+
+## Other finding: static files are never cached by the CDN
+
+Every file, including the hashed `/assets/index-*.js`, comes back with `cache-control: no-cache` and `X-Cache: Miss`, on repeated requests. The Amplify docs say a site on this setup cannot set response headers, and the Node.js adapter has no option for it. Static files are served by the CDN, not the server, so this costs page-load speed but not server compute. Not fixable from the app. Revisit only if page speed becomes a problem for the demo.
