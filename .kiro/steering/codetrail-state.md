@@ -139,3 +139,4 @@ Live public URL (production), public GitHub repo with README and architecture, d
 - **Model:** Nova Pro (us.amazon.nova-pro-v1:0) for now. Claude needs the Anthropic use-case form (user step). See .kiro/specs/codetrail-v1/spike-results.md.
 - **Idle database use:** 0.36 BCU-hours after 12 idle hours, no growth. Amplify returns cache-control: no-cache for all files and cannot be changed.
 - **Next:** task 4 (repository import). Spike 1.2 chart reading is optional.
+- **Budget:** codetrail-monthly-50-usd excludes the service "Kiro" (the coding assistant, $25.82 in December before credits, covered by credits). Actual CodeTrail spend was $0.00 on 2026-12-08. Budget emails to a new recipient need address verification (AWS notice, recipients added after 2026-09-30): check the inbox for a verification mail.

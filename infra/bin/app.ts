@@ -6,7 +6,7 @@ const app = new App();
 const env = { account: "025066242516", region: "us-east-1" };
 const alertEmail = "utsavsingh3529@gmail.com";
 
-new BudgetStack(app, "CodeTrailBudget", { env, monthlyLimitUsd: 50, alertEmail });
+new BudgetStack(app, "CodeTrailBudget", { env, monthlyLimitUsd: 50, alertEmail, excludeServices: ["Kiro"] });
 
 // Preview worker: writes to the backend that the `utsav` branch deploys.
 new WorkerStack(app, "CodeTrailWorkerPreview", {
