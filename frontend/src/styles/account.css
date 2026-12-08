@@ -982,3 +982,6 @@
     max-height: 300px;
   }
 }
+.import-status .acct-textbutton {
+  font-size: 14px;
+}

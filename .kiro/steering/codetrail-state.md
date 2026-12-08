@@ -140,3 +140,16 @@ Live public URL (production), public GitHub repo with README and architecture, d
 - **Idle database use:** 0.36 BCU-hours after 12 idle hours, no growth. Amplify returns cache-control: no-cache for all files and cannot be changed.
 - **Next:** task 4 (repository import). Spike 1.2 chart reading is optional.
 - **Budget:** codetrail-monthly-50-usd excludes the service "Kiro" (the coding assistant, $25.82 in December before credits, covered by credits). Actual CodeTrail spend was $0.00 on 2026-12-08. Budget emails to a new recipient need address verification (AWS notice, recipients added after 2026-09-30): check the inbox for a verification mail.
+
+## 12. Update 2026-12-08 (day 2, evening): repository import is built (tasks 4.1 to 4.4, milestone 5)
+
+- **Flow:** browser -> POST /api/jobs (Express, acts as the user with their token, creates the jobs row, writes jobs/<id>.json to S3) -> S3 trigger -> worker Lambda (worker/src/lambda.js) reads the job from the database, imports, writes snapshots/<id>/<path> to S3 and rows to the database. The page polls the jobs row through the Data API. Code is read through GET /api/snapshots/:id/file?path=.
+- **Folders:** worker/ (own package, not a workspace; build with 
+ode worker/scripts/build.mjs, which cdk runs before synth), infra/ (CDK), ackend/ (Express), rontend/. worker/node_modules must be installed (
+pm install in worker/) for worker tests and local runs.
+- **Rules enforced:** public repos only, no GitHub token, 2,000 text files, 1 MiB per file, 50 MiB total; vendored folders, lock files, minified and binary files are skipped and listed; links and unsafe paths are never followed. Max 2 active imports and 20 a day per user.
+- **Python analysis:** definitions, imports resolved to files, and only provable call links (all high confidence). Module-level variables are symbols (constant or other). Demo repo result: 24 files, 5 skipped, 74 symbols, 79 links.
+- **Tests:** worker 35 (cd worker; npx vitest run), backend 22, frontend 23. Deployed end to end: cd backend; node test/import.preview.js https://preview-4jiy--codetrail.amplify.app https://utsav-go74--codetrail.backend.amplify.app (25 checks; creates and deletes one temp user; refuses production). ackend/test/account.local.js was edited for the new dashboard but NOT re-run (Docker Desktop was paused).
+- **Dev tools:** worker/scripts/try-import.mjs (run a job in-process against a deployed backend) and 	ry-import-lambda.mjs (through S3 and the deployed Lambda).
+- **Local import:** with no BUCKET_NAME, Express runs jobs in-process and stores files in .local-storage/ (gitignored).
+- **Known gaps:** production has no worker stack or bucket yet, so import will not work on the live site until one is created and the production backend/bucket are connected. Test files remain under snapshots/ in the preview bucket (no lifecycle rule yet). No syntax highlighting in the code view yet. Symbols level (tree-sitter tags) for other languages not started.

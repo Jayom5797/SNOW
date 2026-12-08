@@ -20,11 +20,11 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
   - [x] 3.2 (integration codetrail_preview_data connected; live after the next preview deploy) Connect the bucket to the preview environment with the `s3` integration (R2)
   - [x] 3.3 ($50 a month, stack CodeTrailBudget) AWS Budgets alert on usage before credits (R18)
 - [ ] 4. Repository import
-  - [ ] 4.1 Resolve commit, download tarball, enforce limits, store files in S3 and metadata in PostgreSQL (R2)
-  - [ ] 4.2 Language registry with support levels; tree-sitter WASM loading in the worker (R3)
-  - [ ] 4.3 Python deep analysis: definitions, imports resolved to files, call edges (R3)
-  - [ ] 4.4 `POST /api/jobs`, job status polling, import page with progress, errors, and retry (R2)
-- [ ] 5. Milestone: a signed-in user imports the demo repository on preview and browses its files and Python symbols
+  - [x] 4.1 (worker/src: github.js, tarball.js, import-repo.js; hostile-archive tests) Resolve commit, download tarball, enforce limits, store files in S3 and metadata in PostgreSQL (R2)
+  - [x] 4.2 (languages.js; Python is the only Deep language, others are Any file until a fixture test exists) Language registry with support levels; tree-sitter WASM loading in the worker (R3)
+  - [x] 4.3 (worker/src/analysis/python.js, 8 tests, checked against the demo repo) Python deep analysis: definitions, imports resolved to files, call edges (R3)
+  - [x] 4.4 (backend/src/routes/jobs.routes.js, ImportPanel, RepositoryPage) `POST /api/jobs`, job status polling, import page with progress, errors, and retry (R2)
+- [x] 5. (verified on preview 2026-12-08 by backend/test/import.preview.js, 25 checks) Milestone: a signed-in user imports the demo repository on preview and browses its files and Python symbols
 
 ## Week 2 (Dec 15 to 21): A complete hand-made tour (fallback submission)
 
