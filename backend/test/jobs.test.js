@@ -2,6 +2,7 @@ import request from "supertest";
 import { describe, expect, it } from "vitest";
 import app from "../src/app.js";
 import { parseRepositoryUrl } from "../src/lib/github-url.js";
+import { detectImageMime, imageMimeForPath } from "../src/routes/files.routes.js";
 
 // Validation runs before any database call, so a made-up address is enough.
 process.env.AMPLIFY_BACKEND_URL = "http://127.0.0.1:9";
@@ -50,5 +51,29 @@ describe("parseRepositoryUrl (same cases as the worker)", () => {
 
   it.each(["https://gitlab.com/a/b", "https://github.com.evil.com/a/b", "https://github.com/a/b/tree/main", "https://github.com/a/..", "file:///etc/passwd", "", null])("rejects %s", (input) => {
     expect(parseRepositoryUrl(input)).toBeNull();
+  });
+});
+describe("GET /api/snapshots/:id/image", () => {
+  it("needs a signed-in user", async () => {
+    await request(app).get("/api/snapshots/00000000-0000-4000-8000-000000000000/image?path=a.png").expect(401);
+  });
+
+  it("rejects a bad snapshot id or an empty path before touching anything", async () => {
+    const auth = { Authorization: `Bearer ${token}` };
+    await request(app).get("/api/snapshots/not-a-uuid/image?path=a.png").set(auth).expect(400);
+    await request(app).get("/api/snapshots/00000000-0000-4000-8000-000000000000/image").set(auth).expect(400);
+  });
+});
+
+describe("image helpers", () => {
+  it("accepts only the four raster types, by extension and by bytes", () => {
+    expect(imageMimeForPath("docs/a.PNG")).toBe("image/png");
+    expect(imageMimeForPath("a.jpeg")).toBe("image/jpeg");
+    expect(imageMimeForPath("logo.svg")).toBeNull();
+    expect(imageMimeForPath("README")).toBeNull();
+    expect(detectImageMime(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0]))).toBe("image/png");
+    expect(detectImageMime(Buffer.from("<svg onload=alert(1)>"))).toBeNull();
+    expect(detectImageMime(Buffer.from("GIF89a....", "latin1"))).toBe("image/gif");
+    expect(detectImageMime(Buffer.from("not an image"))).toBeNull();
   });
 });

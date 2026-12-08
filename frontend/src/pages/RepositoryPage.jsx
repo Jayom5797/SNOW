@@ -2,11 +2,17 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import { formatDate } from "../lib/account.js";
-import { apiFetch } from "../lib/api.js";
+import { apiFetch, apiFetchBlob } from "../lib/api.js";
 import { highlightLines } from "../lib/highlight.js";
 import { backend } from "../lib/backend.js";
 
 const LEVEL_LABELS = { deep: "Deep", symbols: "Symbols", file: "Any file" };
+const levelLabel = (file) => (file.language === "image" ? "Image" : LEVEL_LABELS[file.support_level]);
+
+function formatSize(bytes) {
+  if (bytes >= 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${Math.max(1, Math.round(bytes / 1024))} KB`;
+}
 const LEVEL_HELP = {
   deep: "Functions, classes, methods and imports are extracted, and links between them are recorded.",
   symbols: "Definitions are extracted. Links are matched by name and marked lower confidence.",
@@ -94,7 +100,7 @@ function FileList({ files, selectedPath, onSelect }) {
           <li key={file.id}>
             <button type="button" onClick={() => onSelect(file.path)} aria-current={file.path === selectedPath ? "true" : undefined}>
               <span className="repo-files__path">{file.path}</span>
-              <span className="repo-files__level">{LEVEL_LABELS[file.support_level]}</span>
+              <span className="repo-files__level">{levelLabel(file)}</span>
             </button>
           </li>
         ))}
@@ -117,6 +123,60 @@ function useFileText(snapshotId, path) {
     load();
   }, [load]);
   return { ...state, reload: load };
+}
+
+// An imported image. It is fetched with the session token (so it is never reachable by a bare
+// link) and shown from a temporary in-memory address that is released when the file changes.
+function ImageViewer({ snapshotId, file }) {
+  const [state, setState] = useState({ status: "loading" });
+  const [size, setSize] = useState(null);
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let stale = false;
+    let url = null;
+    setState({ status: "loading" });
+    setSize(null);
+    apiFetchBlob(`/api/snapshots/${snapshotId}/image?path=${encodeURIComponent(file.path)}`).then((answer) => {
+      if (stale) return;
+      if (!answer.ok) {
+        setState({ status: "error", message: answer.error });
+        return;
+      }
+      url = URL.createObjectURL(answer.blob);
+      setState({ status: "ready", url });
+    });
+    return () => {
+      stale = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+  }, [snapshotId, file.path, attempt]);
+
+  return (
+    <section className="repo-code" aria-label={`Image ${file.path}`}>
+      <header className="repo-code__head">
+        <h3>{file.path}</h3>
+        <p>
+          Image, {formatSize(file.size_bytes)}
+          {size ? `, ${size.width} by ${size.height} pixels` : ""}
+        </p>
+      </header>
+      {state.status === "loading" ? <p role="status">Loading the image…</p> : null}
+      {state.status === "error" ? (
+        <div role="alert">
+          <p>{state.message}</p>
+          <button type="button" className="auth-button auth-button--ghost acct-submit" onClick={() => setAttempt((current) => current + 1)}>
+            Try again
+          </button>
+        </div>
+      ) : null}
+      {state.status === "ready" ? (
+        <div className="repo-image">
+          <img src={state.url} alt={`Image from the repository: ${file.path}`} onLoad={(event) => setSize({ width: event.currentTarget.naturalWidth, height: event.currentTarget.naturalHeight })} />
+        </div>
+      ) : null}
+    </section>
+  );
 }
 
 function CodeViewer({ snapshotId, file, range }) {
@@ -363,7 +423,7 @@ function RepositoryView({ id }) {
         </p>
         {skipped.length ? (
           <details className="repo__skipped">
-            <summary>{skipped.length.toLocaleString("en-US")} files were skipped</summary>
+            <summary>{skipped.length === 1 ? "1 file was skipped" : `${skipped.length.toLocaleString("en-US")} files were skipped`}</summary>
             <ul>
               {skipped.map((item) => (
                 <li key={`${item.path}-${item.reason}`}>
@@ -381,6 +441,8 @@ function RepositoryView({ id }) {
         <div className="repo__main">
           {!file ? (
             <p className="acct-notice">Choose a file to read it. Python files also list their functions, classes and methods.</p>
+          ) : file.language === "image" ? (
+            <ImageViewer snapshotId={snapshot.id} file={file} />
           ) : (
             <>
               {file.support_level !== "file" ? (

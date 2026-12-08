@@ -5,6 +5,7 @@
 import { createGunzip } from "node:zlib";
 import { pipeline } from "node:stream/promises";
 import tar from "tar-stream";
+import { detectImageMime, imageMimeForPath } from "./images.js";
 import { LIMITS, UserError, formatBytes } from "./limits.js";
 
 const VENDORED = new Set([
@@ -51,11 +52,13 @@ export function countLines(text) {
 
 /**
  * @param {import("node:stream").Readable} source a tar.gz stream
- * @returns {Promise<{files: {path: string, buffer: Buffer, text: string, lineCount: number}[], skipped: {path: string, reason: string}[], skippedCounts: Record<string, number>, scannedBytes: number}>}
+ * @returns {Promise<{files: {path: string, buffer: Buffer, text: string, lineCount: number}[], images: {path: string, buffer: Buffer, mime: string}[], skipped: {path: string, reason: string}[], skippedCounts: Record<string, number>, scannedBytes: number}>}
  */
 export async function readRepositoryFiles(source, limits = LIMITS) {
   const extract = tar.extract();
   const files = [];
+  const images = [];
+  let imageBytes = 0;
   const skipped = [];
   const skippedCounts = {};
   let keptBytes = 0;
@@ -99,6 +102,35 @@ export async function readRepositoryFiles(source, limits = LIMITS) {
         skip(path, reason);
         continue;
       }
+      const claimedImage = imageMimeForPath(path);
+      if (claimedImage) {
+        if (header.size > limits.maxImageBytes) {
+          entry.resume();
+          skip(path, `image over the ${formatBytes(limits.maxImageBytes)} limit`);
+          continue;
+        }
+        if (images.length >= limits.maxImages) {
+          entry.resume();
+          skip(path, `image over the ${limits.maxImages}-image limit`);
+          continue;
+        }
+        if (imageBytes + header.size > limits.maxImageTotalBytes) {
+          entry.resume();
+          skip(path, `image over the ${formatBytes(limits.maxImageTotalBytes)} total image limit`);
+          continue;
+        }
+        const pieces = [];
+        for await (const chunk of entry) pieces.push(chunk);
+        const bytes = Buffer.concat(pieces);
+        // The bytes must really be the image type the name claims.
+        if (detectImageMime(bytes) !== claimedImage) {
+          skip(path, "not a valid image");
+          continue;
+        }
+        imageBytes += bytes.length;
+        images.push({ path, buffer: bytes, mime: claimedImage });
+        continue;
+      }
       if (header.size > limits.maxFileBytes) {
         entry.resume();
         skip(path, `over the ${formatBytes(limits.maxFileBytes)} file limit`);
@@ -127,5 +159,5 @@ export async function readRepositoryFiles(source, limits = LIMITS) {
     source.destroy?.();
     throw error;
   }
-  return { files, skipped, skippedCounts, scannedBytes };
+  return { files, images, skipped, skippedCounts, scannedBytes };
 }

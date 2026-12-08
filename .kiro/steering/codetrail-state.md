@@ -173,3 +173,9 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Syntax coloring** in the code view (`frontend/src/lib/highlight.js`, highlight.js loaded lazily per language, one row per line even across multi-line strings and comments). Colors in `account.css`.
 - **Tests:** worker 53, backend 22, frontend 30. `import.preview.js` now 31 checks (adds a JavaScript import, Symbols level and coloring).
 - **Local suites re-run 2026-12-08 night, all passing:** rls 15, auth 22, browser 31, account 55 (`backend/test/account.local.js`; the "on GitHub" link check is scoped to the repository list). Start the local app with `aws amplifygen3 local run` (needs Docker Desktop unpaused).
+
+## 15. Update 2026-12-08 (night): images are imported
+
+- **Images:** PNG, JPG, GIF and WebP are kept (extension AND first bytes must agree; SVG stays text and is never drawn). Own limits, separate from text: 4 MB each, 300 per import, 100 MB total (4 MB, not 5, so the API response stays under the platform's 6 MB). Stored in S3 like code files; file row has `language = 'image'` and `support_level = 'file'`. Code: `worker/src/images.js`, `worker/src/tarball.js`, `worker/src/import-repo.js`.
+- **Viewing:** `GET /api/snapshots/:id/image?path=` (owner only, type from a fixed table and re-checked against the bytes, `nosniff`, sandbox CSP). The browser fetches it with the session token into a blob address (`apiFetchBlob`, `ImageViewer` in `RepositoryPage.jsx`). The text route answers 415 for images.
+- **Tests:** worker 59, backend 25, frontend 30; `import.preview.js` now 36 checks (the demo repo shows 24 files + 4 images = 28 in the list).

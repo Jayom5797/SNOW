@@ -2,7 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import useImportJob from "../hooks/useImportJob.js";
 
-const LIMITS_TEXT = "Public repositories only. Up to 5,000 text files, 1 MB per file and 100 MB of text in total. Images, models and other binary files are skipped and do not count.";
+const LIMITS_TEXT = "Public repositories only. Up to 5,000 text files, 1 MB per file and 100 MB of text in total. PNG, JPG, GIF and WebP images are kept too (up to 4 MB each, 300 per import). Other binary files are skipped.";
 const STUCK_AFTER_MS = 20 * 60 * 1000;
 
 function Status({ job, onCancel, onDismiss, onRetry }) {
@@ -28,7 +28,7 @@ function Status({ job, onCancel, onDismiss, onRetry }) {
     return (
       <div className="import-status" role="status">
         <p>
-          {result.reused ? `${name} is already imported at its latest commit.` : `Imported ${name}: ${result.files?.toLocaleString("en-US") ?? 0} files, ${result.symbols?.toLocaleString("en-US") ?? 0} Python symbols.`}
+          {result.reused ? `${name} is already imported at its latest commit.` : `Imported ${name}: ${result.files?.toLocaleString("en-US") ?? 0} files${result.images ? `, ${result.images.toLocaleString("en-US")} images` : ""}, ${result.symbols?.toLocaleString("en-US") ?? 0} symbols.`}
         </p>
         <p className="acct-panel__links">
           {result.repository_id ? <Link to={`/repositories/${result.repository_id}`}>Open {name}</Link> : null}

@@ -81,7 +81,7 @@ try {
   const done = page.getByText(/Imported Utsav-Singh-35\/Alemeno-Assignment: \d+ files/);
   await done.waitFor({ timeout: 120000 });
   const summary = await done.innerText();
-  check("The import finishes with a summary of files and symbols", /24 files/.test(summary) && /\d+ Python symbols/.test(summary), summary);
+  check("The import finishes with a summary of files, images and symbols", /24 files, 4 images, \d+ symbols/.test(summary), summary);
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/imported.png` });
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/imported.png` });
   await page.getByRole("link", { name: "Utsav-Singh-35/Alemeno-Assignment" }).first().waitFor();
@@ -92,13 +92,26 @@ try {
   await page.waitForURL("**/repositories/*");
   await page.getByRole("heading", { name: "Utsav-Singh-35/Alemeno-Assignment" }).waitFor();
   check("The repository page shows the commit it was pinned to", (await page.locator(".repo__head code").first().innerText()).length === 7);
-  await page.getByText("24 files", { exact: true }).waitFor();
-  check("The file list shows every kept file", true);
+  await page.getByText("28 files", { exact: true }).waitFor();
+  check("The file list shows every kept file and image", true);
   check("Skipped files are listed with a reason", (await page.locator(".repo__skipped summary").innerText()).includes("skipped"));
 
   await page.getByLabel("Filter files").fill("routers");
-  await page.getByText("1 of 24 files").or(page.getByText(/\d+ of 24 files/)).first().waitFor();
-  check("Filtering narrows the file list", (await page.locator(".repo-files__list li").count()) < 24);
+  await page.getByText(/\d+ of 28 files/).first().waitFor();
+  check("Filtering narrows the file list", (await page.locator(".repo-files__list li").count()) < 28);
+
+  // An imported image opens as a picture, fetched with the session and never by a bare link.
+  await page.getByLabel("Filter files").fill("Postman/SS1.png");
+  await page.locator(".repo-files__list button", { hasText: "Postman/SS1.png" }).click();
+  const picture = page.locator(".repo-image img");
+  await picture.waitFor({ timeout: 30000 });
+  await page.waitForFunction(() => document.querySelector(".repo-image img")?.naturalWidth > 0);
+  check("An image file opens as a picture", true);
+  check("The image header says Image and its size", /Image, \d+(\.\d)? (KB|MB), \d+ by \d+ pixels/.test(await page.locator(".repo-code__head").innerText()));
+  check("The image is not code: no code lines and no symbol list", (await page.locator(".code-line").count()) === 0 && (await page.locator(".repo-symbols").count()) === 0);
+  check("The picture comes from a temporary in-memory address, not a public link", (await picture.getAttribute("src")).startsWith("blob:"));
+  check("The file list labels it Image", (await page.locator(".repo-files__list button", { hasText: "Postman/SS1.png" }).innerText()).includes("Image"));
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/repo-image.png` });
   await page.getByLabel("Filter files").fill("");
 
   await page.locator(".repo-files__list button", { hasText: "app/services/cleaning.py" }).click();
