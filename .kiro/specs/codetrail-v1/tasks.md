@@ -28,7 +28,7 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 
 ## Week 2 (Dec 15 to 21): A complete hand-made tour (fallback submission)
 
-- [ ] 6. Tours and drafts: migrations, tour list, create and delete, tour JSON schema with validation (R5, R9)
+- [x] 6. (done 2026-12-08; migrations 20261208205000 and 20261208205100, shared/tour-schema.js, ToursPage, TourEditorPage) Tours and drafts: migrations, tour list, create and delete, tour JSON schema with validation (R5, R9)
 - [ ] 7. Recording: browser audio capture, 5-minute limit, presigned upload, microphone errors (R4)
 - [ ] 8. Transcription: worker `transcribe_scene`, word timestamps, processing state, transcript correction (R4)
 - [ ] 9. Diagram editor with React Flow: nodes, edges, references, narration-timed highlights, autosave (R5, R6)
