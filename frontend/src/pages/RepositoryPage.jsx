@@ -182,7 +182,10 @@ function ImageViewer({ snapshotId, file }) {
 function CodeViewer({ snapshotId, file, range }) {
   const text = useFileText(snapshotId, file.path);
   const activeRef = useRef(null);
-  const lines = useMemo(() => (text.status === "ready" ? text.content.split("\n") : []), [text]);
+  // Depend on the values, not on the `text` object: useFileText returns a new object on every
+  // render, and depending on it made the effects below run on every render without end.
+  const content = text.status === "ready" ? text.content : null;
+  const lines = useMemo(() => (content === null ? [] : content.split("\n")), [content]);
   const shown = lines.slice(0, MAX_LINES);
 
   // Colors arrive a moment after the plain text, which is shown first. If coloring fails
@@ -190,17 +193,17 @@ function CodeViewer({ snapshotId, file, range }) {
   const [colored, setColored] = useState(null);
   useEffect(() => {
     setColored(null);
-    if (text.status !== "ready") return undefined;
+    if (content === null) return undefined;
     let stale = false;
-    highlightLines(text.content, file.language)
+    highlightLines(content, file.language)
       .then((result) => {
-        if (!stale && result && result.length === lines.length) setColored(result);
+        if (!stale && result && result.length === content.split("\n").length) setColored(result);
       })
       .catch(() => {});
     return () => {
       stale = true;
     };
-  }, [text, file.language, lines.length]);
+  }, [content, file.language]);
 
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "center" });

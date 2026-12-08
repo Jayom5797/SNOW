@@ -17,6 +17,8 @@ export default defineConfig({
     ),
   },
   server: {
+    // The shared folder sits next to this one.
+    fs: { allow: [".."] },
     port,
     strictPort: true,
     proxy: {
@@ -28,5 +30,7 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // The shared tour format lives outside this folder and is tested with it.
+    include: ["src/**/*.test.{js,jsx}", "../shared/**/*.test.js"],
   },
 });

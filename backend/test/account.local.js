@@ -123,7 +123,9 @@ try {
   await menuButton(page).click();
   await panel.getByRole("link", { name: "Profile" }).click();
   await page.waitForURL("**/profile");
-  check("A menu link opens its page and closes the menu", (await page.locator(".account-menu__panel").count()) === 0);
+  // The menu closes in an effect after the page changes, so wait for it instead of reading at once.
+  await page.locator(".account-menu__panel").waitFor({ state: "detached", timeout: 5000 });
+  check("A menu link opens its page and closes the menu", true);
 
   // Profile ------------------------------------------------------------------------------------------------------
   const profile = page.getByRole("region", { name: "Profile details" });

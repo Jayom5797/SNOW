@@ -6,6 +6,8 @@ import DashboardPage from "./DashboardPage.jsx";
 import HelpPage from "./HelpPage.jsx";
 import ProfilePage from "./ProfilePage.jsx";
 import SettingsPage from "./SettingsPage.jsx";
+import TourEditorPage from "./TourEditorPage.jsx";
+import ToursPage from "./ToursPage.jsx";
 
 function render(element) {
   return renderToStaticMarkup(<MemoryRouter>{element}</MemoryRouter>);
@@ -16,6 +18,8 @@ describe("account pages without a backend", () => {
     ["dashboard", <DashboardPage />],
     ["profile", <ProfilePage />],
     ["settings", <SettingsPage />],
+    ["tours", <ToursPage />],
+    ["tour editor", <TourEditorPage />],
   ])("%s says sign-in is unavailable instead of showing empty data", (_name, page) => {
     const html = render(page);
     expect(html).toContain("Sign-in isn&#x27;t available here");

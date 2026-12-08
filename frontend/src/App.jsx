@@ -12,6 +12,8 @@ import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import SignInPage from "./pages/SignInPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
+import TourEditorPage from "./pages/TourEditorPage.jsx";
+import ToursPage from "./pages/ToursPage.jsx";
 import VerifyEmailPage from "./pages/VerifyEmailPage.jsx";
 
 // Moves to the top on a page change, or to the element named by the #hash.
@@ -36,6 +38,8 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/repositories/:id" element={<RepositoryPage />} />
+        <Route path="/tours" element={<ToursPage />} />
+        <Route path="/tours/:id" element={<TourEditorPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/help" element={<HelpPage />} />

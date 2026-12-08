@@ -35,6 +35,8 @@ const password = `E2e-${randomBytes(12).toString("base64url")}`;
 const results = [];
 const consoleErrors = [];
 let userId;
+let lastPage = null;
+const failedRequests = [];
 
 function check(name, pass, detail = "") {
   results.push({ name, pass });
@@ -49,6 +51,10 @@ try {
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
+  lastPage = page;
+  page.on("response", async (response) => {
+    if (response.status() >= 400 && !/\/auth\/|favicon/.test(response.url())) failedRequests.push(`${response.status()} ${response.url().slice(0, 140)}`);
+  });
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
@@ -180,6 +186,32 @@ try {
   check("A symbol in a Symbols-level file shows its links panel", true);
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/repo-js.png` });
 
+  // Tours: create one on the imported repository, add scenes, see it saved, then delete it.
+  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
+  await page.waitForURL("**/tours");
+  await page.getByText("You haven't made a tour yet.").waitFor();
+  check("The Tours page starts empty", true);
+  await page.getByLabel("Repository").selectOption({ label: "Utsav-Singh-35/Alemeno-Assignment" });
+  await page.getByLabel("Title", { exact: true }).fill("How an uploaded CSV becomes a report");
+  await page.getByRole("button", { name: "Create tour" }).click();
+  await page.waitForURL("**/tours/*");
+  await page.getByRole("heading", { name: "Scenes" }).waitFor();
+  check("A tour is created on an imported repository and its editor opens", (await page.locator(".editor__about code").innerText()) === "793804a");
+  await page.getByRole("button", { name: "Add a scene" }).click();
+  await page.keyboard.type("Upload the CSV");
+  await page.getByRole("button", { name: "Add a scene" }).click();
+  await page.keyboard.type("Clean the rows");
+  await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
+  await page.reload();
+  await page.getByRole("heading", { name: "Scenes" }).waitFor();
+  check("Scenes are saved to the real backend and survive a reload", (await page.locator(".scene-row__main input").evaluateAll((inputs) => inputs.map((input) => input.value))).join("|") === "Upload the CSV|Clean the rows");
+  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
+  await page.getByRole("link", { name: "How an uploaded CSV becomes a report" }).waitFor();
+  await page.getByRole("button", { name: "Delete How an uploaded CSV becomes a report" }).click();
+  await page.getByRole("button", { name: "Delete tour" }).click();
+  await page.getByText("You haven't made a tour yet.").waitFor();
+  check("A tour is deleted from the list", true);
+
   // Another user's data stays private.
   const other = await browser.newContext();
   const otherPage = await other.newPage();
@@ -208,7 +240,12 @@ try {
 
   check("The browser console showed no errors", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
 } catch (error) {
-  check("The test completed", false, String(error.message).split("\n")[0]);
+  if (consoleErrors.length) console.log("CONSOLE ERRORS:", consoleErrors.slice(-3).map((text) => text.slice(0, 400)));
+  if (lastPage) console.log("PAGE URL:", lastPage.url());
+  if (lastPage) console.log("PAGE TEXT:", (await lastPage.locator("main").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 500));
+  if (failedRequests.length) console.log("FAILED REQUESTS:", failedRequests.slice(-5));
+  const where = String(error.stack ?? "").split("\n").find((line) => line.includes("import.preview.js"))?.trim() ?? "";
+  check("The test completed", false, `${String(error.message).split("\n")[0]} ${where}`);
 } finally {
   await browser.close();
   if (userId) await admin.deleteUser({ userId });
