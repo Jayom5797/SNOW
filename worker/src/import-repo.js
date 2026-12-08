@@ -4,6 +4,7 @@ import { downloadTarball, parseRepositoryUrl, resolveRepository } from "./github
 import { classify } from "./languages.js";
 import { UserError } from "./limits.js";
 import { analyzePython } from "./analysis/python.js";
+import { analyzeWithTags } from "./analysis/symbols.js";
 import { snapshotFileKey } from "./storage.js";
 import { readRepositoryFiles } from "./tarball.js";
 
@@ -89,9 +90,14 @@ export async function importRepository({ client, storage, job, report, fetchImpl
     const insertedFiles = await insertInBatches(client, "snapshot_files", fileRows, { size: 300, select: "id,path" });
     const fileIdByPath = new Map(insertedFiles.map((row) => [row.path, row.id]));
 
-    await report(65, "Reading the Python code");
-    const pythonFiles = files.filter((file) => classify(file.path).supportLevel === "deep" && classify(file.path).language === "python");
-    const { symbols, edges } = await analyzePython(pythonFiles.map((file) => ({ path: file.path, text: file.text })));
+    await report(65, "Reading the code");
+    const classified = files.map((file) => ({ file, ...classify(file.path) }));
+    const pythonFiles = classified.filter((entry) => entry.supportLevel === "deep" && entry.language === "python");
+    const taggedFiles = classified.filter((entry) => entry.supportLevel === "symbols");
+    const python = await analyzePython(pythonFiles.map(({ file }) => ({ path: file.path, text: file.text })));
+    const tagged = await analyzeWithTags(taggedFiles.map(({ file, grammar }) => ({ path: file.path, text: file.text, grammar })));
+    const symbols = [...python.symbols, ...tagged.symbols];
+    const edges = [...python.edges, ...tagged.edges];
 
     await report(80, `Saving ${symbols.length.toLocaleString("en-US")} symbols`);
     // Parents are saved before children so each child can name its parent's id.

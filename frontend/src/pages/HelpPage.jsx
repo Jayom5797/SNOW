@@ -114,7 +114,7 @@ const GROUPS = [
         question: "Which languages does CodeTrail understand?",
         answer: (
           <p>
-            Python first, then a list of other languages one by one, and any text file at a basic level. The{" "}
+            Python in depth, eleven more languages by their definitions (JavaScript, TypeScript, Java, Go, Rust, C, C++, C#, Ruby, PHP and Scala), and any other text file at a basic level. The{" "}
             <Link to={{ pathname: "/", hash: "#docs-languages" }}>language section of the docs</Link> has the
             details.
           </p>

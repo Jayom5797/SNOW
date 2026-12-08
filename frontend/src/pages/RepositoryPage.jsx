@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import { formatDate } from "../lib/account.js";
 import { apiFetch } from "../lib/api.js";
+import { highlightLines } from "../lib/highlight.js";
 import { backend } from "../lib/backend.js";
 
 const LEVEL_LABELS = { deep: "Deep", symbols: "Symbols", file: "Any file" };
@@ -124,6 +125,23 @@ function CodeViewer({ snapshotId, file, range }) {
   const lines = useMemo(() => (text.status === "ready" ? text.content.split("\n") : []), [text]);
   const shown = lines.slice(0, MAX_LINES);
 
+  // Colors arrive a moment after the plain text, which is shown first. If coloring fails
+  // or the language isn't one we color, the plain text stays.
+  const [colored, setColored] = useState(null);
+  useEffect(() => {
+    setColored(null);
+    if (text.status !== "ready") return undefined;
+    let stale = false;
+    highlightLines(text.content, file.language)
+      .then((result) => {
+        if (!stale && result && result.length === lines.length) setColored(result);
+      })
+      .catch(() => {});
+    return () => {
+      stale = true;
+    };
+  }, [text, file.language, lines.length]);
+
   useEffect(() => {
     activeRef.current?.scrollIntoView({ block: "center" });
   }, [range?.start, range?.end, text.status, file.path]);
@@ -156,7 +174,11 @@ function CodeViewer({ snapshotId, file, range }) {
                 <span className="code-line__n" aria-hidden="true">
                   {number}
                 </span>
-                <span className="code-line__t">{line || " "}</span>
+                {colored ? (
+                  <span className="code-line__t" dangerouslySetInnerHTML={{ __html: colored[index] || " " }} />
+                ) : (
+                  <span className="code-line__t">{line || " "}</span>
+                )}
               </div>
             );
           })}
@@ -201,7 +223,7 @@ function useSymbolLinks(symbolId) {
     }
     let stale = false;
     setState({ status: "loading", outgoing: [], incoming: [] });
-    const columns = "kind,line,other:symbols!%S(id,qualified_name,start_line,file_id)";
+    const columns = "kind,line,confidence,other:symbols!%S(id,qualified_name,start_line,file_id)";
     Promise.all([
       backend.from("symbol_edges").select(columns.replace("%S", "to_symbol_id")).eq("from_symbol_id", symbolId).limit(200),
       backend.from("symbol_edges").select(columns.replace("%S", "from_symbol_id")).eq("to_symbol_id", symbolId).limit(200),
@@ -233,6 +255,7 @@ function LinkList({ title, rows, verb, fileById, onOpen }) {
               <span>
                 {verb(row.kind)}
                 {row.line ? `, line ${row.line}` : ""}
+                {row.confidence === "low" ? ", matched by name (lower confidence)" : ""}
               </span>
             </li>
           );
@@ -269,7 +292,7 @@ function SymbolPanel({ file, symbols, selectedId, onSelect, fileById, onOpen }) 
           {links.status === "loading" ? <p role="status">Loading links…</p> : null}
           {links.status === "error" ? <p role="alert">The links didn't load.</p> : null}
           {links.status === "ready" && !links.outgoing.length && !links.incoming.length ? (
-            <p className="acct-note">No links were found for this symbol. Only links the code proves are stored, so calls through unknown objects do not appear.</p>
+            <p className="acct-note">No links were found for this symbol. Python links are stored only when the code proves them. For other languages, links are matched by name, and a name shared by more than three definitions is left unlinked.</p>
           ) : null}
           {links.status === "ready" ? (
             <>
@@ -291,7 +314,7 @@ function RepositoryView({ id }) {
   const fileById = useMemo(() => new Map(files.map((file) => [file.id, file])), [files]);
   const fileByPath = useMemo(() => new Map(files.map((file) => [file.path, file])), [files]);
   const file = selection.path ? fileByPath.get(selection.path) : null;
-  const symbols = useFileSymbols(file?.id, file?.support_level === "deep");
+  const symbols = useFileSymbols(file?.id, Boolean(file) && file.support_level !== "file");
   const selectedSymbol = symbols.symbols.find((symbol) => symbol.id === selection.symbolId);
 
   if (repo.status === "loading") return <p className="acct-notice" role="status">Loading the repository…</p>;
@@ -360,7 +383,7 @@ function RepositoryView({ id }) {
             <p className="acct-notice">Choose a file to read it. Python files also list their functions, classes and methods.</p>
           ) : (
             <>
-              {file.support_level === "deep" ? (
+              {file.support_level !== "file" ? (
                 <SymbolPanel
                   file={file}
                   symbols={symbols}

@@ -57,10 +57,11 @@ export default function DocsSection() {
               <div>
                 <dt>Symbols</dt>
                 <dd>
-                  Planned for JavaScript, TypeScript, Java, Go, Rust, C, C++, C#, Ruby, PHP and Scala. Definitions and
-                  name-matched references come from tree-sitter tag queries, and name-matched links are marked as lower
-                  confidence. A language is listed only after an automated test on a sample repository in that
-                  language passes.
+                  JavaScript, TypeScript, Java, Go, Rust, C, C++, C#, Ruby, PHP and Scala. Definitions come from
+                  tree-sitter tag queries. A call is linked to a definition by name only, so each link is marked as lower
+                  confidence, and a name that matches more than three definitions is left unlinked. Imports are not
+                  followed at this level. A language is listed only after an automated test on a sample in that language
+                  passes.
                 </dd>
               </div>
               <div>
@@ -100,14 +101,15 @@ export default function DocsSection() {
                   <li>
                     Importing a public GitHub repository, with limits of 2,000 text files, 1 MB per file and 50 MB in total
                   </li>
-                  <li>A file browser and a read-only code view for imported repositories</li>
+                  <li>A file browser and a read-only, syntax-colored code view for imported repositories</li>
                   <li>Python analysis: functions, classes, methods, imports and the calls between them</li>
+                  <li>Definitions and name-matched call links for JavaScript, TypeScript, Java, Go, Rust, C, C++, C#, Ruby, PHP and Scala</li>
                 </ul>
               </div>
               <div>
                 <h4>Not built yet</h4>
                 <ul>
-                  <li>Symbol-level support for languages other than Python</li>
+                  <li>Import links and exact call links for languages other than Python</li>
                   <li>Recording, transcription and the scene editor</li>
                   <li>The tour player and the code panel</li>
                   <li>The three agents</li>
