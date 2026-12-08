@@ -171,3 +171,4 @@ pm install in worker/) for worker tests and local runs.
 - **Real imports checked:** Express (JS), gorilla/mux (Go), sinatra (Ruby), gson (Java), ripgrep (Rust), kilo (C), Slim (PHP), got (TypeScript): all succeeded in 7 to 23 seconds. Dev tool: `worker/scripts/try-many.mjs`.
 - **Syntax coloring** in the code view (`frontend/src/lib/highlight.js`, highlight.js loaded lazily per language, one row per line even across multi-line strings and comments). Colors in `account.css`.
 - **Tests:** worker 53, backend 22, frontend 30. `import.preview.js` now 31 checks (adds a JavaScript import, Symbols level and coloring).
+- **Local suites re-run 2026-12-08 night, all passing:** rls 15, auth 22, browser 31, account 55 (`backend/test/account.local.js`; the "on GitHub" link check is scoped to the repository list). Start the local app with `aws amplifygen3 local run` (needs Docker Desktop unpaused).
