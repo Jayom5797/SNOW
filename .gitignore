@@ -1,7 +1,7 @@
 # Local project documentation
 Documents/
 rough/
-
+assects/
 # Dependencies and build output
 node_modules/
 /.amplify/
