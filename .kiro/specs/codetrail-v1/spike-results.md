@@ -23,9 +23,22 @@ Each entry says what was run, what was seen, and what was not tested.
 
 **Design effect:** the first request after idle took 3 to 4 seconds. Data API limits are 3 seconds for anonymous and 8 seconds for signed-in requests, so the first read after a quiet period can time out. The UI needs a retry on its first load, and the worker should retry its first call.
 
-## 1.1 Bedrock model comparison
+## 1.1 Bedrock model comparison (2026-12-08, partial)
 
-Not run yet. Needs approval because it costs a few cents.
+**Run:** `backend/spikes/bedrock-tool-eval.mjs`. One goal on the demo repository ("explain how an uploaded transactions CSV becomes a processed result"). Tools: `list_files`, `read_file`, `search_code`, `submit_draft`. The agent must submit 5 to 10 diagram nodes and their edges, each with evidence (file, line range, quote). Every quote is checked against the real file. Limits per run: 14 model calls, 120k input tokens, 8k output tokens. Temperature 0.
+
+**Nova Pro (`us.amazon.nova-pro-v1:0`): 6 runs over three sessions**
+- Used the tools correctly: no tool errors in any run, 5 to 14 model calls, 7.9k to 52k input tokens, 18 to 32 seconds.
+- Cost per run: $0.011 to $0.046 at the listed price (`$0.0008` per 1k input, `$0.0032` per 1k output, from the AWS Price List API).
+- Evidence quality when it submitted: 14 of 16 evidence items valid (87.5%). The invalid ones were quotes that were not in the cited lines.
+- Draft quality was poor: one run hit the call limit with no draft, and the other five submitted 1 to 2 nodes, not the 5 to 10 asked for. Several edges pointed to node ids that were not in the draft (one run: 7 of 9 entries).
+- Reading: Nova Pro finds and quotes real code reliably enough, but it does not build a complete, consistent graph with this prompt. Part of that may be my prompt and schema, so this is not a verdict on the model.
+
+**Claude: not measured.** Claude Sonnet 5.5 returned "not available for this account". Sonnet 4.6 and Haiku 4.5 answered a 5-token probe once, then refused with "Model use case details have not been submitted for this account". The Anthropic use-case form in the Bedrock console must be submitted first. Then the same script reruns with a Claude model.
+
+**Cost so far:** about $0.12 in total across all runs, from token counts. Claude prices are not in the AWS price list, so any Claude cost figure will be an estimate.
+
+**Decision for now:** do not pick a model yet. Keep the model id in one setting so it can change. After the Anthropic form, rerun with Claude, and also try one stricter Nova prompt (ask for ids first, then edges).
 
 ## 1.2 How Amplify counts compute for a request that waits on I/O
 
