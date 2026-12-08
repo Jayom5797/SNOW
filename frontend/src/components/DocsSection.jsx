@@ -102,6 +102,7 @@ export default function DocsSection() {
                     Importing a public GitHub repository, with limits of 5,000 text files, 1 MB per file and 100 MB of text in total (binary files do not count)
                   </li>
                   <li>A file browser and a read-only, syntax-colored code view for imported repositories</li>
+                  <li>Images from the repository (PNG, JPG, GIF and WebP, up to 4 MB each) are kept and shown as pictures</li>
                   <li>Python analysis: functions, classes, methods, imports and the calls between them</li>
                   <li>Definitions and name-matched call links for JavaScript, TypeScript, Java, Go, Rust, C, C++, C#, Ruby, PHP and Scala</li>
                 </ul>

@@ -1039,3 +1039,18 @@
 .code-line__t .hljs-strong {
   font-weight: 700;
 }
+/* Imported images */
+.repo-image {
+  margin-top: 12px;
+  padding: 16px;
+  overflow: auto;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: var(--color-ink);
+}
+.repo-image img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}

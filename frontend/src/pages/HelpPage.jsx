@@ -111,6 +111,16 @@ const GROUPS = [
         ),
       },
       {
+        question: "Are images in my repository imported?",
+        answer: (
+          <p>
+            Yes, for PNG, JPG, GIF and WebP, up to 4 MB each and 300 per import. They appear in the file list as
+            "Image" and open as pictures. Other binary files, and images over the limit, are skipped and listed with
+            a reason. SVG files are treated as text, not drawn, because an SVG can contain scripts.
+          </p>
+        ),
+      },
+      {
         question: "Which languages does CodeTrail understand?",
         answer: (
           <p>

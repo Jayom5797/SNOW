@@ -20,3 +20,22 @@ export async function apiFetch(path, { method = "GET", body } = {}) {
     return { ok: false, status: 0, data: { error: "Can't reach the server. Check your connection and try again." } };
   }
 }
+
+// Like apiFetch, for a response that is a file (an image). Always resolves:
+// { ok, status, blob, error } where error is a plain sentence when ok is false.
+export async function apiFetchBlob(path) {
+  if (!backend) return { ok: false, status: 0, blob: null, error: "Sign-in isn't available here." };
+  const { data: session } = await backend.auth.getSession();
+  const token = session?.session?.access_token;
+  if (!token) return { ok: false, status: 401, blob: null, error: "Sign in to continue." };
+  try {
+    const response = await fetch(path, { headers: { Authorization: `Bearer ${token}` } });
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      return { ok: false, status: response.status, blob: null, error: body?.error ?? "The image couldn't be loaded." };
+    }
+    return { ok: true, status: response.status, blob: await response.blob(), error: null };
+  } catch {
+    return { ok: false, status: 0, blob: null, error: "Can't reach the server. Check your connection and try again." };
+  }
+}

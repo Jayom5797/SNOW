@@ -5,6 +5,11 @@ export const LIMITS = {
   maxFileBytes: 1024 * 1024,
   maxTotalBytes: 100 * 1024 * 1024,
   maxPathLength: 1024,
+  // Images are kept separately from text and have their own limits. 4 MB each stays under the
+  // platform's 6 MB response size when the API returns one to the browser.
+  maxImageBytes: 4 * 1024 * 1024,
+  maxImages: 300,
+  maxImageTotalBytes: 100 * 1024 * 1024,
   // Safety stops, not product limits: they keep a hostile archive from using up the worker.
   maxDownloadBytes: 1024 * 1024 * 1024,
   maxScannedBytes: 3 * 1024 * 1024 * 1024,

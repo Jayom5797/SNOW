@@ -71,15 +71,20 @@ export async function importRepository({ client, storage, job, report, fetchImpl
   try {
     await report(10, "Downloading the code");
     const source = await downloadTarball({ ...parsed, commitSha }, { fetchImpl });
-    const { files, skipped, skippedCounts } = await readRepositoryFiles(source);
-    if (!files.length) throw new UserError("That repository has no text files to import.");
+    const { files, images, skipped, skippedCounts } = await readRepositoryFiles(source);
+    if (!files.length && !images.length) throw new UserError("That repository has no text files or images to import.");
 
-    await report(30, `Saving ${files.length.toLocaleString("en-US")} files`);
+    const total = files.length + images.length;
+    await report(30, `Saving ${total.toLocaleString("en-US")} files`);
     let saved = 0;
-    await mapLimit(files, 16, async (file) => {
-      await storage.put(snapshotFileKey(snapshot.id, file.path), file.buffer);
+    const uploads = [
+      ...files.map((file) => ({ path: file.path, body: file.buffer, contentType: "text/plain; charset=utf-8" })),
+      ...images.map((image) => ({ path: image.path, body: image.buffer, contentType: image.mime })),
+    ];
+    await mapLimit(uploads, 16, async (upload) => {
+      await storage.put(snapshotFileKey(snapshot.id, upload.path), upload.body, upload.contentType);
       saved += 1;
-      if (saved % 200 === 0) await report(30 + Math.round((saved / files.length) * 25), `Saved ${saved.toLocaleString("en-US")} of ${files.length.toLocaleString("en-US")} files`);
+      if (saved % 200 === 0) await report(30 + Math.round((saved / total) * 25), `Saved ${saved.toLocaleString("en-US")} of ${total.toLocaleString("en-US")} files`);
     });
 
     await report(58, "Recording the file list");
@@ -87,6 +92,10 @@ export async function importRepository({ client, storage, job, report, fetchImpl
       const { language, supportLevel } = classify(file.path);
       return { snapshot_id: snapshot.id, owner_id: ownerId, path: file.path, language, support_level: supportLevel, size_bytes: file.buffer.length, line_count: file.lineCount };
     });
+    // An image is a file with the language "image": no lines, no symbols, shown as a picture.
+    for (const image of images) {
+      fileRows.push({ snapshot_id: snapshot.id, owner_id: ownerId, path: image.path, language: "image", support_level: "file", size_bytes: image.buffer.length, line_count: 0 });
+    }
     const insertedFiles = await insertInBatches(client, "snapshot_files", fileRows, { size: 300, select: "id,path" });
     const fileIdByPath = new Map(insertedFiles.map((row) => [row.path, row.id]));
 
@@ -132,11 +141,11 @@ export async function importRepository({ client, storage, job, report, fetchImpl
       .map((edge) => ({ snapshot_id: snapshot.id, owner_id: ownerId, from_symbol_id: idByKey.get(edge.fromKey), to_symbol_id: idByKey.get(edge.toKey), kind: edge.kind, confidence: edge.confidence, line: edge.line }));
     await insertInBatches(client, "symbol_edges", edgeRows, { size: 1000 });
 
-    const totalBytes = files.reduce((sum, file) => sum + file.buffer.length, 0);
+    const totalBytes = [...files, ...images].reduce((sum, file) => sum + file.buffer.length, 0);
     must(
       await client
         .from("snapshots")
-        .update({ status: "ready", file_count: files.length, total_bytes: totalBytes, skipped, completed_at: new Date().toISOString() })
+        .update({ status: "ready", file_count: files.length + images.length, total_bytes: totalBytes, skipped, completed_at: new Date().toISOString() })
         .eq("id", snapshot.id),
       "finish snapshot",
     );
@@ -146,6 +155,7 @@ export async function importRepository({ client, storage, job, report, fetchImpl
       commit_sha: commitSha,
       default_branch: defaultBranch,
       files: files.length,
+      images: images.length,
       skipped: Object.values(skippedCounts).reduce((sum, n) => sum + n, 0),
       symbols: symbols.length,
       links: edgeRows.length,
