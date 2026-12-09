@@ -6,7 +6,7 @@ import { useMemo } from "react";
 // edited. The same component is meant to draw the diagram in the tour player.
 // `highlight` is { nodes: [key], edges: [key] } or null. With one, those parts stand out and the
 // rest dims, which is how the narration points at what it is talking about.
-export default function DiagramPreview({ diagram, label = "Diagram", highlight = null }) {
+export default function DiagramPreview({ diagram, label = "Diagram", highlight = null, onNodeClick = null }) {
   const lit = highlight && (highlight.nodes.length > 0 || highlight.edges.length > 0) ? highlight : null;
   const nodes = useMemo(
     () => (diagram?.nodes ?? []).map((node) => ({ id: node.key, position: { x: node.x, y: node.y }, data: { label: node.label }, draggable: false, selectable: false, connectable: false, className: lit ? (lit.nodes.includes(node.key) ? "node-on" : "node-dim") : undefined })),
@@ -20,7 +20,7 @@ export default function DiagramPreview({ diagram, label = "Diagram", highlight =
     return <p className="diagram-preview__empty">This diagram has no nodes yet.</p>;
   }
   return (
-    <div className="diagram-preview" data-highlighting={lit ? "true" : "false"} role="img" aria-label={`${label}: ${nodes.map((node) => node.data.label).join(", ")}`}>
+    <div className="diagram-preview" data-clickable={onNodeClick ? "true" : "false"} data-highlighting={lit ? "true" : "false"} role="img" aria-label={`${label}: ${nodes.map((node) => node.data.label).join(", ")}`}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -29,6 +29,7 @@ export default function DiagramPreview({ diagram, label = "Diagram", highlight =
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
+        onNodeClick={onNodeClick ? (_event, node) => onNodeClick(node.id) : undefined}
         panOnDrag={false}
         zoomOnScroll={false}
         zoomOnPinch={false}

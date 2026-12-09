@@ -262,6 +262,11 @@ try {
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.waitForFunction(() => document.querySelector("audio") && document.querySelector("audio").currentTime > 0.8, null, { timeout: 15000 });
   check("The tour player plays a scene's narration from real storage", true);
+  await page.locator(".player__code button").first().click();
+  await page.getByTestId("inspector").waitFor();
+  await page.locator(".inspector .code-line[data-active='true']").first().waitFor({ timeout: 30000 });
+  check("The code inspector shows the referenced line of the real imported file", (await page.locator(".inspector .code-line[data-active='true']").count()) === 1);
+  await page.getByRole("button", { name: "Close the code inspector" }).click();
   await page.getByRole("button", { name: "Pause", exact: true }).click();
   await page.goto(sceneUrl);
   await page.getByRole("button", { name: "Delete this recording" }).waitFor({ timeout: 30000 });

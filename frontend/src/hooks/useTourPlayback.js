@@ -11,7 +11,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 //
 // status: "loading", "ready", "missing", "error"
 export default function useTourPlayback(tourId) {
-  const [state, setState] = useState({ status: "loading", title: "", content: null, diagrams: new Map(), transcripts: new Map() });
+  const [state, setState] = useState({ status: "loading", title: "", content: null, diagrams: new Map(), transcripts: new Map(), files: new Map() });
   const [media, setMedia] = useState({});
   const requested = useRef(new Set());
   const releases = useRef([]);
@@ -30,16 +30,23 @@ export default function useTourPlayback(tourId) {
       const diagramIds = [...new Set(scenes.map((scene) => scene.diagram_id).filter(Boolean))];
       const recordingIds = [...new Set(scenes.map((scene) => scene.recording?.id).filter(Boolean))];
       const [diagrams, transcripts] = await Promise.all([
-        diagramIds.length ? backend.from("diagrams").select("id,content").in("id", diagramIds) : { data: [], error: null },
+        diagramIds.length ? backend.from("diagrams").select("id,snapshot_id,content").in("id", diagramIds) : { data: [], error: null },
         recordingIds.length ? backend.from("transcripts").select("recording_id,segments").in("recording_id", recordingIds) : { data: [], error: null },
       ]);
       if (stale) return;
       if (diagrams.error || transcripts.error) return setState((s) => ({ ...s, status: "error" }));
+      // The files the diagrams point at, so the code inspector knows each file's language and length.
+      const snapshotIds = [...new Set(diagrams.data.map((row) => row.snapshot_id))];
+      const paths = [...new Set(diagrams.data.flatMap((row) => row.content.nodes.flatMap((node) => node.references.map((reference) => reference.path))))];
+      const fileRows = snapshotIds.length && paths.length ? await backend.from("snapshot_files").select("snapshot_id,path,language,support_level,size_bytes,line_count").in("snapshot_id", snapshotIds).in("path", paths).limit(1000) : { data: [], error: null };
+      if (stale) return;
+      if (fileRows.error) return setState((s) => ({ ...s, status: "error" }));
       setState({
         status: "ready",
         title: tour.data.title,
         content: draft.data.content,
-        diagrams: new Map(diagrams.data.map((row) => [row.id, row.content])),
+        diagrams: new Map(diagrams.data.map((row) => [row.id, { content: row.content, snapshotId: row.snapshot_id }])),
+        files: new Map(fileRows.data.map((row) => [`${row.snapshot_id}:${row.path}`, row])),
         transcripts: new Map(transcripts.data.map((row) => [row.recording_id, row.segments])),
       });
     })();
@@ -80,7 +87,8 @@ export default function useTourPlayback(tourId) {
     return state.content.scenes.map((scene) => ({
       key: scene.key,
       title: scene.title,
-      diagram: scene.diagram_id ? (state.diagrams.get(scene.diagram_id) ?? null) : null,
+      diagram: scene.diagram_id ? (state.diagrams.get(scene.diagram_id)?.content ?? null) : null,
+      snapshotId: scene.diagram_id ? (state.diagrams.get(scene.diagram_id)?.snapshotId ?? null) : null,
       layout: presenterFor(state.content, scene),
       highlights: scene.highlights ?? [],
       segments: scene.recording ? (state.transcripts.get(scene.recording.id) ?? []) : [],
@@ -88,5 +96,5 @@ export default function useTourPlayback(tourId) {
     }));
   }, [state, media]);
 
-  return { status: state.status, title: state.title, scenes, loadMedia };
+  return { status: state.status, title: state.title, scenes, files: state.files, loadMedia };
 }

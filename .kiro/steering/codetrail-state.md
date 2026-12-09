@@ -264,3 +264,11 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Tests:** `test:player` 34 (two real takes, highlight editor, player behaviour, phone), unit 96, plus all earlier suites still passing.
 - **User ideas recorded in tasks.md:** 33d tour board (Floto-style canvas of connected scene cards) and 33e timestamped feedback pins (from the BeatCanvas brief). BeatCanvas itself is a different product (Amplify Gen 2, AppSync, DynamoDB) and is NOT being built.
 - **Next:** task 12 Code Inspector, 13 publishing (public viewer page, guest access), 14 milestone.
+
+## 26. Update 2026-12-09: code inspector (task 12) built
+
+- In the player, "Code behind the diagram" lists the nodes that have code. Clicking a node (or its button) opens the inspector: docked beside the player, a draggable and resizable window, maximized, or on a phone a bottom sheet (Taller toggle). Previous and Next step through the node's references (wrapping), the referenced lines are marked, narration keeps playing, Escape closes it and focus returns to the opener, the arrow keys move a floating window and Shift with them resizes it. It remembers mode, window place and last reference per tour (localStorage `codetrail.inspector`). A reference to a file that is not in the diagram's commit is explained, not hidden. It uses `CodeViewer` (highlight.js), not Shiki.
+- **Two bugs found and fixed by an isolated reproduction (not by guessing):** (1) the drag handler used `event.currentTarget` after React had cleared it, so its listeners were never removed and the window followed the mouse over the title bar after a drag; fixed by keeping the element in a variable. (2) After pressing Float or Maximize the pressed button disappeared and focus fell to the page; the panel now re-focuses itself on a mode change and Escape is handled on the document.
+- **Hardening:** finishing a recording upload is retried up to three times on a network or server error (the call is safe to repeat).
+- **Test lesson:** a floating window can cover other controls, so the player test selects the scene from the keyboard.
+- **Next:** task 13 publishing (immutable versions, public viewer page, anonymous file access `GET /api/files`, guest links), then 14 milestone.

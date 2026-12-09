@@ -26,7 +26,14 @@ export async function saveRecording({ tourId, sceneKey, blob, kind, mime, durati
     await apiFetch(`/api/recordings/${id}`, { method: "DELETE" });
     return { ok: false, message: sent.offline || sent.status === 0 ? OFFLINE : (sent.data?.error ?? "The upload didn't finish. Try again.") };
   }
-  const done = await apiFetch(`/api/recordings/${id}/complete`, { method: "POST", body: { duration_ms: Math.round(durationMs) } });
+  // Finishing is safe to repeat (an already finished recording just answers again), so a dropped
+  // connection or a server error is retried before the take is given up on.
+  let done;
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    done = await apiFetch(`/api/recordings/${id}/complete`, { method: "POST", body: { duration_ms: Math.round(durationMs) } });
+    if (done.ok || (done.status !== 0 && done.status < 500)) break;
+    await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
+  }
   if (!done.ok) {
     await apiFetch(`/api/recordings/${id}`, { method: "DELETE" });
     return { ok: false, message: done.data?.error ?? "The upload couldn't be checked. Try again." };

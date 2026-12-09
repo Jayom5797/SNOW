@@ -1,12 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import useMediaClock from "../../hooks/useMediaClock.js";
+import { loadInspectorState, defaultRect, clampRect, nodesWithCode, referencesFor, saveInspectorState } from "../../lib/inspector.js";
 import { SPEEDS, activeHighlight, activeSegmentIndex, neighbour } from "../../lib/playback.js";
 import { formatClock } from "../../lib/recorder.js";
+import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
 import PresenterFrame from "./PresenterFrame.jsx";
 
 const SKIP_MS = 5000;
 const TYPING = /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/;
+
+// True on a phone-sized screen, where the code inspector becomes a sheet from the bottom.
+function useCompact() {
+  const query = "(max-width: 860px)";
+  const [compact, setCompact] = useState(() => window.matchMedia(query).matches);
+  useEffect(() => {
+    const list = window.matchMedia(query);
+    const change = () => setCompact(list.matches);
+    list.addEventListener("change", change);
+    return () => list.removeEventListener("change", change);
+  }, []);
+  return compact;
+}
 
 /**
  * Plays a tour: one scene at a time, with the narration over its diagram, a face if the creator
@@ -19,13 +34,20 @@ const TYPING = /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/;
  *     media: { status: "none" | "loading" | "ready" | "error", url, kind, durationMs, message } }
  * `onSceneShown(index)` lets the page load the recording for that scene.
  */
-export default function TourPlayer({ title, scenes, initialIndex = 0, onSceneShown }) {
+export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), initialIndex = 0, onSceneShown }) {
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
   const [captions, setCaptions] = useState(true);
   const [autoNext, setAutoNext] = useState(true);
   const [speed, setSpeed] = useState(1);
   const wantPlay = useRef(false);
+  const compact = useCompact();
+  const opener = useRef(null);
+  const remembered = useRef(loadInspectorState(window.localStorage, tourKey));
+  const [inspector, setInspector] = useState({ open: false, nodeKey: null, index: 0 });
+  const [mode, setMode] = useState(remembered.current.mode);
+  const [rect, setRect] = useState(remembered.current.rect);
+  const [tall, setTall] = useState(false);
   const transcriptBox = useRef(null);
   const scene = scenes[index];
   const media = scene?.media ?? { status: "none" };
@@ -77,6 +99,47 @@ export default function TourPlayer({ title, scenes, initialIndex = 0, onSceneSho
     };
   }, [element, autoNext, index, scenes.length, go]);
 
+  const codeNodes = nodesWithCode(scene?.diagram);
+  const inspectorRefs = inspector.open ? referencesFor(scene?.diagram, [inspector.nodeKey]) : [];
+
+  function openInspector(nodeKey) {
+    const list = referencesFor(scene?.diagram, [nodeKey]);
+    if (list.length === 0) return;
+    opener.current = document.activeElement;
+    const last = remembered.current.last;
+    const found = last && last.nodeKey === nodeKey ? list.findIndex((item) => item.path === last.path && item.start_line === last.start_line) : -1;
+    if (mode === "floating" && !rect) setRect(defaultRect({ width: window.innerWidth, height: window.innerHeight }));
+    setInspector({ open: true, nodeKey, index: Math.max(found, 0) });
+  }
+  function closeInspector() {
+    setInspector((current) => ({ ...current, open: false }));
+    opener.current?.focus?.();
+  }
+  function changeMode(next) {
+    if (next === "floating" && !rect) setRect(defaultRect({ width: window.innerWidth, height: window.innerHeight }));
+    setMode(next);
+  }
+
+  // Leaving a scene whose node is gone closes the inspector.
+  useEffect(() => {
+    if (inspector.open && referencesFor(scene?.diagram, [inspector.nodeKey]).length === 0) setInspector((current) => ({ ...current, open: false }));
+  }, [index]);
+
+  // Remember the mode, the window and the last code looked at, for the next visit to this tour.
+  useEffect(() => {
+    const current = inspectorRefs[Math.min(inspector.index, inspectorRefs.length - 1)];
+    const last = current ? { path: current.path, start_line: current.start_line, end_line: current.end_line, nodeKey: current.nodeKey } : remembered.current.last;
+    remembered.current = { mode, rect, last };
+    saveInspectorState(window.localStorage, tourKey, remembered.current);
+  }, [mode, rect, inspector.open, inspector.index, inspector.nodeKey]);
+
+  // A smaller browser window must not leave the floating panel off screen.
+  useEffect(() => {
+    const onResize = () => setRect((current) => (current ? clampRect(current, { width: window.innerWidth, height: window.innerHeight }) : current));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
   const segmentIndex = activeSegmentIndex(scene?.segments, clock.ms);
   const highlight = activeHighlight(scene?.highlights, clock.ms);
   const caption = segmentIndex >= 0 ? scene.segments[segmentIndex].text : "";
@@ -115,6 +178,24 @@ export default function TourPlayer({ title, scenes, initialIndex = 0, onSceneSho
   const total = Math.max(clock.durationMs || media.durationMs || 0, 1);
   const hasMedia = media.status === "ready";
 
+  const inspectorPanel = inspector.open ? (
+    <CodeInspector
+      references={inspectorRefs}
+      index={inspector.index}
+      onIndex={(next) => setInspector((current) => ({ ...current, index: next }))}
+      mode={mode}
+      rect={rect}
+      onMode={changeMode}
+      onRect={setRect}
+      onClose={closeInspector}
+      snapshotId={scene.snapshotId}
+      files={files}
+      compact={compact}
+      expanded={tall}
+      onExpand={() => setTall((value) => !value)}
+    />
+  ) : null;
+
   return (
     <div className="player" onKeyDown={onKeyDown} tabIndex={-1} data-testid="player">
       <header className="player__head">
@@ -127,7 +208,7 @@ export default function TourPlayer({ title, scenes, initialIndex = 0, onSceneSho
         <div className="player__main">
           <div className="player__stage" tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
             <PresenterFrame layout={scene.layout} face={face}>
-              <DiagramPreview diagram={scene.diagram} highlight={highlight} label={scene.title} />
+              <DiagramPreview diagram={scene.diagram} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
             </PresenterFrame>
             {captions && caption && hasMedia ? (
               <p className="player__caption" data-testid="caption" aria-hidden="true">
@@ -184,9 +265,26 @@ export default function TourPlayer({ title, scenes, initialIndex = 0, onSceneSho
               <input type="checkbox" checked={autoNext} onChange={(event) => setAutoNext(event.target.checked)} /> Play the next scene automatically
             </label>
           </div>
+          {codeNodes.length > 0 ? (
+            <section className="player__code" aria-label="Code behind the diagram">
+              <h3>Code behind the diagram</h3>
+              <p className="acct-note">Click a node in the diagram, or choose one here. The narration keeps playing.</p>
+              <ul>
+                {codeNodes.map((node) => (
+                  <li key={node.key}>
+                    <button type="button" className="auth-button auth-button--ghost" aria-pressed={inspector.open && inspector.nodeKey === node.key} data-discussed={highlight?.nodes.includes(node.key) ? "true" : "false"} onClick={() => openInspector(node.key)}>
+                      {node.label}
+                      <span>{node.count === 1 ? "1 reference" : `${node.count} references`}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          ) : null}
           <p className="acct-note">Keyboard: Space plays or pauses, the left and right arrows skip 5 seconds, N and P change scene, C turns captions on or off.</p>
         </div>
         <aside className="player__side">
+          {inspector.open && !compact && mode === "docked" ? inspectorPanel : null}
           <nav aria-label="Scenes">
             <ol className="player__scenes">
               {scenes.map((item, i) => (
@@ -218,6 +316,7 @@ export default function TourPlayer({ title, scenes, initialIndex = 0, onSceneSho
           </section>
         </aside>
       </div>
+      {inspector.open && (compact || mode !== "docked") ? inspectorPanel : null}
     </div>
   );
 }

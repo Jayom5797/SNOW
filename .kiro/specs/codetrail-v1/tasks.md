@@ -35,7 +35,7 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 - [x] 9. (done 2026-12-09: nodes, edges, references, autosave, and narration-timed highlights through components/tours/HighlightEditor.jsx) Diagram editor with React Flow: nodes, edges, references, narration-timed highlights, autosave (R5, R6)
 - [x] 10. (done 2026-12-09; components/tours/ReferencePicker.jsx, lib/diagram.js checkRange) Code references: symbol picker, line ranges, validation against the snapshot (R6)
 - [x] 11. (done locally 2026-12-09; components/tours/TourPlayer.jsx, hooks/useTourPlayback.js and useMediaClock.js, lib/playback.js, HighlightEditor, route /tours/:id/preview for the owner; the public viewer page comes with task 13; tests: player.local.js 34, playback unit 9) Tour player: synchronized audio, transcript, captions, highlights, scene navigation, keyboard and mobile support (R7)
-- [ ] 12. Code Inspector: `GET /api/files`, Shiki highlighting, dock, float, drag, resize, maximize, mobile bottom sheet, resume (R8)
+- [x] 12. (done 2026-12-09; components/tours/CodeInspector.jsx, lib/inspector.js, wired into TourPlayer; code is shown with the existing highlight.js view instead of Shiki; the public GET /api/files for anonymous viewers comes with task 13; tests: player.local.js 59, inspector unit 11) Code Inspector: `GET /api/files`, Shiki highlighting, dock, float, drag, resize, maximize, mobile bottom sheet, resume (R8)
 - [ ] 13. Publishing: pre-publish checks, visibility, immutable versions, share URL (R9, R10)
 - [ ] 14. Milestone: the five-scene demo tour plays end to end on preview without AI
 
