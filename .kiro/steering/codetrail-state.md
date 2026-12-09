@@ -179,3 +179,47 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Images:** PNG, JPG, GIF and WebP are kept (extension AND first bytes must agree; SVG stays text and is never drawn). Own limits, separate from text: 4 MB each, 300 per import, 100 MB total (4 MB, not 5, so the API response stays under the platform's 6 MB). Stored in S3 like code files; file row has `language = 'image'` and `support_level = 'file'`. Code: `worker/src/images.js`, `worker/src/tarball.js`, `worker/src/import-repo.js`.
 - **Viewing:** `GET /api/snapshots/:id/image?path=` (owner only, type from a fixed table and re-checked against the bytes, `nosniff`, sandbox CSP). The browser fetches it with the session token into a blob address (`apiFetchBlob`, `ImageViewer` in `RepositoryPage.jsx`). The text route answers 415 for images.
 - **Tests:** worker 59, backend 25, frontend 30; `import.preview.js` now 36 checks (the demo repo shows 24 files + 4 images = 28 in the list).
+
+## 16. Update 2026-12-08 (late night): tours and drafts (task 6) done, live on preview and production
+
+- **Tables:** `tours` (title, random 12-hex `slug` for the share URL, visibility private/unlisted/public, owner only) and `tour_drafts` (one per tour, pinned to the repository's newest finished snapshot, `content` jsonb, `revision`). `create_tour(repository, title)` makes both in one call, as the caller, so row-level security applies. A save bumps `revision` by trigger; the client saves with `where revision = <loaded>` and a no-match means another tab saved (shown as a conflict, never overwritten). Anonymous visitors have no access yet: published versions (task 13) will add that.
+- **Tour format:** `shared/tour-schema.js` (no dependencies, used by the editor now and by the API and worker later). `validateTour` is strict (unknown properties are errors), `validateReferences` checks references against a snapshot's files. Limits: 30 scenes, 60 nodes and 120 edges per scene, 10 references per node, 512 KB.
+- **UI:** `/tours` (create, list, delete with confirmation) and `/tours/:id` (rename, add, rename, reorder and delete scenes, autosave with save status, conflict message, warning when leaving with unsaved edits). Hook: `frontend/src/hooks/useDraft.js`.
+- **Bug found by the deployed test and fixed:** `CodeViewer` effects depended on an object that was new on every render, so they re-ran forever and navigation from a repository page to another page froze (URL changed, content did not). Depend on values, not on hook return objects.
+- **Tests:** shared and frontend 49, backend 25, worker 59; `npm run test:tours -w backend` (access rules, 39), `npm run test:tours-ui -w backend` (browser, 44, local only), `import.preview.js` now 40 checks including a tour (run on preview and production).
+- **Local import caveat:** importing a repository through the local app did not finish in 2 minutes during debugging (the local in-process worker path); deployed imports work. Not investigated.
+- **Next (week 2 order):** task 10 code reference picker, then 9 diagram editor (React Flow), 7 recording, 8 transcription, 11 player, 12 Code Inspector, 13 publishing, 14 milestone.
+
+## 17. Update 2026-12-09: scene diagram editor and code reference picker (tasks 9 partly, 10)
+
+- **Route** `/tours/:id/scenes/:key` (rewrite added in `amplify.jsonc`), reached from "Edit diagram" on each scene row. Page: `frontend/src/pages/SceneEditorPage.jsx`. React Flow 13.0.3 (`@xyflow/react`): its API differs from v12 (use `useNodesState`; `colorMode` prop warns, so the canvas uses `className="dark"`).
+- **Keyboard route:** node list, "Connect to" select, add and delete buttons. Dragging and handles are extras.
+- **Picker:** `components/tours/ReferencePicker.jsx` (file search without images, symbol list, typed range, range checked by `checkRange`, highlighted preview). It imports `CodeViewer`, `useFileSymbols`, `loadAllFiles` exported from `RepositoryPage.jsx`.
+- **Pure helpers:** `frontend/src/lib/diagram.js` with 13 tests. Deleting a node also removes its edges and highlight entries.
+- **Tests:** frontend and shared 62, backend 25, `npm run test:tours-diagram -w backend` (31, local only, seeds files into `.local-storage`), tours-ui still 44.
+- **Not done:** narration-timed highlights (need recording, task 7). Not yet deployed or added to `import.preview.js`.
+- **Next:** task 7 recording, 8 transcription, 11 player, 12 Code Inspector, 13 publishing, 14 milestone.
+
+## 18. Update 2026-12-09: priorities changed, sample videos
+
+- The user is not happy with the scene creation and diagram editor. Decision: finish the whole project first (tasks 7, 8, 11 to 14, then 15 onward), and polish the diagram editor afterwards. It is listed as task 33a in tasks.md. Ask what exactly feels wrong before redoing it. Do not spend time on diagram polish before then.
+- Sample videos: `npm run record-samples -w backend` (local stack up) writes one `.webm` per feature into `sample/` (untracked). Add a section to `backend/test/record-samples.local.js` for each new feature.
+- `aws amplifygen3 local run` must be running for the local tests and videos (port 3000). It had stopped once; restart it in the background.
+
+## 19. Update 2026-12-09: plan changes agreed with the user (build in this order)
+
+1. Task 6a diagram library (per repository, scenes point at `diagram_id`, publish freezes copies), then task 7 recording with the confirm-diagram step and optional camera (shape, corner, size, mirror; layout applied by the player).
+2. Tasks 8, 11, 12, 13, 14: the finished hand-made tour (fallback).
+3. Agent work: 15, 16, 16a (AI diagram generation), 17, 18, 20, 20a (chat to tour), 20b (AI narration with Amazon Polly voice, speech marks, stylized viseme-driven avatar, labeled AI), 20c optional photo portrait.
+4. Decided NOT to build: photoreal talking video of a real person, voice cloning.
+5. Cut first if the schedule slips: tasks 25, 27, 28, 29. The pilot (31) stays.
+6. Verified 2026-12-09: Amazon Polly speech marks (word, sentence, viseme) exist for neural, long-form and standard engines. Per-voice viseme support is still to check. The diagram-design skill (github.com/cathrynlavery/diagram-design) is MIT licensed, so its design rules can be reused with the copyright notice kept; it is an agent skill that writes static HTML and SVG, not a runtime library. Use it for the diagram theme in task 33a.
+
+## 20. Update 2026-12-09: diagram library (task 6a) built and tested locally
+
+- **Model:** table `diagrams` (owner, repository, pinned snapshot, name, content `{nodes, edges}`, revision that follows content only). RPCs `create_diagram(repo, name, content?)` and `diagram_usage(id)`. Limit 200 per repository. Tour format is now **schema 2**: a scene has `diagram_id` (null or uuid), no embedded diagram. Migration `20261209100000` converted old drafts (empty diagrams became null); `20261209100100` made rename not bump the revision.
+- **UI:** `/diagrams` (library: create, copy, delete with usage check), `/diagrams/:id` (editor, autosave, shows "Used in N scenes"), `/tours/:id/scenes/:key` is now the scene's diagram choice (use from library, draw new, make a copy for this scene, remove). Tour scene rows link to it with "Diagram". Nav has "Diagrams". Rewrites added in `amplify.jsonc`.
+- **Schema helpers:** `validateTour(content, {diagrams})`, `validateDiagram`, `validateReferences(diagram, files)`, `emptyDiagram`.
+- **Tests (all local, all pass):** unit 69 + backend 25; `test:diagrams` 46 (access rules plus the data migration, needs the `pg` dev dependency and reads the local DB password from the Docker container); `test:tours-diagram` 59; `test:tours` 39; `test:tours-ui` 44; rls 15, auth 22, browser 31, account 55. `import.preview.js` gained a diagram step (not yet run on preview).
+- **Sample videos:** 07 features in `sample/` (untracked).
+- **Next:** push `utsav` and run the e2e on preview, then task 7 recording.

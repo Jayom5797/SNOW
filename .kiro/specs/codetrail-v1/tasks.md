@@ -28,11 +28,12 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 
 ## Week 2 (Dec 15 to 21): A complete hand-made tour (fallback submission)
 
-- [ ] 6. Tours and drafts: migrations, tour list, create and delete, tour JSON schema with validation (R5, R9)
-- [ ] 7. Recording: browser audio capture, 5-minute limit, presigned upload, microphone errors (R4)
+- [x] 6. (done 2026-12-08; migrations 20261208205000 and 20261208205100, shared/tour-schema.js, ToursPage, TourEditorPage) Tours and drafts: migrations, tour list, create and delete, tour JSON schema with validation (R5, R9)
+- [x] 6a. (done 2026-12-09; migrations 20261209100000 and 20261209100100, hooks/useDiagram.js and useDiagrams.js, pages DiagramsPage and DiagramEditorPage and SceneEditorPage, tests: diagrams.local.js 46, tours-diagram.local.js 59) Diagram library per repository: `diagrams` table with owner RLS, pinned to a snapshot; scenes point at `diagram_id` instead of holding a copy; move existing embedded diagrams into the library; pick an existing diagram for a scene; "change it everywhere" or "make a copy for this scene"; publishing (task 13) freezes copies; warn when a diagram's snapshot differs from the tour's. Do this BEFORE task 7.
+- [ ] 7. (scope changed 2026-12-09) Recording: scene steps "Diagram" then "Record" (a scene needs a confirmed diagram, `diagram_confirmed`, to record; unlocking warns about highlights). Browser capture of audio, or audio plus camera; 5-minute limit; presigned S3 upload (video cap about 60 MB, 480p or 720p); microphone and camera error messages with audio-only fallback; self-view preview. Presenter layout stored in the scene as `presenter: {shape: round | rounded | rectangle, corner: top-left | top-right | bottom-left | bottom-right | side, size: small | medium | large, mirror}` and applied by the player, so it can change without re-recording. `recording: {id, duration_ms, kind: audio | video | ai}`. Tour-level default layout, per-scene override. Camera is off by default. (R4)
 - [ ] 8. Transcription: worker `transcribe_scene`, word timestamps, processing state, transcript correction (R4)
-- [ ] 9. Diagram editor with React Flow: nodes, edges, references, narration-timed highlights, autosave (R5, R6)
-- [ ] 10. Code references: symbol picker, line ranges, validation against the snapshot (R6)
+- [ ] 9. (PARTLY done 2026-12-09: nodes, edges, references, autosave in pages/SceneEditorPage.jsx; narration-timed highlights wait for recording, task 7) Diagram editor with React Flow: nodes, edges, references, narration-timed highlights, autosave (R5, R6)
+- [x] 10. (done 2026-12-09; components/tours/ReferencePicker.jsx, lib/diagram.js checkRange) Code references: symbol picker, line ranges, validation against the snapshot (R6)
 - [ ] 11. Tour player: synchronized audio, transcript, captions, highlights, scene navigation, keyboard and mobile support (R7)
 - [ ] 12. Code Inspector: `GET /api/files`, Shiki highlighting, dock, float, drag, resize, maximize, mobile bottom sheet, resume (R8)
 - [ ] 13. Publishing: pre-publish checks, visibility, immutable versions, share URL (R9, R10)
@@ -42,10 +43,14 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 
 - [ ] 15. Agent loop: Bedrock Converse with tools, limits, cancellation, audit records (R16)
 - [ ] 16. Read tools over snapshot data and the `propose_scene` write tool with validation (R13, R16)
+- [ ] 16a. (added 2026-12-09) AI diagram generation: `propose_diagram` tool; every node must reference code that exists; result lands in the library as a draft, edited with the normal editor and accepted by the user; per-user daily cap on generations
 - [ ] 17. Agent run review page: accept, edit, or reject each proposed item (R13)
 - [ ] 18. Prompt-injection test: a fixture file with hostile instructions must not change agent behavior (R16)
 - [ ] 19. Symbols-level languages: fixture repositories and tests, added one language at a time (R3)
 - [ ] 20. Milestone: the agent drafts the demo tour with valid evidence for every node, and the draft is approved into a tour
+- [ ] 20a. (added 2026-12-09) Chat to tour: the user states requirements in a chat; the agent drafts scenes with diagrams, code references and a narration script per scene; the user reviews and edits before anything is saved
+- [ ] 20b. (added 2026-12-09) AI narration: Amazon Polly voice chosen from a list, word and viseme speech marks stored with the scene (`recording.kind = ai`), highlights placed automatically from word timings, no Transcribe needed. Stylized animated avatar in the player driven by visemes. Always labeled "AI narration". Verify per-voice viseme support in the Polly docs before building.
+- [ ] 20c. (optional, only if time remains) The user's own photo as a gently moving portrait driven by the voice. Consent checkbox required, labeled as AI, own photo only. NOT planned: photoreal lip-synced video of a real person, voice cloning.
 
 ## Week 4 (Dec 29 to Jan 4): Evidence and maintenance
 
@@ -53,18 +58,19 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 - [ ] 22. Comprehension questions with confirmed answers (R12)
 - [ ] 23. Insights page and version comparison with sample sizes (R10, R12)
 - [ ] 24. Change check: import the latest commit, classify each reference, deterministic re-matching (R14)
-- [ ] 25. Maintenance Agent for references code could not match; proposals into a new draft (R14)
+- [ ] 25. (CUT candidate 2026-12-09: drop first if the schedule slips) Maintenance Agent for references code could not match; proposals into a new draft (R14)
 - [ ] 26. Milestone: a renamed function in a test branch of the demo repository produces an approved reference fix
 
 ## Week 5 (Jan 5 to 11): Improvement and the pilot
 
-- [ ] 27. Coaching collection: 5 to 10 licensed sources with metadata, chunked and embedded with pgvector (R15)
-- [ ] 28. Improvement Agent with cited, labeled suggestions (R15)
-- [ ] 29. Embeddable player (R17)
+- [ ] 27. (CUT candidate 2026-12-09: drop first if the schedule slips) Coaching collection: 5 to 10 licensed sources with metadata, chunked and embedded with pgvector (R15)
+- [ ] 28. (CUT candidate 2026-12-09: drop first if the schedule slips) Improvement Agent with cited, labeled suggestions (R15)
+- [ ] 29. (CUT candidate 2026-12-09: drop first if the schedule slips) Embeddable player (R17)
 - [ ] 30. Case-study export from collected data (R12)
 - [ ] 31. Pilot with 3 to 5 developers: tasks, questions, a revision, a second round
 - [ ] 32. Production: CDK stack for production, connect its bucket, deploy `main` after a checked preview
 - [ ] 33. Stretch goal if every task above passes: voice-controlled diagram editing (R19)
+- [ ] 33a. POLISH (requested by the user 2026-12-09, do after the features above work end to end): redo the scene creation and diagram editor experience. The user is not happy with it. First ask what exactly feels wrong, then fix it. Candidates: a first-run guide, auto layout, quicker node creation on the canvas, templates, a better node and edge look, bigger canvas, clearer reference chips on nodes. Keep it keyboard and phone friendly and keep `tours-diagram.local.js` passing.
 
 ## Week 6 (Jan 12 to 15): Submission
 

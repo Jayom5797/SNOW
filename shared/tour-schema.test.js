@@ -1,9 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { TOUR_LIMITS, emptyScene, emptyTour, nextKey, validateReferences, validateTour } from "./tour-schema.js";
+import { TOUR_LIMITS, emptyScene, emptyTour, nextKey, validateDiagram, validateReferences, validateTour } from "./tour-schema.js";
 
 const node = (key, extra = {}) => ({ key, label: `Node ${key}`, x: 10, y: 20, references: [], ...extra });
-const tourWith = (scene) => ({ schema: 1, scenes: [{ ...emptyScene("s1", "Scene one"), ...scene }] });
-const messages = (content) => validateTour(content).errors.map((error) => `${error.path}: ${error.message}`);
+const ID = "5b1f0d6e-0000-4000-8000-000000000001";
+const tourWith = (scene) => ({ schema: 2, scenes: [{ ...emptyScene("s1", "Scene one"), ...scene }] });
+const messages = (content, options) => validateTour(content, options).errors.map((error) => `${error.path}: ${error.message}`);
+const diagramMessages = (diagram) => validateDiagram(diagram).errors.map((error) => `${error.path}: ${error.message}`);
+const diagramWith = (nodes, edges = []) => ({ nodes, edges });
 
 describe("validateTour", () => {
   it("accepts an empty tour and an empty scene", () => {
@@ -11,88 +14,73 @@ describe("validateTour", () => {
     expect(validateTour(tourWith({})).ok).toBe(true);
   });
 
-  it("accepts a full scene: nodes with references, edges, a recording and timed highlights", () => {
+  it("accepts a full scene: a library diagram, a recording and timed highlights", () => {
+    const library = new Map([[ID, diagramWith([node("api"), node("db")], [{ key: "e1", from: "api", to: "db", label: "reads" }])]]);
     const content = tourWith({
       notes: "Start here.",
       recording: { id: "0a1b2c3d-0000-4000-8000-000000000000" },
-      diagram: {
-        nodes: [
-          node("api", { references: [{ path: "app/main.py", start_line: 11, end_line: 19, symbol: "app.main.app" }] }),
-          node("db", { x: -5.5 }),
-        ],
-        edges: [{ key: "e1", from: "api", to: "db", label: "reads" }],
-      },
+      diagram_id: ID,
       highlights: [
         { at_ms: 0, nodes: ["api"], edges: [] },
         { at_ms: 4200, nodes: ["db"], edges: ["e1"] },
       ],
     });
-    expect(validateTour(content)).toEqual({ ok: true, errors: [] });
+    expect(validateTour(content, { diagrams: library })).toEqual({ ok: true, errors: [] });
+    expect(validateTour(content).ok).toBe(true);
   });
 
   it("rejects things that are not tours", () => {
-    for (const bad of [null, undefined, 5, "text", [], { scenes: [] }, { schema: 2, scenes: [] }, { schema: 1 }, { schema: 1, scenes: {} }]) {
+    for (const bad of [null, undefined, 5, "text", [], { scenes: [] }, { schema: 1, scenes: [] }, { schema: 2 }, { schema: 2, scenes: {} }]) {
       expect(validateTour(bad).ok, JSON.stringify(bad)).toBe(false);
     }
   });
 
-  it("rejects unknown properties instead of keeping them", () => {
-    expect(messages({ schema: 1, scenes: [], extra: 1 })).toEqual([`.extra: "extra" is not part of the tour format.`]);
+  it("rejects unknown properties, including the old embedded diagram", () => {
+    expect(messages({ schema: 2, scenes: [], extra: 1 })).toEqual([`.extra: "extra" is not part of the tour format.`]);
     expect(messages(tourWith({ colour: "red" }))[0]).toMatch(/"colour" is not part of the tour format/);
-    expect(messages(tourWith({ diagram: { nodes: [node("a", { shape: "box" })], edges: [] } }))[0]).toMatch(/"shape"/);
+    expect(messages(tourWith({ diagram: { nodes: [], edges: [] } }))[0]).toMatch(/"diagram" is not part of the tour format/);
   });
 
-  it("requires titles and labels, and caps their length", () => {
+  it("requires titles, and caps their length", () => {
     expect(messages(tourWith({ title: "   " }))).toContain("scenes[0].title: A scene title can't be empty.");
     expect(messages(tourWith({ title: "x".repeat(TOUR_LIMITS.titleLength + 1) }))[0]).toMatch(/120 characters or fewer/);
-    expect(messages(tourWith({ diagram: { nodes: [node("a", { label: "" })], edges: [] } }))[0]).toMatch(/label can't be empty/);
     expect(messages(tourWith({ notes: "n".repeat(TOUR_LIMITS.notesLength + 1) }))[0]).toMatch(/2000 characters or fewer/);
   });
 
-  it("requires well-formed, unique keys", () => {
-    expect(validateTour({ schema: 1, scenes: [emptyScene("a", "A"), emptyScene("a", "B")] }).errors[0].message).toMatch(/"a" is used twice/);
+  it("requires well-formed, unique scene keys", () => {
+    expect(validateTour({ schema: 2, scenes: [emptyScene("a", "A"), emptyScene("a", "B")] }).errors[0].message).toMatch(/"a" is used twice/);
     for (const key of ["", "Has Space", "UPPER", "-lead", "x".repeat(41), 5, null]) {
-      expect(validateTour({ schema: 1, scenes: [emptyScene(key, "A")] }).ok, String(key)).toBe(false);
-    }
-    expect(messages(tourWith({ diagram: { nodes: [node("a"), node("a")], edges: [] } }))[0]).toMatch(/node key "a" is used twice/);
-  });
-
-  it("keeps edges and highlights pointing at things that exist in the same scene", () => {
-    const diagram = { nodes: [node("a")], edges: [{ key: "e1", from: "a", to: "missing" }] };
-    expect(messages(tourWith({ diagram }))[0]).toMatch(/"to" must be the key of a node/);
-    const withHighlight = (highlights) => tourWith({ diagram: { nodes: [node("a")], edges: [] }, highlights });
-    expect(messages(withHighlight([{ at_ms: 0, nodes: ["nope"], edges: [] }]))[0]).toMatch(/"nope" is not a node in this scene/);
-    expect(messages(withHighlight([{ at_ms: 0, nodes: [], edges: ["e9"] }]))[0]).toMatch(/"e9" is not an edge in this scene/);
-  });
-
-  it("checks node positions", () => {
-    for (const x of [NaN, Infinity, "1", null, TOUR_LIMITS.coordinate + 1]) {
-      expect(validateTour(tourWith({ diagram: { nodes: [node("a", { x })], edges: [] } })).ok, String(x)).toBe(false);
+      expect(validateTour({ schema: 2, scenes: [emptyScene(key, "A")] }).ok, String(key)).toBe(false);
     }
   });
 
-  it("checks code reference shape", () => {
-    const withRef = (ref) => tourWith({ diagram: { nodes: [node("a", { references: [ref] })], edges: [] } });
-    expect(validateTour(withRef({ path: "a.py", start_line: 1, end_line: 1 })).ok).toBe(true);
-    expect(messages(withRef({ path: "a.py", start_line: 5, end_line: 2 }))[0]).toMatch(/can't come before/);
-    expect(messages(withRef({ path: "a.py", start_line: 0, end_line: 2 }))[0]).toMatch(/first line/);
-    expect(messages(withRef({ path: "a.py", start_line: 1.5, end_line: 2 }))[0]).toMatch(/first line/);
-    expect(messages(withRef({ path: "", start_line: 1, end_line: 2 }))[0]).toMatch(/file path can't be empty/);
-    expect(messages(withRef({ path: "a.py", start_line: 1, end_line: 2, snapshot: "x" }))[0]).toMatch(/"snapshot" is not part/);
+  it("checks the diagram id", () => {
+    expect(validateTour(tourWith({ diagram_id: null })).ok).toBe(true);
+    for (const bad of ["abc", 5, {}]) expect(validateTour(tourWith({ diagram_id: bad })).ok, String(bad)).toBe(false);
+    expect(messages(tourWith({ diagram_id: ID }), { diagrams: new Map() })[0]).toMatch(/not found in your library/);
   });
 
-  it("enforces the size limits", () => {
-    const many = (count, make) => Array.from({ length: count }, (_, i) => make(i));
-    expect(messages({ schema: 1, scenes: many(TOUR_LIMITS.maxScenes + 1, (i) => emptyScene(`s${i}`, "S")) })[0]).toMatch(/at most 30 scenes/);
-    expect(messages(tourWith({ diagram: { nodes: many(TOUR_LIMITS.maxNodesPerScene + 1, (i) => node(`n${i}`)), edges: [] } }))[0]).toMatch(/at most 60 nodes/);
-    expect(messages(tourWith({ diagram: { nodes: [node("a", { references: many(11, (i) => ({ path: "a", start_line: 1, end_line: i + 1 })) })], edges: [] } }))[0]).toMatch(/at most 10 code references/);
+  it("checks highlights against the scene's diagram when the library is given", () => {
+    const library = new Map([[ID, diagramWith([node("a")])]]);
+    const withHighlight = (highlights, diagram_id = ID) => tourWith({ diagram_id, highlights });
+    expect(messages(withHighlight([{ at_ms: 0, nodes: ["nope"], edges: [] }]), { diagrams: library })[0]).toMatch(/"nope" is not a node in this scene/);
+    expect(messages(withHighlight([{ at_ms: 0, nodes: [], edges: ["e9"] }]), { diagrams: library })[0]).toMatch(/"e9" is not an edge in this scene/);
+    // Without a library the keys can't be checked, but with no diagram at all nothing can be highlighted.
+    expect(validateTour(withHighlight([{ at_ms: 0, nodes: ["nope"], edges: [] }])).ok).toBe(true);
+    expect(messages(withHighlight([{ at_ms: 0, nodes: ["a"], edges: [] }], null))[0]).toMatch(/not a node in this scene/);
+  });
+
+  it("enforces the scene limit", () => {
+    const scenes = Array.from({ length: TOUR_LIMITS.maxScenes + 1 }, (_, i) => emptyScene(`s${i}`, "S"));
+    expect(messages({ schema: 2, scenes })[0]).toMatch(/at most 30 scenes/);
   });
 
   it("checks highlight times: whole milliseconds, in order, within a 5 minute scene", () => {
-    const withTimes = (...times) => tourWith({ diagram: { nodes: [node("a")], edges: [] }, highlights: times.map((at_ms) => ({ at_ms, nodes: ["a"], edges: [] })) });
-    expect(validateTour(withTimes(0, 1000, 1000, 299999)).ok).toBe(true);
-    expect(messages(withTimes(2000, 1000))[0]).toMatch(/time order/);
-    for (const bad of [-1, 1.5, TOUR_LIMITS.maxSceneMs + 1, "3"]) expect(validateTour(withTimes(bad)).ok, String(bad)).toBe(false);
+    const library = new Map([[ID, diagramWith([node("a")])]]);
+    const withTimes = (...times) => tourWith({ diagram_id: ID, highlights: times.map((at_ms) => ({ at_ms, nodes: ["a"], edges: [] })) });
+    expect(validateTour(withTimes(0, 1000, 1000, 299999), { diagrams: library }).ok).toBe(true);
+    expect(messages(withTimes(2000, 1000), { diagrams: library })[0]).toMatch(/time order/);
+    for (const bad of [-1, 1.5, TOUR_LIMITS.maxSceneMs + 1, "3"]) expect(validateTour(withTimes(bad), { diagrams: library }).ok, String(bad)).toBe(false);
   });
 
   it("checks the recording id", () => {
@@ -102,8 +90,57 @@ describe("validateTour", () => {
   });
 
   it("reports every problem, each with a path", () => {
-    const errors = validateTour({ schema: 1, scenes: [{ key: "A", title: "", diagram: { nodes: [], edges: [] } }] }).errors;
+    const errors = validateTour({ schema: 2, scenes: [{ key: "A", title: "", diagram_id: null }] }).errors;
     expect(errors.map((error) => error.path)).toEqual(["scenes[0].key", "scenes[0].title"]);
+  });
+});
+
+describe("validateDiagram", () => {
+  it("accepts an empty diagram and a full one, and returns the keys it found", () => {
+    expect(validateDiagram({ nodes: [], edges: [] }).ok).toBe(true);
+    const result = validateDiagram(diagramWith([node("api", { references: [{ path: "app/main.py", start_line: 11, end_line: 19, symbol: "app.main.app" }] }), node("db", { x: -5.5 })], [{ key: "e1", from: "api", to: "db", label: "reads" }]));
+    expect(result.ok).toBe(true);
+    expect([...result.nodes]).toEqual(["api", "db"]);
+    expect([...result.edges]).toEqual(["e1"]);
+  });
+
+  it("rejects things that are not diagrams", () => {
+    for (const bad of [null, undefined, 5, [], { nodes: [] }, { edges: [] }, { nodes: {}, edges: [] }]) expect(validateDiagram(bad).ok, JSON.stringify(bad)).toBe(false);
+  });
+
+  it("rejects unknown properties", () => {
+    expect(diagramMessages(diagramWith([node("a", { shape: "box" })]))[0]).toMatch(/"shape"/);
+    expect(diagramMessages({ nodes: [], edges: [], theme: "x" })[0]).toMatch(/"theme"/);
+  });
+
+  it("requires labels and well-formed unique keys", () => {
+    expect(diagramMessages(diagramWith([node("a", { label: "" })]))[0]).toMatch(/label can't be empty/);
+    expect(diagramMessages(diagramWith([node("a"), node("a")]))[0]).toMatch(/node key "a" is used twice/);
+    expect(validateDiagram(diagramWith([node("Bad Key")])).ok).toBe(false);
+  });
+
+  it("keeps edges pointing at nodes that exist", () => {
+    expect(diagramMessages(diagramWith([node("a")], [{ key: "e1", from: "a", to: "missing" }]))[0]).toMatch(/"to" must be the key of a node/);
+  });
+
+  it("checks node positions", () => {
+    for (const x of [NaN, Infinity, "1", null, TOUR_LIMITS.coordinate + 1]) expect(validateDiagram(diagramWith([node("a", { x })])).ok, String(x)).toBe(false);
+  });
+
+  it("checks code reference shape", () => {
+    const withRef = (ref) => diagramWith([node("a", { references: [ref] })]);
+    expect(validateDiagram(withRef({ path: "a.py", start_line: 1, end_line: 1 })).ok).toBe(true);
+    expect(diagramMessages(withRef({ path: "a.py", start_line: 5, end_line: 2 }))[0]).toMatch(/can't come before/);
+    expect(diagramMessages(withRef({ path: "a.py", start_line: 0, end_line: 2 }))[0]).toMatch(/first line/);
+    expect(diagramMessages(withRef({ path: "a.py", start_line: 1.5, end_line: 2 }))[0]).toMatch(/first line/);
+    expect(diagramMessages(withRef({ path: "", start_line: 1, end_line: 2 }))[0]).toMatch(/file path can't be empty/);
+    expect(diagramMessages(withRef({ path: "a.py", start_line: 1, end_line: 2, snapshot: "x" }))[0]).toMatch(/"snapshot" is not part/);
+  });
+
+  it("enforces the size limits", () => {
+    const many = (count, make) => Array.from({ length: count }, (_, i) => make(i));
+    expect(diagramMessages(diagramWith(many(TOUR_LIMITS.maxNodesPerScene + 1, (i) => node(`n${i}`))))[0]).toMatch(/at most 60 nodes/);
+    expect(diagramMessages(diagramWith([node("a", { references: many(11, (i) => ({ path: "a", start_line: 1, end_line: i + 1 })) })]))[0]).toMatch(/at most 10 code references/);
   });
 });
 
@@ -112,21 +149,21 @@ describe("validateReferences", () => {
     ["app/main.py", { line_count: 30, language: "python" }],
     ["logo.png", { line_count: 0, language: "image" }],
   ]);
-  const withRef = (ref) => tourWith({ diagram: { nodes: [node("a", { references: [ref] })], edges: [] } });
+  const withRef = (ref) => diagramWith([node("a", { references: [ref] })]);
 
   it("accepts references that exist in the snapshot", () => {
     expect(validateReferences(withRef({ path: "app/main.py", start_line: 1, end_line: 30 }), files)).toEqual({ ok: true, errors: [] });
   });
 
   it("rejects a missing file, a range past the end, and an image", () => {
-    expect(validateReferences(withRef({ path: "nope.py", start_line: 1, end_line: 2 }), files).errors[0].message).toMatch(/isn't in this tour's imported commit/);
+    expect(validateReferences(withRef({ path: "nope.py", start_line: 1, end_line: 2 }), files).errors[0].message).toMatch(/isn't in this diagram's imported commit/);
     expect(validateReferences(withRef({ path: "app/main.py", start_line: 25, end_line: 31 }), files).errors[0].message).toMatch(/30 lines, so lines 25 to 31 don't exist/);
     expect(validateReferences(withRef({ path: "logo.png", start_line: 1, end_line: 1 }), files).errors[0].message).toMatch(/is an image/);
   });
 
   it("names where each bad reference is", () => {
-    const content = tourWith({ diagram: { nodes: [node("a", { references: [{ path: "app/main.py", start_line: 1, end_line: 2 }, { path: "x.py", start_line: 1, end_line: 2 }] })], edges: [] } });
-    expect(validateReferences(content, files).errors[0].path).toBe("scenes[0].diagram.nodes[0].references[1]");
+    const diagram = diagramWith([node("a", { references: [{ path: "app/main.py", start_line: 1, end_line: 2 }, { path: "x.py", start_line: 1, end_line: 2 }] })]);
+    expect(validateReferences(diagram, files).errors[0].path).toBe("nodes[0].references[1]");
   });
 });
 

@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import DashboardPage from "./pages/DashboardPage.jsx";
+import DiagramEditorPage from "./pages/DiagramEditorPage.jsx";
+import DiagramsPage from "./pages/DiagramsPage.jsx";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
 import HealthPage from "./pages/HealthPage.jsx";
 import HelpPage from "./pages/HelpPage.jsx";
@@ -9,6 +11,7 @@ import NotFoundPage from "./pages/NotFoundPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
 import RepositoryPage from "./pages/RepositoryPage.jsx";
 import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
+import SceneEditorPage from "./pages/SceneEditorPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import SignInPage from "./pages/SignInPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
@@ -38,8 +41,11 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/repositories/:id" element={<RepositoryPage />} />
+        <Route path="/diagrams" element={<DiagramsPage />} />
+        <Route path="/diagrams/:id" element={<DiagramEditorPage />} />
         <Route path="/tours" element={<ToursPage />} />
         <Route path="/tours/:id" element={<TourEditorPage />} />
+        <Route path="/tours/:id/scenes/:key" element={<SceneEditorPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/help" element={<HelpPage />} />

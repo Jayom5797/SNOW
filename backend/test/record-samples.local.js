@@ -1,0 +1,363 @@
+// Records one sample video per feature against the LOCAL app, into the top-level `sample/` folder.
+// Run with the local stack up (`aws amplifygen3 local run`):  npm run record-samples -w backend
+// Optional: pass feature names to record only those, e.g. `node test/record-samples.local.js tours diagram`.
+//
+// Like the other local tests it makes temporary users and data (and deletes them afterwards).
+// The videos show a real Chrome window being driven slowly, with a red dot for the mouse.
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { chromium } from "playwright-core";
+import { createClient } from "@aws-amplifygen3/backend-client-js";
+import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
+
+const state = JSON.parse(readFileSync(new URL("../../amplify.local.json", import.meta.url), "utf8")).local;
+const url = state?.endpoint;
+const mail = state?.mail_url;
+const APP = "http://localhost:3000";
+const isLocal = (value) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(value ?? "");
+if (!isLocal(url) || !isLocal(mail)) throw new Error("Refusing to run: the backend or mail catcher is not local.");
+const chromePath = [process.env.CHROME_PATH, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe", "/usr/bin/google-chrome"].find((candidate) => candidate && existsSync(candidate));
+if (!chromePath) throw new Error("Chrome was not found. Set CHROME_PATH to its executable.");
+
+process.env.AWS_REGION ??= "us-east-1";
+const admin = createServerAdmin({ baseUrl: `${url}/auth` });
+const service = createClient(url, undefined, { awsCredentialsProvider: async () => ({ accessKeyId: "local", secretAccessKey: "local" }) });
+const run = Date.now();
+const SAMPLE_DIR = resolve(import.meta.dirname, "../../sample");
+const wanted = process.argv.slice(2);
+const emails = [];
+const made = [];
+const failures = [];
+let storedDir = null;
+
+const must = (result, what) => {
+  if (result.error) throw new Error(`${what}: ${result.error.message}`);
+  return result.data;
+};
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+async function makeUser(label) {
+  const email = `sample-${label}-${run}@example.com`;
+  const password = `Sample-${run}-${label}`;
+  emails.push(email);
+  const { data, error } = await admin.createUser({ email, password, name: `Sample ${label}`, data: { emailVerified: true } });
+  if (error) throw new Error(`createUser ${label}: ${error.message}`);
+  return { email, password, id: (data.user ?? data).id };
+}
+async function latestMail(to, subjectPart, sinceMs) {
+  const deadline = Date.now() + 20000;
+  while (Date.now() < deadline) {
+    const list = await (await fetch(`${mail}/api/v1/search?query=${encodeURIComponent(`to:${to}`)}`)).json();
+    const hit = (list.messages ?? []).find((m) => new Date(m.Created).getTime() >= sinceMs && m.Subject.toLowerCase().includes(subjectPart));
+    if (hit) return await (await fetch(`${mail}/api/v1/message/${hit.ID}`)).json();
+    await sleep(500);
+  }
+  return null;
+}
+const linkIn = (message, prefix) =>
+  `${message.Text ?? ""}\n${message.HTML ?? ""}`
+    .match(/https?:\/\/[^\s"'<>]+/g)
+    ?.map((link) => link.replace(/&amp;/g, "&"))
+    .find((link) => link.startsWith(prefix));
+
+const CURSOR = `
+  addEventListener("DOMContentLoaded", () => {
+    const dot = document.createElement("div");
+    dot.style.cssText = "position:fixed;z-index:2147483647;width:18px;height:18px;margin:-9px 0 0 -9px;border-radius:50%;background:rgba(255,60,40,.75);border:2px solid #fff;pointer-events:none;left:-50px;top:-50px;transition:left .08s,top .08s";
+    document.documentElement.appendChild(dot);
+    addEventListener("mousemove", (e) => { dot.style.left = e.clientX + "px"; dot.style.top = e.clientY + "px"; }, true);
+  });`;
+
+async function signIn(page, user) {
+  await page.goto(`${APP}/signin`);
+  await typeInto(page.getByLabel("Email"), user.email);
+  await typeInto(page.getByLabel("Password", { exact: true }), user.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL("**/dashboard");
+}
+// Typing that can be watched.
+async function typeInto(locator, text) {
+  await locator.click();
+  await locator.fill("");
+  await locator.pressSequentially(text, { delay: 55 });
+}
+const beat = (page, ms = 900) => page.waitForTimeout(ms);
+
+// Records one feature in its own browser window and saves it as sample/<name>.webm.
+async function feature(name, title, steps) {
+  if (wanted.length && !wanted.some((word) => name.includes(word))) return;
+  console.log(`Recording ${name} ...`);
+  const tmp = resolve(SAMPLE_DIR, `.tmp-${name}`);
+  rmSync(tmp, { recursive: true, force: true });
+  const browser = await chromium.launch({ executablePath: chromePath, headless: true, slowMo: 250 });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: tmp, size: { width: 1280, height: 720 } } });
+  await context.addInitScript(CURSOR);
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  let ok = true;
+  try {
+    await steps(page, context);
+    await beat(page, 1500);
+  } catch (error) {
+    ok = false;
+    problems.push(String(error.message).split("\n")[0]);
+    await page.screenshot({ path: resolve(SAMPLE_DIR, `FAILED-${name}.png`) }).catch(() => {});
+  }
+  const video = page.video();
+  await context.close();
+  await browser.close();
+  const file = resolve(SAMPLE_DIR, `${name}.webm`);
+  rmSync(file, { force: true });
+  renameSync(await video.path(), file);
+  rmSync(tmp, { recursive: true, force: true });
+  made.push({ name, title, ok });
+  if (!ok || problems.length) failures.push(`${name}: ${problems.join(" | ")}`);
+  console.log(`  ${ok ? "saved" : "SAVED WITH A FAILURE"}: sample/${name}.webm`);
+}
+
+mkdirSync(SAMPLE_DIR, { recursive: true });
+try {
+  // Seed one user with a repository, a finished snapshot, files, symbols and stored text.
+  const user = await makeUser("a");
+  const repo = must(await service.from("repositories").insert({ owner_id: user.id, github_owner: "sample-org", github_name: "upload-service" }).select("id").single(), "repo");
+  const snap = must(await service.from("snapshots").insert({ repository_id: repo.id, owner_id: user.id, commit_sha: "c".repeat(40), status: "ready", file_count: 2, total_bytes: 400, completed_at: new Date().toISOString() }).select("id").single(), "snapshot");
+  const MAIN_PY = ["import os", "", "def upload(path):", "    data = open(path).read()", "    return clean(data)", "", "class Cleaner:", "    def run(self, rows):", "        return [r.strip() for r in rows]", "", "VALUE = 1", ""].join("\n");
+  const files = must(
+    await service
+      .from("snapshot_files")
+      .insert([
+        { snapshot_id: snap.id, owner_id: user.id, path: "app/main.py", language: "python", support_level: "deep", size_bytes: MAIN_PY.length, line_count: 12 },
+        { snapshot_id: snap.id, owner_id: user.id, path: "README.md", language: "markdown", support_level: "file", size_bytes: 40, line_count: 3 },
+      ])
+      .select("id,path"),
+    "files",
+  );
+  const mainFile = files.find((file) => file.path === "app/main.py");
+  must(
+    await service.from("symbols").insert([
+      { snapshot_id: snap.id, file_id: mainFile.id, owner_id: user.id, name: "upload", qualified_name: "app.main.upload", kind: "function", start_line: 3, end_line: 5 },
+      { snapshot_id: snap.id, file_id: mainFile.id, owner_id: user.id, name: "Cleaner", qualified_name: "app.main.Cleaner", kind: "class", start_line: 7, end_line: 9 },
+    ]),
+    "symbols",
+  );
+  storedDir = resolve(import.meta.dirname, "../../.local-storage/snapshots", snap.id);
+  for (const [path, text] of [["app/main.py", MAIN_PY], ["README.md", "# Upload service\nAccepts a file, cleans it, and reports the rows.\n"]]) {
+    const full = resolve(storedDir, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, text);
+  }
+
+  // 1. Sign up, confirm by email, sign in, sign out --------------------------------------------
+  await feature("01-sign-up-and-sign-in", "Create an account, confirm the email, sign in and out", async (page) => {
+    const email = `sample-new-${run}@example.com`;
+    emails.push(email);
+    const password = `Sample-new-${run}`;
+    await page.goto(`${APP}/`);
+    await beat(page, 1800);
+    await page.getByRole("link", { name: "Sign in" }).first().click();
+    await page.getByRole("link", { name: "Create an account" }).click();
+    await typeInto(page.getByLabel("Name"), "Sample Person");
+    await typeInto(page.getByLabel("Email"), email);
+    await typeInto(page.getByLabel("Password", { exact: true }), "short");
+    const startedAt = Date.now() - 2000;
+    await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByText("Use at least 10 characters.").last().waitFor();
+    await beat(page, 1500);
+    await typeInto(page.getByLabel("Password", { exact: true }), password);
+    await page.getByRole("button", { name: "Create account" }).click();
+    await page.getByRole("heading", { name: "Check your email" }).waitFor();
+    await beat(page, 1800);
+    const message = await latestMail(email, "verify", startedAt);
+    if (!message) throw new Error("The verification email never arrived.");
+    await page.goto(linkIn(message, url));
+    await page.getByRole("heading", { name: "Email confirmed" }).waitFor();
+    await beat(page, 1500);
+    await page.goto(`${APP}/signin`);
+    await typeInto(page.getByLabel("Email"), email);
+    await typeInto(page.getByLabel("Password", { exact: true }), "wrong-password-1");
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.getByRole("alert").first().waitFor();
+    await beat(page, 1500);
+    await typeInto(page.getByLabel("Password", { exact: true }), password);
+    await page.getByRole("button", { name: "Sign in", exact: true }).click();
+    await page.waitForURL("**/dashboard");
+    await beat(page, 1800);
+    await page.getByRole("button", { name: /Account menu/ }).click();
+    await page.getByRole("button", { name: "Sign out" }).click();
+    await page.getByRole("button", { name: /Account menu/ }).waitFor({ state: "detached" }).catch(() => {});
+  });
+
+  // 2. Account pages ----------------------------------------------------------------------------
+  await feature("02-dashboard-profile-settings-help", "Dashboard, profile, settings, help and the home page docs", async (page) => {
+    await signIn(page, user);
+    await beat(page, 2000);
+    await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Profile" }).click();
+    await page.waitForURL("**/profile");
+    await beat(page, 2000);
+    await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Settings" }).click();
+    await page.waitForURL("**/settings");
+    await beat(page, 2000);
+    await page.mouse.wheel(0, 500);
+    await beat(page, 1500);
+    await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Help" }).click();
+    await page.waitForURL("**/help");
+    await beat(page, 2000);
+    await page.goto(`${APP}/#docs`);
+    await beat(page, 3000);
+  });
+
+  // 3. Browse an imported repository -------------------------------------------------------------
+  await feature("03-browse-imported-code", "Open an imported repository, find a file, read colored code, jump to a symbol", async (page) => {
+    await signIn(page, user);
+    await beat(page, 1200);
+    await page.getByRole("link", { name: /upload-service/ }).first().click();
+    await page.waitForURL("**/repositories/*");
+    await beat(page, 2000);
+    await typeInto(page.getByLabel("Filter files"), "main");
+    await beat(page, 1000);
+    await page.locator(".repo-files__list").getByRole("button", { name: /app\/main\.py/ }).click();
+    await page.getByText("def upload(path):").first().waitFor();
+    await beat(page, 2500);
+    await page.getByRole("button", { name: /Cleaner/ }).first().click();
+    await beat(page, 3000);
+  });
+
+  // 4. Tours: list, create, scenes ---------------------------------------------------------------
+  let tourId = null;
+  await feature("04-tours-and-scenes", "Create a tour, add scenes, rename, reorder, autosave, delete a scene", async (page) => {
+    await signIn(page, user);
+    await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
+    await page.waitForURL("**/tours");
+    await beat(page, 1800);
+    await typeInto(page.getByLabel("Title", { exact: true }), "How an upload becomes a report");
+    await page.getByRole("button", { name: "Create tour" }).click();
+    await page.waitForURL("**/tours/*");
+    tourId = page.url().split("/").pop();
+    await page.getByRole("heading", { name: "Scenes" }).waitFor();
+    await beat(page, 1800);
+    const add = page.getByRole("button", { name: "Add a scene" });
+    await add.click();
+    await page.keyboard.type("The upload arrives", { delay: 60 });
+    await add.click();
+    await page.keyboard.type("Rows are cleaned", { delay: 60 });
+    await add.click();
+    await page.keyboard.type("The report", { delay: 60 });
+    await page.locator(".save-status", { hasText: "All changes saved" }).waitFor();
+    await beat(page, 1800);
+    await page.getByRole("button", { name: "Move The report up" }).click();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Delete Rows are cleaned" }).click();
+    await beat(page, 1200);
+    await page.getByRole("button", { name: "Delete scene" }).click();
+    await page.locator(".save-status", { hasText: "All changes saved" }).waitFor();
+    await beat(page, 1800);
+    await page.reload();
+    await page.getByRole("heading", { name: "Scenes" }).waitFor();
+    await beat(page, 2500);
+  });
+
+  // 5. Diagram editor and code references --------------------------------------------------------
+  await feature("05-diagram-and-code-references", "Create a diagram for a scene, draw it, and point its nodes at real code", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    await page.getByRole("link", { name: /Choose the diagram of The upload arrives/ }).click();
+    await page.getByText("This scene has no diagram yet.").waitFor();
+    await beat(page, 1800);
+    await typeInto(page.getByLabel("Draw a new diagram for this scene"), "Upload flow");
+    await page.getByRole("button", { name: "Create diagram" }).click();
+    await page.getByTestId("current-diagram").waitFor();
+    await beat(page, 1800);
+    await page.getByRole("link", { name: "Edit diagram" }).click();
+    await page.getByRole("button", { name: "Add a node" }).waitFor();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Add a node" }).click();
+    await typeInto(page.getByLabel("Node name"), "Upload API");
+    await page.getByRole("button", { name: "Add a node" }).click();
+    await typeInto(page.getByLabel("Node name"), "Cleaner");
+    await beat(page, 800);
+    await page.getByLabel("Connect to").selectOption({ label: "Upload API" });
+    await typeInto(page.getByLabel("Label (optional)"), "returns rows");
+    await page.getByRole("button", { name: "Connect", exact: true }).click();
+    await beat(page, 1800);
+    const box = await page.locator(".react-flow__node").first().boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 140, box.y + box.height / 2 + 90, { steps: 20 });
+    await page.mouse.up();
+    await beat(page, 1500);
+    await page.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Upload API/ }).click();
+    await page.getByRole("button", { name: "Add a code reference" }).click();
+    await typeInto(page.getByLabel("Find a file"), "main");
+    await page.locator(".picker__files").getByRole("button", { name: "app/main.py" }).click();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: /app\.main\.upload/ }).click();
+    await beat(page, 2500);
+    await page.getByRole("button", { name: "Add this reference" }).click();
+    await page.locator(".save-status", { hasText: "All changes saved" }).waitFor();
+    await beat(page, 1800);
+    await page.getByRole("button", { name: "Add a code reference" }).click();
+    await page.locator(".picker__files").getByRole("button", { name: "app/main.py" }).click();
+    await typeInto(page.getByLabel("First line"), "1");
+    await typeInto(page.getByLabel("Last line"), "99");
+    await beat(page, 2500);
+  });
+
+  // 6. Reuse a diagram in another scene, copy it, manage the library ---------------------------------
+  await feature("06-diagram-library", "Reuse one diagram in several scenes, copy it for one scene, manage the library", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    await beat(page, 1800);
+    await page.getByRole("link", { name: /Choose the diagram of The report/ }).click();
+    await page.getByLabel("Use a diagram from your library").waitFor();
+    await beat(page, 1500);
+    await page.getByLabel("Use a diagram from your library").selectOption({ index: 1 });
+    await page.getByRole("button", { name: "Use this diagram" }).click();
+    await page.getByText(/Used in 2 scenes/).waitFor();
+    await beat(page, 2500);
+    await page.getByRole("button", { name: "Make a copy for this scene" }).click();
+    await page.waitForFunction(() => document.querySelector("[data-testid=current-diagram]")?.innerText.includes("(The report)"));
+    await beat(page, 2500);
+    await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Diagrams" }).click();
+    await page.waitForURL("**/diagrams");
+    await beat(page, 2500);
+    await page.getByRole("button", { name: /^Delete Upload flow$/ }).click();
+    await beat(page, 3000);
+  });
+
+  // 6. Import a real public repository ------------------------------------------------------------
+  await feature("07-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
+    await signIn(page, user);
+    await typeInto(page.getByLabel("GitHub repository address"), "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
+    await page.getByRole("button", { name: "Import repository" }).click();
+    const cancel = page.getByRole("button", { name: "Cancel import" });
+    await cancel.waitFor({ timeout: 15000 });
+    await cancel.waitFor({ state: "hidden", timeout: 240000 });
+    await page.getByText(/Imported .*files/).first().waitFor({ timeout: 10000 });
+    await beat(page, 2000);
+    await page.getByRole("link", { name: /^Open / }).first().click();
+    await page.waitForURL("**/repositories/*");
+    await beat(page, 3000);
+    await beat(page, 2500);
+  });
+} catch (error) {
+  failures.push(`setup: ${String(error.message).split("\n")[0]}`);
+} finally {
+  if (storedDir) rmSync(storedDir, { recursive: true, force: true });
+  let removed = 0;
+  for (const address of emails) {
+    const found = await admin.listUsers({ search: { field: "email", value: address } });
+    for (const found_user of found.data?.users ?? []) {
+      if (found_user.email === address) {
+        await admin.deleteUser({ userId: found_user.id });
+        removed += 1;
+      }
+    }
+  }
+  const lines = ["# Sample videos", "", "Recorded against the local app by `npm run record-samples -w backend`. Real Chrome driven slowly; the red dot is the mouse.", "", ...made.map((item) => `- \`${item.name}.webm\`: ${item.title}${item.ok ? "" : " (the recording stopped at a failure, see FAILED-*.png)"}`), ""];
+  writeFileSync(resolve(SAMPLE_DIR, "README.md"), lines.join("\n"));
+  console.log(`\nRecorded ${made.length} features. Deleted ${removed} test users.`);
+  if (failures.length) console.log(`Problems:\n- ${failures.join("\n- ")}`);
+  process.exitCode = failures.length ? 1 : 0;
+}

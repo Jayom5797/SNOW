@@ -12,7 +12,10 @@
     "test:browser": "node test/browser.local.js",
     "test:account": "node test/account.local.js",
     "test:tours": "node test/tours.local.js",
-    "test:tours-ui": "node test/tours-ui.local.js"
+    "test:diagrams": "node test/diagrams.local.js",
+    "test:tours-ui": "node test/tours-ui.local.js",
+    "test:tours-diagram": "node test/tours-diagram.local.js",
+    "record-samples": "node test/record-samples.local.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1186.0",
@@ -23,6 +26,7 @@
   },
   "devDependencies": {
     "@aws-sdk/client-bedrock-runtime": "^3.1186.0",
+    "pg": "^8.23.1",
     "playwright-core": "^1.65.2",
     "supertest": "7.3.2",
     "vitest": "5.1.2"

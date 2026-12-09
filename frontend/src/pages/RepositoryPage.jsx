@@ -23,7 +23,7 @@ const MAX_LINES = 3000;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
 // The Data API returns at most 1,000 rows a request, and a repository can have 5,000 files.
-async function loadAllFiles(snapshotId) {
+export async function loadAllFiles(snapshotId) {
   const rows = [];
   for (let from = 0; ; from += 1000) {
     const { data, error } = await backend
@@ -179,7 +179,7 @@ function ImageViewer({ snapshotId, file }) {
   );
 }
 
-function CodeViewer({ snapshotId, file, range }) {
+export function CodeViewer({ snapshotId, file, range }) {
   const text = useFileText(snapshotId, file.path);
   const activeRef = useRef(null);
   // Depend on the values, not on the `text` object: useFileText returns a new object on every
@@ -252,7 +252,7 @@ function CodeViewer({ snapshotId, file, range }) {
   );
 }
 
-function useFileSymbols(fileId, enabled) {
+export function useFileSymbols(fileId, enabled) {
   const [state, setState] = useState({ status: "idle", symbols: [] });
   useEffect(() => {
     if (!enabled) {

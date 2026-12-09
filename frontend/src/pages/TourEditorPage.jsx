@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
+import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDraft from "../hooks/useDraft.js";
 
 function SaveStatus({ save, problems, onRetry, onReload }) {
@@ -45,10 +46,8 @@ function SaveStatus({ save, problems, onRetry, onReload }) {
   );
 }
 
-function SceneRow({ scene, index, count, onRename, onMove, onDelete, inputRef }) {
+function SceneRow({ tourId, scene, diagram, index, count, onRename, onMove, onDelete, inputRef }) {
   const [confirming, setConfirming] = useState(false);
-  const nodes = scene.diagram?.nodes?.length ?? 0;
-  const references = (scene.diagram?.nodes ?? []).reduce((sum, node) => sum + (node.references?.length ?? 0), 0);
   const label = scene.title || `Scene ${index + 1}`;
 
   return (
@@ -62,10 +61,13 @@ function SceneRow({ scene, index, count, onRename, onMove, onDelete, inputRef })
         </label>
         <input id={`scene-title-${scene.key}`} ref={inputRef} type="text" value={scene.title} maxLength={TOUR_LIMITS.titleLength} onChange={(event) => onRename(event.target.value)} autoComplete="off" />
         <span className="scene-row__meta">
-          {nodes === 1 ? "1 node" : `${nodes} nodes`}, {references === 1 ? "1 code reference" : `${references} code references`}, {scene.recording ? "recorded" : "no recording"}
+          {scene.diagram_id ? (diagram ? `Diagram: ${diagram.name} (${describeDiagram(diagram.content)})` : "Diagram not found") : "No diagram yet"}, {scene.recording ? "recorded" : "no recording"}
         </span>
       </div>
       <div className="scene-row__actions">
+        <Link to={`/tours/${tourId}/scenes/${scene.key}`} className="auth-button auth-button--ghost" aria-label={`Choose the diagram of ${label}`}>
+          Diagram
+        </Link>
         <button type="button" className="auth-button auth-button--ghost" onClick={() => onMove(-1)} disabled={index === 0} aria-label={`Move ${label} up`}>
           Up
         </button>
@@ -93,6 +95,7 @@ function SceneRow({ scene, index, count, onRename, onMove, onDelete, inputRef })
 
 function Editor({ tourId }) {
   const draft = useDraft(tourId);
+  const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
   const [name, setName] = useState("");
   const [nameMessage, setNameMessage] = useState({ kind: "info", text: "" });
   const focusKey = useRef(null);
@@ -208,7 +211,9 @@ function Editor({ tourId }) {
             {scenes.map((scene, index) => (
               <SceneRow
                 key={scene.key}
+                tourId={tourId}
                 scene={scene}
+                diagram={library.diagrams.find((item) => item.id === scene.diagram_id)}
                 index={index}
                 count={scenes.length}
                 inputRef={(element) => (element ? inputs.current.set(scene.key, element) : inputs.current.delete(scene.key))}
