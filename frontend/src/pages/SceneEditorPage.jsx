@@ -6,6 +6,7 @@ import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDraft from "../hooks/useDraft.js";
 import { backend } from "../lib/backend.js";
 import RecordPanel from "../components/tours/RecordPanel.jsx";
+import TranscriptPanel from "../components/tours/TranscriptPanel.jsx";
 import { presenterFor } from "../../../shared/tour-schema.js";
 import { createDiagram, duplicateDiagram } from "../lib/diagramLibrary.js";
 
@@ -216,6 +217,8 @@ function SceneEditor({ tourId, sceneKey }) {
   const draft = useDraft(tourId);
   const scene = draft.content?.scenes.find((candidate) => candidate.key === sceneKey) ?? null;
   const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
+  // The recording saved on this visit gets its transcript written automatically.
+  const [justSaved, setJustSaved] = useState(null);
 
   if (draft.status === "loading") return <p className="acct-notice" role="status">Loading the scene...</p>;
   if (draft.status === "missing" || draft.status === "error") {
@@ -280,12 +283,21 @@ function SceneEditor({ tourId, sceneKey }) {
             onApplyLayoutToTour={() =>
               draft.edit((current) => ({ ...current, presenter: layout, scenes: current.scenes.map(({ presenter: _own, ...rest }) => rest) }))
             }
-            onSaved={(recording) => changeScene((candidate) => ({ ...candidate, recording }))}
+            onSaved={(recording) => {
+              setJustSaved(recording.id);
+              changeScene((candidate) => ({ ...candidate, recording }));
+            }}
             onRemoved={() => changeScene((candidate) => ({ ...candidate, recording: null }))}
           />
         ) : (
           <p className="acct-note">Recording opens after you confirm the diagram.</p>
         )}
+      </section>
+      <section className="acct-panel" aria-labelledby="scene-transcript-title">
+        <header className="acct-panel__head">
+          <h2 id="scene-transcript-title">Transcript</h2>
+        </header>
+        <TranscriptPanel recordingId={scene.recording?.id ?? null} autoStart={justSaved !== null && justSaved === scene.recording?.id} />
       </section>
     </div>
   );

@@ -16,6 +16,7 @@ const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
 // worker reads the job's type and input from the database row, never from the file.
 jobsRouter.post("/jobs", requireUser, async (request, response) => {
   const { type, url } = request.body ?? {};
+  if (type === "transcribe_scene") return startTranscription(request, response);
   if (type !== "import_repo") {
     response.status(400).json({ error: "That kind of job isn't supported." });
     return;
@@ -68,3 +69,62 @@ jobsRouter.post("/jobs", requireUser, async (request, response) => {
   }
   response.status(202).json({ id: jobId });
 });
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const MAX_ACTIVE_TRANSCRIPTIONS = 3;
+const MAX_TRANSCRIPTIONS_PER_DAY = 100;
+
+// Starts the written transcript of one saved recording. Same shape as an import: a job row as
+// the user, then the trigger file. The worker takes the recording id from the row.
+async function startTranscription(request, response) {
+  const recordingId = request.body?.recordingId;
+  if (typeof recordingId !== "string" || !UUID.test(recordingId)) {
+    response.status(400).json({ error: "Choose a saved recording to transcribe." });
+    return;
+  }
+  const db = request.db;
+  const recording = await db.from("recordings").select("id,status").eq("id", recordingId).maybeSingle();
+  if (recording.error) return sendDataError(response, recording.error);
+  if (!recording.data) {
+    response.status(404).json({ error: "That recording wasn't found." });
+    return;
+  }
+  if (recording.data.status !== "ready") {
+    response.status(409).json({ error: "That recording hasn't finished uploading." });
+    return;
+  }
+  const active = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "transcribe_scene")
+    .in("status", ["queued", "running"])
+    .gte("created_at", new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString());
+  if (active.error) return sendDataError(response, active.error);
+  if ((active.count ?? 0) >= MAX_ACTIVE_TRANSCRIPTIONS) {
+    response.status(429).json({ error: "Three transcripts are already being written. Wait for one to finish." });
+    return;
+  }
+  const today = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "transcribe_scene")
+    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  if (today.error) return sendDataError(response, today.error);
+  if ((today.count ?? 0) >= MAX_TRANSCRIPTIONS_PER_DAY) {
+    response.status(429).json({ error: `You've started ${MAX_TRANSCRIPTIONS_PER_DAY} transcripts today, which is the daily limit. Try again tomorrow.` });
+    return;
+  }
+  const created = await db.from("jobs").insert({ type: "transcribe_scene", input: { recording_id: recordingId } }).select("id").single();
+  if (created.error) return sendDataError(response, created.error);
+  const jobId = created.data.id;
+  try {
+    if (usesS3()) await putObject(`jobs/${jobId}.json`, JSON.stringify({ jobId }));
+    else runJobLocally(jobId);
+  } catch (error) {
+    console.error("Could not start the worker:", error);
+    await db.from("jobs").update({ status: "cancelled" }).eq("id", jobId);
+    response.status(502).json({ error: "The transcript couldn't be started. Try again in a moment." });
+    return;
+  }
+  response.status(202).json({ id: jobId });
+}

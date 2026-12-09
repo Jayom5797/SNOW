@@ -232,3 +232,25 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Known gaps:** deleting a tour deletes recording rows (cascade) but not their S3 objects; needs a cleanup job or lifecycle rule. Pending rows from abandoned uploads also stay.
 - **Tests (local):** unit 87 (shared and frontend), backend 47; `npm run test:recording -w backend` 51 (real Chrome with fake mic and camera); diagrams 46, tours 39, tours-diagram 59, tours-ui 44, account 55. Sample video `07-record-a-scene`.
 - **Next:** deploy preview (CDK CORS, push utsav), run the e2e on preview, then production with approval. Then task 8 transcription, 11 player, 12 Code Inspector, 13 publishing, 14 milestone.
+
+## 22. Update 2026-12-09: priorities
+
+- Production has recording (main 888488a, e2e 45 of 45, CORS on both buckets). User decision: finish the core features first (tasks 8, 11, 12, 13, 14), then redo the dashboard (task 33b) in the Descript dashboard layout with the current color theme. Task 8 assumption until the user says otherwise: English only.
+
+
+## 23. Design resources given by the user on 2026-12-09 (use after the core features, in the dashboard redesign 33b, the polish 33a and AI narration 20b)
+
+- **Rules for design.md and for avoiding generic AI-looking UI:** https://github.com/miqdadbadjuber/anti-slop (user said to use it as confirmed; read it and write `design.md` from it before the redesign). Our own `antislop` skill still applies.
+- **Orbs for the AI bot avatar, loading states and voice indicator:** https://libraries.dev/orbs (task 20b avatar, loaders on transcript and import progress). Check its license before copying code.
+- **Page design:** https://www.scrolltide.co/ . **Components:** https://microkit.co/ . **Gradients:** https://feralui.dev/gradients . **Diagram resources:** https://github.com/cathrynlavery/diagram-design (MIT).
+- **Logo font:** https://freefontdl.com/sogea-font/ . This is a free-font download site: confirm the font's license allows use in a logo and on a public site before using it. Do not commit font files until that is confirmed.
+- Order stays: core features first (8 transcription now, then 11 player, 12 inspector, 13 publishing, 14 milestone), then 33b dashboard (Descript layout, current colors), 33a diagram polish, 20b AI narration.
+
+## 24. Update 2026-12-09: transcription (task 8) built, English only
+
+- **How:** saving a recording starts a `transcribe_scene` job (`POST /api/jobs {type, recordingId}`, limits 3 active and 100 a day). The worker calls Amazon Transcribe's synchronous API (`TranscribeAudio`, audio read from our bucket by `s3://` address, one request, no polling; it needs IAM `transcribe:TranscribeAudio` on `*`, added in the CDK stack). It stores `transcripts` (words with millisecond times, never edited; segments, whose wording the creator can correct but whose timing the database refuses to change). Cost: about $0.006 per minute (flat batch rate per two third-party pricing pages; AWS's own page did not load, and the older tiered rate was $0.024), so a 5 minute scene costs between 3 and 12 cents. Verify on the AWS bill.
+- **UI:** a Transcript section on the scene page: automatic after saving a take, a button otherwise, progress, line by line correction (saves when you leave the line), "Write the transcript again" (replaces corrections), a clear message when there is no speech.
+- **Local:** no Transcribe locally. A labelled stand-in ("local-test") returns placeholder words so the flow and tests work; the panel says so.
+- **Verified on real AWS (preview):** `AWS_PROFILE=codenarrate node worker/scripts/try-transcribe-lambda.mjs <backend> <bucket> <audio file>` transcribed a Windows-generated speech file exactly, with word times, in 8.9 s. `rough/speech-sample.wav` is the sample (local only). e2e on preview 46 of 46 (the fake-microphone tone has no speech, so the e2e checks the "No speech was found" message).
+- **Tests:** worker 74, backend 53, shared and frontend 87, `test:recording` 67.
+- **Next:** task 11 player (synchronized audio, transcript lines, highlights, scene navigation), then 12 Code Inspector, 13 publishing, 14 milestone.

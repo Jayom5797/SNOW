@@ -2,16 +2,21 @@
 import { must } from "./data.js";
 import { JobCancelled, importRepository } from "./import-repo.js";
 import { UserError } from "./limits.js";
+import { transcribeScene } from "./transcribe-scene.js";
 
 const STALE_AFTER_MS = 20 * 60 * 1000; // longer than the Lambda's 15 minute limit
 
 const HANDLERS = {
   import_repo: importRepository,
+  transcribe_scene: transcribeScene,
 };
 
-const GENERIC_FAILURE = "Something went wrong on our side while importing. Try again in a minute.";
+const GENERIC_FAILURE = {
+  import_repo: "Something went wrong on our side while importing. Try again in a minute.",
+  transcribe_scene: "Something went wrong on our side while writing the transcript. Try again in a minute.",
+};
 
-export async function processJob({ client, storage, jobId, log = console, fetchImpl }) {
+export async function processJob({ client, storage, jobId, log = console, fetchImpl, transcriber }) {
   const job = must(await client.from("jobs").select("*").eq("id", jobId).maybeSingle(), "load job");
   if (!job) {
     log.warn?.(JSON.stringify({ message: "No such job", jobId }));
@@ -39,14 +44,14 @@ export async function processJob({ client, storage, jobId, log = console, fetchI
 
   try {
     if (!run) throw new UserError("This kind of job isn't supported yet.");
-    const result = await run({ client, storage, job, report, fetchImpl });
+    const result = await run({ client, storage, job, report, fetchImpl, transcriber });
     must(await finish({ status: "succeeded", progress: 100, message: "Done", result }), "finish job");
     return { status: "succeeded", result };
   } catch (error) {
     if (error instanceof JobCancelled) return { status: "cancelled" };
     const known = error instanceof UserError;
     log.error?.(JSON.stringify({ message: "Job failed", jobId, type: job.type, error: String(error?.stack ?? error).slice(0, 1500) }));
-    await finish({ status: "failed", message: "Failed", error: known ? error.message : GENERIC_FAILURE, result: known && error.retryable ? { retryable: true } : null });
+    await finish({ status: "failed", message: "Failed", error: known ? error.message : (GENERIC_FAILURE[job.type] ?? "Something went wrong on our side. Try again in a minute."), result: known && error.retryable ? { retryable: true } : null });
     // Expected failures (a private repository, a limit) are reported to the user and end here.
     // Anything else is rethrown so the Lambda alarm and failure email fire.
     if (known) return { status: "failed", error: error.message };

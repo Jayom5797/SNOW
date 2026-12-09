@@ -77,3 +77,14 @@ describe("image helpers", () => {
     expect(detectImageMime(Buffer.from("not an image"))).toBeNull();
   });
 });
+describe("POST /api/jobs for a transcript", () => {
+  const start = (body) => request(app).post("/api/jobs").set("Authorization", `Bearer ${token}`).send({ type: "transcribe_scene", ...body });
+  it("needs a signed-in user", async () => {
+    await request(app).post("/api/jobs").send({ type: "transcribe_scene", recordingId: "00000000-0000-4000-8000-000000000000" }).expect(401);
+  });
+  it.each([[undefined], ["nope"], [5], ["../x"], [""]])("rejects the recording id %s", async (recordingId) => {
+    const response = await start({ recordingId });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/saved recording/);
+  });
+});

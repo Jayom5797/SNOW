@@ -9,10 +9,11 @@ const load = (file) => import(pathToFileURL(resolve(workerSrc, file)).href);
 
 export function runJobLocally(jobId) {
   (async () => {
-    const [{ processJob }, { createDataClient }, { createStorage }] = await Promise.all([load("process-job.js"), load("data.js"), load("storage.js")]);
+    const [{ processJob }, { createDataClient }, { createStorage }, { createTranscriber }] = await Promise.all([load("process-job.js"), load("data.js"), load("storage.js"), load("transcribe.js")]);
     const client = createDataClient(process.env.AMPLIFY_BACKEND_URL);
     const storage = createStorage({ localDir: resolve(import.meta.dirname, "../../../.local-storage") });
-    const outcome = await processJob({ client, storage, jobId });
+    // No Amazon Transcribe locally: the stand-in returns placeholder words, labelled "local-test".
+    const outcome = await processJob({ client, storage, jobId, transcriber: createTranscriber() });
     console.log(`Local job ${jobId}: ${outcome.status}`);
   })().catch((error) => console.error(`Local job ${jobId} crashed:`, error));
 }
