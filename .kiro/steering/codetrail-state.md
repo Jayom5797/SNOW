@@ -254,3 +254,13 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Verified on real AWS (preview):** `AWS_PROFILE=codenarrate node worker/scripts/try-transcribe-lambda.mjs <backend> <bucket> <audio file>` transcribed a Windows-generated speech file exactly, with word times, in 8.9 s. `rough/speech-sample.wav` is the sample (local only). e2e on preview 46 of 46 (the fake-microphone tone has no speech, so the e2e checks the "No speech was found" message).
 - **Tests:** worker 74, backend 53, shared and frontend 87, `test:recording` 67.
 - **Next:** task 11 player (synchronized audio, transcript lines, highlights, scene navigation), then 12 Code Inspector, 13 publishing, 14 milestone.
+
+## 25. Update 2026-12-09: tour player (task 11) built; two ideas from the user recorded
+
+- **Player:** `TourPlayer` draws one scene at a time: narration over the diagram, the face in the creator's layout, captions, the transcript line being spoken (click a line to jump), highlights that dim everything except the part being discussed, scene list, previous and next, speed, automatic next scene, keyboard (space, arrows, N, P, C). Owner preview at `/tours/:id/preview` (link "Preview the tour"). The same component will serve the public page in task 13.
+- **Highlight editor** on the scene page (after a recording): add a highlight at the current playback time or a typed time; stored on the scene as `highlights`.
+- **Chrome quirk handled:** MediaRecorder files have no length until the browser learns it; `useMediaClock` forces that so seeking works.
+- **React Flow attribution:** the attribution link is no longer hidden (hiding it needs a React Flow Pro subscription).
+- **Tests:** `test:player` 34 (two real takes, highlight editor, player behaviour, phone), unit 96, plus all earlier suites still passing.
+- **User ideas recorded in tasks.md:** 33d tour board (Floto-style canvas of connected scene cards) and 33e timestamped feedback pins (from the BeatCanvas brief). BeatCanvas itself is a different product (Amplify Gen 2, AppSync, DynamoDB) and is NOT being built.
+- **Next:** task 12 Code Inspector, 13 publishing (public viewer page, guest access), 14 milestone.

@@ -6,7 +6,9 @@ import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDraft from "../hooks/useDraft.js";
 import { backend } from "../lib/backend.js";
 import RecordPanel from "../components/tours/RecordPanel.jsx";
+import HighlightEditor from "../components/tours/HighlightEditor.jsx";
 import TranscriptPanel from "../components/tours/TranscriptPanel.jsx";
+import { activeHighlight } from "../lib/playback.js";
 import { presenterFor } from "../../../shared/tour-schema.js";
 import { createDiagram, duplicateDiagram } from "../lib/diagramLibrary.js";
 
@@ -219,6 +221,7 @@ function SceneEditor({ tourId, sceneKey }) {
   const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
   // The recording saved on this visit gets its transcript written automatically.
   const [justSaved, setJustSaved] = useState(null);
+  const [position, setPosition] = useState(0);
 
   if (draft.status === "loading") return <p className="acct-notice" role="status">Loading the scene...</p>;
   if (draft.status === "missing" || draft.status === "error") {
@@ -287,12 +290,22 @@ function SceneEditor({ tourId, sceneKey }) {
               setJustSaved(recording.id);
               changeScene((candidate) => ({ ...candidate, recording }));
             }}
-            onRemoved={() => changeScene((candidate) => ({ ...candidate, recording: null }))}
+            highlight={activeHighlight(scene.highlights, position)}
+            onTime={setPosition}
+            onRemoved={() => changeScene((candidate) => ({ ...candidate, recording: null, highlights: [] }))}
           />
         ) : (
           <p className="acct-note">Recording opens after you confirm the diagram.</p>
         )}
       </section>
+      {confirmed && scene.recording ? (
+        <section className="acct-panel" aria-labelledby="scene-highlights-title">
+          <header className="acct-panel__head">
+            <h2 id="scene-highlights-title">Highlights</h2>
+          </header>
+          <HighlightEditor diagram={diagram?.content} highlights={scene.highlights ?? []} positionMs={position} durationMs={scene.recording.duration_ms ?? 0} onChange={(highlights) => changeScene((candidate) => ({ ...candidate, highlights }))} />
+        </section>
+      ) : null}
       <section className="acct-panel" aria-labelledby="scene-transcript-title">
         <header className="acct-panel__head">
           <h2 id="scene-transcript-title">Transcript</h2>

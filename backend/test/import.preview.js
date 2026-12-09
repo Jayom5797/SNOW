@@ -252,6 +252,19 @@ try {
   await page.getByRole("button", { name: "Pause Recording" }).waitFor({ timeout: 10000 });
   check("After a reload the saved recording plays from a signed storage address", true);
   await page.getByRole("button", { name: "Pause Recording" }).click();
+  // The tour player: the second scene's narration plays from a signed storage address.
+  const sceneUrl = page.url();
+  await page.getByRole("link", { name: "Back to the tour" }).click();
+  await page.getByRole("link", { name: "Preview the tour" }).click();
+  await page.getByTestId("player").waitFor({ timeout: 30000 });
+  await page.locator(".player__scenes button").nth(1).click();
+  await page.waitForFunction(() => document.querySelector("audio")?.readyState >= 1, null, { timeout: 30000 });
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await page.waitForFunction(() => document.querySelector("audio") && document.querySelector("audio").currentTime > 0.8, null, { timeout: 15000 });
+  check("The tour player plays a scene's narration from real storage", true);
+  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  await page.goto(sceneUrl);
+  await page.getByRole("button", { name: "Delete this recording" }).waitFor({ timeout: 30000 });
   await page.getByRole("button", { name: "Delete this recording" }).click();
   await page.getByRole("button", { name: "Delete the recording" }).click();
   await page.getByRole("button", { name: "Turn on microphone", exact: true }).waitFor({ timeout: 20000 });

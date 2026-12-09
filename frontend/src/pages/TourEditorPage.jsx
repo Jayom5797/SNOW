@@ -196,6 +196,11 @@ function Editor({ tourId }) {
           ) : null}
           . Private until you publish it.
         </p>
+        <p>
+          <Link to={`/tours/${tourId}/preview`} className="auth-button auth-button--ghost">
+            Preview the tour
+          </Link>
+        </p>
         <SaveStatus save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
       </header>
 

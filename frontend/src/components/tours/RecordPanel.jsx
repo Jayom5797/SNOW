@@ -61,7 +61,7 @@ function LayoutControls({ layout, onChange, onApplyToTour }) {
  * `onSaved(recording)` and `onRemoved()` update the scene. A new take replaces the old recording
  * only after it has been saved, so a failed upload never loses the one you had.
  */
-export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, onApplyLayoutToTour, onSaved, onRemoved }) {
+export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, onApplyLayoutToTour, onSaved, onRemoved, highlight = null, onTime = null }) {
   const recorder = useRecorder();
   const { state, stream, take, level } = recorder;
   const [wantCamera, setWantCamera] = useState(false);
@@ -128,7 +128,7 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
           </p>
           {saved.status === "loading" ? <p role="status">Loading the recording...</p> : null}
           {saved.status === "error" ? <p role="alert">{saved.message}</p> : null}
-          {saved.status === "ready" ? <RecordingPlayer url={saved.url} kind={saved.kind} layout={layout} diagram={diagram?.content} durationMs={recording.duration_ms} /> : null}
+          {saved.status === "ready" ? <RecordingPlayer url={saved.url} kind={saved.kind} layout={layout} diagram={diagram?.content} durationMs={recording.duration_ms} highlight={highlight} onTime={onTime} /> : null}
           {recording.kind === "video" ? <LayoutControls layout={layout} onChange={onLayout} onApplyToTour={onApplyLayoutToTour} /> : null}
           <div className="scene-row__actions">
             {confirmingDelete ? (

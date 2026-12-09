@@ -45,6 +45,7 @@
     "/repositories/:id": { "to": "/index.html" },
     "/tours": { "to": "/index.html" },
     "/tours/:id": { "to": "/index.html" },
+    "/tours/:id/preview": { "to": "/index.html" },
     "/tours/:id/scenes/:key": { "to": "/index.html" },
     "/diagrams": { "to": "/index.html" },
     "/diagrams/:id": { "to": "/index.html" }

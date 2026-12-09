@@ -370,7 +370,37 @@ try {
     await beat(page, 2500);
   });
 
-  await feature("08-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
+  await feature("08-highlights-and-player", "Point the narration at the diagram with highlights, then watch the tour in the player", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    await beat(page, 1200);
+    await page.getByRole("link", { name: /Choose the diagram of The upload arrives/ }).click();
+    await page.getByRole("heading", { name: "Highlights", exact: true }).waitFor();
+    await page.getByRole("heading", { name: "Highlights", exact: true }).scrollIntoViewIfNeeded();
+    await beat(page, 1500);
+    await typeInto(page.getByLabel("At (minutes:seconds)"), "0");
+    await page.getByLabel("Upload API", { exact: true }).check();
+    await beat(page, 800);
+    await page.getByRole("button", { name: "Add highlight" }).click();
+    await beat(page, 1200);
+    await typeInto(page.getByLabel("At (minutes:seconds)"), "2");
+    await page.getByLabel("Cleaner", { exact: true }).check();
+    await beat(page, 800);
+    await page.getByRole("button", { name: "Add highlight" }).click();
+    await beat(page, 2000);
+    await page.goto(`${APP}/tours/${tourId}/preview`);
+    await page.getByTestId("player").waitFor();
+    await beat(page, 2000);
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await beat(page, 6500);
+    await page.getByRole("button", { name: "Captions on" }).click();
+    await beat(page, 1500);
+    await page.locator(".player__scenes button").first().click();
+    await beat(page, 2500);
+  });
+
+  await feature("09-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
     await signIn(page, user);
     await typeInto(page.getByLabel("GitHub repository address"), "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
     await page.getByRole("button", { name: "Import repository" }).click();

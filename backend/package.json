@@ -14,6 +14,7 @@
     "test:tours": "node test/tours.local.js",
     "test:diagrams": "node test/diagrams.local.js",
     "test:recording": "node test/recording.local.js",
+    "test:player": "node test/player.local.js",
     "test:tours-ui": "node test/tours-ui.local.js",
     "test:tours-diagram": "node test/tours-diagram.local.js",
     "record-samples": "node test/record-samples.local.js"
