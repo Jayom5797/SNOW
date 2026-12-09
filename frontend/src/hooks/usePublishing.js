@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { checkBeforePublishing } from "../../../shared/publish-checks.js";
+import { apiFetch } from "../lib/api.js";
 import { backend } from "../lib/backend.js";
+
+const MAX_FILES_READ = 25;
 
 const PUBLISH_ERRORS = {
   no_scenes: "Add at least one scene before publishing.",
@@ -47,10 +50,33 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
     }
     const snapshotIds = [...new Set(diagrams.data.map((row) => row.snapshot_id))];
     const paths = [...new Set(diagrams.data.flatMap((row) => row.content.nodes.flatMap((node) => node.references.map((reference) => reference.path))))];
-    const files = snapshotIds.length && paths.length ? await backend.from("snapshot_files").select("snapshot_id,path,language,line_count").in("snapshot_id", snapshotIds).in("path", paths).limit(1000) : { data: [], error: null };
+    const files = snapshotIds.length && paths.length ? await backend.from("snapshot_files").select("id,snapshot_id,path,language,line_count").in("snapshot_id", snapshotIds).in("path", paths).limit(1000) : { data: [], error: null };
     if (files.error) {
       setState((current) => ({ ...current, status: "error" }));
       return;
+    }
+    // Are the lines the right ones? Compare each reference with the symbols of its file and with
+    // the lines themselves. If any of this can't be loaded, those extra checks are skipped: they
+    // only ever produce warnings.
+    const keyOf = (row) => `${row.snapshot_id}:${row.path}`;
+    const keyByFileId = new Map(files.data.map((row) => [row.id, keyOf(row)]));
+    const symbols = new Map();
+    if (files.data.length) {
+      const symbolRows = await backend.from("symbols").select("file_id,qualified_name,start_line,end_line").in("file_id", files.data.map((row) => row.id)).limit(5000);
+      for (const row of symbolRows.error ? [] : symbolRows.data) {
+        const key = keyByFileId.get(row.file_id);
+        if (key) symbols.set(key, [...(symbols.get(key) ?? []), row]);
+      }
+    }
+    const lines = new Map();
+    const readable = files.data.filter((row) => row.language !== "image" && row.line_count > 0).slice(0, MAX_FILES_READ);
+    for (let start = 0; start < readable.length; start += 5) {
+      await Promise.all(
+        readable.slice(start, start + 5).map(async (row) => {
+          const answer = await apiFetch(`/api/snapshots/${row.snapshot_id}/file?path=${encodeURIComponent(row.path)}`);
+          if (answer.ok && typeof answer.data?.content === "string") lines.set(keyOf(row), answer.data.content.split("\n"));
+        }),
+      );
     }
     setState({
       status: "ready",
@@ -62,6 +88,8 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
         recordings: new Map(recordings.data.map((row) => [row.id, row])),
         transcripts: new Set(transcripts.data.map((row) => row.recording_id)),
         files: new Map(files.data.map((row) => [`${row.snapshot_id}:${row.path}`, row])),
+        symbols,
+        lines,
       },
     });
   }, [tourId, dependencyKey]);

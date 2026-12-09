@@ -11,9 +11,14 @@
 //   recordings   Map id -> { status }
 //   transcripts  Set of recording ids that have a transcript
 //   files        Map "snapshotId:path" -> { language, line_count }
+//   symbols      (optional) Map "snapshotId:path" -> [{ qualified_name, start_line, end_line }]
+//   lines        (optional) Map "snapshotId:path" -> the file's lines as text
+// With symbols and lines the checks also ask whether the lines are the RIGHT ones: a reference
+// that names a symbol should sit where that symbol is, and should not point at blank lines.
+export const LONG_RANGE_LINES = 200;
 
 /** @returns {{ errors: {scene: string|null, message: string}[], warnings: {scene: string|null, message: string}[] }} */
-export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, recordings, transcripts, files }) {
+export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, recordings, transcripts, files, symbols = new Map(), lines = new Map() }) {
   const errors = [];
   const warnings = [];
   const scenes = content?.scenes ?? [];
@@ -42,6 +47,7 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
             if (!file) errors.push({ scene: name, message: `"${node.label}" in "${diagram.name}" points at ${reference.path}, which isn't in the imported code.` });
             else if (file.language === "image") errors.push({ scene: name, message: `"${node.label}" in "${diagram.name}" points at ${reference.path}, which is an image.` });
             else if (reference.end_line > file.line_count) errors.push({ scene: name, message: `"${node.label}" in "${diagram.name}" points at lines ${reference.start_line} to ${reference.end_line} of ${reference.path}, which has ${file.line_count} lines.` });
+            else warnAboutTheLines({ name, diagram, node, reference, key: `${diagram.snapshot_id}:${reference.path}`, symbols, lines, warnings });
           }
         }
       }
@@ -62,4 +68,25 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
     }
   });
   return { errors, warnings };
+}
+
+// Is this reference pointing at what the creator meant? These are warnings, not errors: the lines
+// exist, so the tour works, but a viewer may see the wrong thing.
+function warnAboutTheLines({ name, diagram, node, reference, key, symbols, lines, warnings }) {
+  const where = `"${node.label}" in "${diagram.name}" (${reference.path}, lines ${reference.start_line} to ${reference.end_line})`;
+  const known = symbols.get(key);
+  if (reference.symbol && known) {
+    const symbol = known.find((item) => item.qualified_name === reference.symbol);
+    if (!symbol) warnings.push({ scene: name, message: `${where} is labelled ${reference.symbol}, which isn't in that file of the imported code.` });
+    else if (symbol.start_line !== reference.start_line || symbol.end_line !== reference.end_line) {
+      warnings.push({ scene: name, message: `${where} is labelled ${reference.symbol}, but that is at lines ${symbol.start_line} to ${symbol.end_line}.` });
+    }
+  }
+  const text = lines.get(key);
+  if (text) {
+    const shown = text.slice(reference.start_line - 1, reference.end_line);
+    if (shown.length > 0 && shown.every((line) => line.trim() === "")) warnings.push({ scene: name, message: `${where} points at blank lines.` });
+  }
+  const length = reference.end_line - reference.start_line + 1;
+  if (length > LONG_RANGE_LINES) warnings.push({ scene: name, message: `${where} covers ${length} lines, which is a lot for a viewer to read. Point at the part you talk about.` });
 }
