@@ -267,7 +267,8 @@ try {
   await page.locator(".inspector .code-line[data-active='true']").first().waitFor({ timeout: 30000 });
   check("The code inspector shows the referenced line of the real imported file", (await page.locator(".inspector .code-line[data-active='true']").count()) === 1);
   await page.getByRole("button", { name: "Close the code inspector" }).click();
-  await page.getByRole("button", { name: "Pause", exact: true }).click();
+  // The two second test tone may already have ended by now, so pausing is optional.
+  await page.getByRole("button", { name: "Pause", exact: true }).click({ timeout: 2000 }).catch(() => {});
   await page.goto(sceneUrl);
   await page.getByRole("button", { name: "Delete this recording" }).waitFor({ timeout: 30000 });
   await page.getByRole("button", { name: "Delete this recording" }).click();
