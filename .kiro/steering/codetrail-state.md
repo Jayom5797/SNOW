@@ -232,3 +232,8 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Known gaps:** deleting a tour deletes recording rows (cascade) but not their S3 objects; needs a cleanup job or lifecycle rule. Pending rows from abandoned uploads also stay.
 - **Tests (local):** unit 87 (shared and frontend), backend 47; `npm run test:recording -w backend` 51 (real Chrome with fake mic and camera); diagrams 46, tours 39, tours-diagram 59, tours-ui 44, account 55. Sample video `07-record-a-scene`.
 - **Next:** deploy preview (CDK CORS, push utsav), run the e2e on preview, then production with approval. Then task 8 transcription, 11 player, 12 Code Inspector, 13 publishing, 14 milestone.
+
+## 22. Update 2026-12-09: priorities
+
+- Production has recording (main 888488a, e2e 45 of 45, CORS on both buckets). User decision: finish the core features first (tasks 8, 11, 12, 13, 14), then redo the dashboard (task 33b) in the Descript dashboard layout with the current color theme. Task 8 assumption until the user says otherwise: English only.
+
