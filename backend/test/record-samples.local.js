@@ -443,6 +443,12 @@ try {
     await page.goto(`${APP}/tours/${tourId}`);
     await beat(page, 1200);
     await page.getByRole("link", { name: /Choose the diagram of The report/ }).click();
+    // This scene may not have a diagram yet: pick one from the library.
+    const choose = page.getByLabel("Use a diagram from your library");
+    if (await choose.isVisible().catch(() => false)) {
+      await choose.selectOption({ index: 1 });
+      await page.getByRole("button", { name: "Use this diagram" }).click();
+    }
     await page.getByRole("button", { name: /^Confirm the diagram/ }).waitFor();
     await page.getByRole("button", { name: /^Confirm the diagram/ }).click();
     await page.getByTestId("confirmed").waitFor();
