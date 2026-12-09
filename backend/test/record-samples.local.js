@@ -88,8 +88,8 @@ async function feature(name, title, steps) {
   console.log(`Recording ${name} ...`);
   const tmp = resolve(SAMPLE_DIR, `.tmp-${name}`);
   rmSync(tmp, { recursive: true, force: true });
-  const browser = await chromium.launch({ executablePath: chromePath, headless: true, slowMo: 250 });
-  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, recordVideo: { dir: tmp, size: { width: 1280, height: 720 } } });
+  const browser = await chromium.launch({ executablePath: chromePath, headless: true, slowMo: 250, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, permissions: ["microphone", "camera"], recordVideo: { dir: tmp, size: { width: 1280, height: 720 } } });
   await context.addInitScript(CURSOR);
   const page = await context.newPage();
   const problems = [];
@@ -327,7 +327,50 @@ try {
   });
 
   // 6. Import a real public repository ------------------------------------------------------------
-  await feature("07-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
+  await feature("07-record-a-scene", "Confirm a scene's diagram, record audio, then record with the camera and choose where the face appears", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    await beat(page, 1500);
+    await page.getByRole("link", { name: /Choose the diagram of The upload arrives/ }).click();
+    await page.getByRole("button", { name: /^Confirm the diagram/ }).waitFor();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: /^Confirm the diagram/ }).click();
+    await page.getByTestId("confirmed").waitFor();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Turn on microphone", exact: true }).click();
+    await page.getByRole("button", { name: "Start recording" }).waitFor();
+    await beat(page, 1200);
+    await page.getByRole("button", { name: "Start recording" }).click();
+    await beat(page, 4000);
+    await page.getByRole("button", { name: "Stop recording" }).click();
+    await page.getByRole("button", { name: "Save this recording" }).waitFor();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Save this recording" }).click();
+    await page.getByTestId("existing-recording").waitFor();
+    await beat(page, 2000);
+    await page.getByLabel("Audio and camera").check();
+    await page.getByLabel("Shape", { exact: true }).selectOption("rounded");
+    await page.getByLabel("Position", { exact: true }).selectOption("top-right");
+    await beat(page, 1200);
+    await page.getByRole("button", { name: "Turn on microphone and camera" }).click();
+    await page.getByRole("button", { name: "Start recording" }).waitFor();
+    await beat(page, 2000);
+    await page.getByRole("button", { name: "Start recording" }).click();
+    await beat(page, 4000);
+    await page.getByRole("button", { name: "Stop recording" }).click();
+    await page.getByRole("button", { name: "Save this recording" }).waitFor();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Save this recording" }).click();
+    await page.getByText(/with your camera/).waitFor();
+    await beat(page, 1500);
+    await page.getByLabel("Position", { exact: true }).selectOption("bottom-left");
+    await beat(page, 1500);
+    await page.getByLabel("Shape", { exact: true }).selectOption("rectangle");
+    await beat(page, 2500);
+  });
+
+  await feature("08-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
     await signIn(page, user);
     await typeInto(page.getByLabel("GitHub repository address"), "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
     await page.getByRole("button", { name: "Import repository" }).click();

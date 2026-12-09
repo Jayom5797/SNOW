@@ -38,4 +38,18 @@ export async function apiFetchBlob(path) {
   } catch {
     return { ok: false, status: 0, blob: null, error: "Can't reach the server. Check your connection and try again." };
   }
+}// Sends a file to a path on our own API (the local stand-in for a storage upload address).
+// Always resolves: { ok, status, data }.
+export async function apiUpload(path, blob, headers = {}) {
+  if (!backend) return { ok: false, status: 0, data: { error: "Sign-in isn't available here." } };
+  const { data: session } = await backend.auth.getSession();
+  const token = session?.session?.access_token;
+  if (!token) return { ok: false, status: 401, data: { error: "Sign in to continue." } };
+  try {
+    const response = await fetch(path, { method: "PUT", headers: { Authorization: `Bearer ${token}`, ...headers }, body: blob });
+    const data = await response.json().catch(() => null);
+    return { ok: response.ok, status: response.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { error: "Can't reach the server. Check your connection and try again." } };
+  }
 }

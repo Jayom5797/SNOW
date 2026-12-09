@@ -4,9 +4,16 @@
 // shape (schema 2, a scenes array, 512 KB), as a second line of defence.
 //
 //   { schema: 2,
-//     scenes: [ { key, title, notes, recording: null | {id},
+//     presenter?: {shape, corner, size, mirror},   // the tour's default face layout
+//     scenes: [ { key, title, notes,
+//                 recording: null | {id, duration_ms?, kind?: "audio" | "video" | "ai"},
 //                 diagram_id: null | uuid,   // a row of the diagram library (table diagrams)
+//                 confirmed_revision?: null | int,  // the diagram revision the creator confirmed
+//                 presenter?: {shape, corner, size, mirror},   // overrides the tour default
 //                 highlights: [ {at_ms, nodes: [key], edges: [key]} ] } ] }
+//
+// "presenter" is only styling for a camera recording: the player draws the face with it, so it
+// can change without recording again.
 //
 // A diagram lives in the library and many scenes can point at the same one:
 //   diagram: { nodes: [ {key, label, x, y, references: [ {path, start_line, end_line, symbol?} ]} ],
@@ -33,6 +40,13 @@ export const TOUR_LIMITS = {
   coordinate: 100000,
 };
 
+export const PRESENTER_OPTIONS = {
+  shape: ["round", "rounded", "rectangle"],
+  corner: ["top-left", "top-right", "bottom-left", "bottom-right", "side"],
+  size: ["small", "medium", "large"],
+};
+export const DEFAULT_PRESENTER = { shape: "round", corner: "bottom-right", size: "medium", mirror: true };
+export const RECORDING_KINDS = ["audio", "video", "ai"];
 const KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -40,6 +54,10 @@ export function emptyTour() {
   return { schema: TOUR_SCHEMA_VERSION, scenes: [] };
 }
 
+/** The face layout that applies to a scene: its own, else the tour's, else the default. */
+export function presenterFor(content, scene) {
+  return scene?.presenter ?? content?.presenter ?? DEFAULT_PRESENTER;
+}
 export function emptyScene(key, title) {
   return { key, title, notes: "", recording: null, diagram_id: null, highlights: [] };
 }
@@ -149,20 +167,40 @@ function checkDiagram(diagram, path, errors) {
   return { nodes: nodeKeys, edges: edgeKeys };
 }
 
+function checkPresenter(value, path, errors) {
+  if (!isObject(value)) {
+    errors.push({ path, message: "The face layout must be an object." });
+    return;
+  }
+  checkKeys(value, ["shape", "corner", "size", "mirror"], path, errors);
+  for (const field of ["shape", "corner", "size"]) {
+    if (!PRESENTER_OPTIONS[field].includes(value[field])) errors.push({ path: `${path}.${field}`, message: `The face ${field} must be one of: ${PRESENTER_OPTIONS[field].join(", ")}.` });
+  }
+  if (typeof value.mirror !== "boolean") errors.push({ path: `${path}.mirror`, message: "Mirror must be true or false." });
+}
 function checkScene(scene, index, sceneKeys, errors, options) {
   const path = `scenes[${index}]`;
   if (!isObject(scene)) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "highlights"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "highlights"], path, errors);
+  if (scene.confirmed_revision !== undefined && scene.confirmed_revision !== null && (!isInt(scene.confirmed_revision) || scene.confirmed_revision < 1)) {
+    errors.push({ path: `${path}.confirmed_revision`, message: "The confirmed revision must be null or a whole number, 1 or more." });
+  }
+  if (scene.presenter !== undefined) checkPresenter(scene.presenter, `${path}.presenter`, errors);
   checkKey(scene.key, `${path}.key`, "A scene key", sceneKeys, errors);
   checkText(scene.title, `${path}.title`, "A scene title", { min: 1, max: TOUR_LIMITS.titleLength }, errors);
   if (scene.notes !== undefined) checkText(scene.notes, `${path}.notes`, "Scene notes", { max: TOUR_LIMITS.notesLength }, errors);
   if (scene.recording !== null && scene.recording !== undefined) {
     if (!isObject(scene.recording) || typeof scene.recording.id !== "string" || !UUID.test(scene.recording.id)) {
       errors.push({ path: `${path}.recording`, message: "A recording must be null or an object with a valid id." });
-    } else checkKeys(scene.recording, ["id"], `${path}.recording`, errors);
+    } else {
+      checkKeys(scene.recording, ["id", "duration_ms", "kind"], `${path}.recording`, errors);
+      const { duration_ms: duration, kind } = scene.recording;
+      if (duration !== undefined && (!isInt(duration) || duration < 0 || duration > TOUR_LIMITS.maxSceneMs)) errors.push({ path: `${path}.recording.duration_ms`, message: `The recording length must be a whole number of milliseconds from 0 to ${TOUR_LIMITS.maxSceneMs}.` });
+      if (kind !== undefined && !RECORDING_KINDS.includes(kind)) errors.push({ path: `${path}.recording.kind`, message: `The recording kind must be one of: ${RECORDING_KINDS.join(", ")}.` });
+    }
   }
 
   if (scene.diagram_id !== null && scene.diagram_id !== undefined && (typeof scene.diagram_id !== "string" || !UUID.test(scene.diagram_id))) {
@@ -213,7 +251,8 @@ function checkScene(scene, index, sceneKeys, errors, options) {
 export function validateTour(content, options = {}) {
   const errors = [];
   if (!isObject(content)) return { ok: false, errors: [{ path: "", message: "A tour must be an object." }] };
-  checkKeys(content, ["schema", "scenes"], "", errors);
+  checkKeys(content, ["schema", "scenes", "presenter"], "", errors);
+  if (content.presenter !== undefined) checkPresenter(content.presenter, "presenter", errors);
   if (content.schema !== TOUR_SCHEMA_VERSION) errors.push({ path: "schema", message: `This tour uses format ${String(content.schema)}, and only format ${TOUR_SCHEMA_VERSION} is supported.` });
   if (!Array.isArray(content.scenes)) {
     errors.push({ path: "scenes", message: "Scenes must be a list." });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { TOUR_LIMITS, emptyScene, emptyTour, nextKey, validateDiagram, validateReferences, validateTour } from "./tour-schema.js";
+import { DEFAULT_PRESENTER, TOUR_LIMITS, emptyScene, emptyTour, nextKey, presenterFor, validateDiagram, validateReferences, validateTour } from "./tour-schema.js";
 
 const node = (key, extra = {}) => ({ key, label: `Node ${key}`, x: 10, y: 20, references: [], ...extra });
 const ID = "5b1f0d6e-0000-4000-8000-000000000001";
@@ -92,6 +92,39 @@ describe("validateTour", () => {
   it("reports every problem, each with a path", () => {
     const errors = validateTour({ schema: 2, scenes: [{ key: "A", title: "", diagram_id: null }] }).errors;
     expect(errors.map((error) => error.path)).toEqual(["scenes[0].key", "scenes[0].title"]);
+  });
+});
+
+describe("recordings, confirmation and the face layout", () => {
+  const RID = "0a1b2c3d-0000-4000-8000-000000000000";
+  const layout = { shape: "rounded", corner: "top-left", size: "small", mirror: false };
+  it("accepts a camera recording with its length and kind", () => {
+    expect(validateTour(tourWith({ recording: { id: RID, duration_ms: 61000, kind: "video" } })).ok).toBe(true);
+    expect(validateTour(tourWith({ recording: { id: RID } })).ok).toBe(true);
+  });
+  it("rejects a bad length or kind", () => {
+    expect(validateTour(tourWith({ recording: { id: RID, duration_ms: -1 } })).ok).toBe(false);
+    expect(validateTour(tourWith({ recording: { id: RID, duration_ms: TOUR_LIMITS.maxSceneMs + 1 } })).ok).toBe(false);
+    expect(validateTour(tourWith({ recording: { id: RID, kind: "film" } })).ok).toBe(false);
+    expect(validateTour(tourWith({ recording: { id: RID, size: 3 } })).ok).toBe(false);
+  });
+  it("accepts a confirmed revision of null or a positive whole number only", () => {
+    for (const ok of [null, 1, 12]) expect(validateTour(tourWith({ confirmed_revision: ok })).ok, String(ok)).toBe(true);
+    for (const bad of [0, -1, 1.5, "2"]) expect(validateTour(tourWith({ confirmed_revision: bad })).ok, String(bad)).toBe(false);
+  });
+  it("accepts a face layout on the tour and on a scene", () => {
+    expect(validateTour({ ...tourWith({ presenter: layout }), presenter: DEFAULT_PRESENTER }).ok).toBe(true);
+  });
+  it("rejects a face layout with an unknown shape, corner, size, or a missing mirror", () => {
+    for (const bad of [{ ...layout, shape: "star" }, { ...layout, corner: "middle" }, { ...layout, size: "huge" }, { shape: "round", corner: "side", size: "small" }, { ...layout, extra: 1 }, "round"]) {
+      expect(validateTour(tourWith({ presenter: bad })).ok, JSON.stringify(bad)).toBe(false);
+    }
+    expect(validateTour({ ...emptyTour(), presenter: { ...layout, shape: "star" } }).ok).toBe(false);
+  });
+  it("picks the scene's layout, else the tour's, else the default", () => {
+    expect(presenterFor({ presenter: layout }, { presenter: { ...layout, corner: "side" } }).corner).toBe("side");
+    expect(presenterFor({ presenter: layout }, {})).toEqual(layout);
+    expect(presenterFor({}, {})).toEqual(DEFAULT_PRESENTER);
   });
 });
 

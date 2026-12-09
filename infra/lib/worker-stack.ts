@@ -23,6 +23,8 @@ export interface WorkerStackProps extends StackProps {
   alertEmail: string;
   /** Preview data can be thrown away with the stack. Production must keep it. */
   disposable: boolean;
+  /** Sites whose pages upload and play recordings straight from this bucket (browser CORS). */
+  allowedOrigins: string[];
 }
 
 // Long-running work for CodeTrail: imports, analysis, transcription and agent runs.
@@ -41,6 +43,9 @@ export class WorkerStack extends Stack {
       enforceSSL: true,
       removalPolicy: props.disposable ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
       autoDeleteObjects: props.disposable,
+      // Recordings go from the browser straight to the bucket on a short-lived signed address, and
+      // play back from one. The browser only needs PUT, GET and HEAD from our own sites.
+      cors: [{ allowedOrigins: props.allowedOrigins, allowedMethods: [s3.HttpMethods.PUT, s3.HttpMethods.GET, s3.HttpMethods.HEAD], allowedHeaders: ["*"], exposedHeaders: ["ETag"], maxAge: 3000 }],
       lifecycleRules: [
         // Job and result files are only needed while a job runs and while the page reads it.
         { id: "expire-job-files", prefix: "jobs/", expiration: Duration.days(7) },
