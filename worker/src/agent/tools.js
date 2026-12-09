@@ -1,0 +1,169 @@
+// The Tour Builder's tools. Read tools look at one imported commit (a snapshot) and nothing
+// else. The one write tool, propose_diagram, only stores a PENDING suggestion after checking it in
+// code: the creator decides later. Nothing here can publish, edit a tour, or touch another
+// repository, and file contents are only ever returned as data.
+import { must } from "../data.js";
+
+export const LIMITS = { maxListed: 300, maxLines: 150, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3 };
+
+const squash = (text) => String(text).replace(/\s+/g, " ").trim();
+const MIN_QUOTE = 4;
+
+/**
+ * Checks a diagram proposal against the imported code. Returns the cleaned proposal or a list of
+ * problems the agent can read and fix. `lineCount(path)` and `lines(path)` describe the snapshot.
+ */
+export function validateDiagramProposal(input, { hasFile, linesOf }) {
+  const problems = [];
+  const name = typeof input?.name === "string" ? input.name.trim() : "";
+  if (!name || name.length > 120) problems.push("name must be 1 to 120 characters.");
+  const nodes = Array.isArray(input?.nodes) ? input.nodes : [];
+  const edges = Array.isArray(input?.edges) ? input.edges : [];
+  if (nodes.length < LIMITS.minNodes || nodes.length > LIMITS.maxNodes) problems.push(`Give ${LIMITS.minNodes} to ${LIMITS.maxNodes} nodes (you gave ${nodes.length}).`);
+  const ids = new Set();
+  const cleanNodes = [];
+  nodes.slice(0, LIMITS.maxNodes).forEach((node, index) => {
+    const where = `node ${index + 1}${node?.id ? ` (${node.id})` : ""}`;
+    const id = typeof node?.id === "string" ? node.id.trim() : "";
+    if (!/^[a-z0-9][a-z0-9_-]{0,39}$/.test(id)) problems.push(`${where}: id must be lowercase letters, digits, "-" or "_", up to 40 characters.`);
+    else if (ids.has(id)) problems.push(`${where}: the id ${id} is used twice.`);
+    ids.add(id);
+    const label = typeof node?.label === "string" ? node.label.trim() : "";
+    if (!label || label.length > 80) problems.push(`${where}: label must be 1 to 80 characters.`);
+    const references = Array.isArray(node?.references) ? node.references : [];
+    if (references.length < 1 || references.length > LIMITS.maxNodeReferences) problems.push(`${where}: give 1 to ${LIMITS.maxNodeReferences} references, each with a path, line range and an exact quote.`);
+    const cleanRefs = [];
+    references.slice(0, LIMITS.maxNodeReferences).forEach((reference, refIndex) => {
+      const at = `${where}, reference ${refIndex + 1}`;
+      const path = typeof reference?.path === "string" ? reference.path : "";
+      const start = reference?.start_line;
+      const end = reference?.end_line;
+      if (!hasFile(path)) return problems.push(`${at}: the file "${path}" is not in this repository. Use list_files to see the real paths.`);
+      const lines = linesOf(path);
+      if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > lines.length) return problems.push(`${at}: lines ${start} to ${end} are not valid for ${path}, which has ${lines.length} lines.`);
+      if (end - start + 1 > 80) return problems.push(`${at}: a reference may cover at most 80 lines. Point at the part that matters.`);
+      const quote = squash(reference?.quote ?? "");
+      if (quote.length < MIN_QUOTE) return problems.push(`${at}: give a quote of at least ${MIN_QUOTE} characters copied exactly from those lines.`);
+      if (!squash(lines.slice(start - 1, end).join(" ")).includes(quote)) return problems.push(`${at}: the quote is not in lines ${start} to ${end} of ${path}. Read the lines with read_file_range and copy a real line.`);
+      cleanRefs.push({ path, start_line: start, end_line: end, ...(typeof reference.symbol === "string" && reference.symbol.length <= 512 ? { symbol: reference.symbol } : {}) });
+    });
+    cleanNodes.push({ id, label, references: cleanRefs });
+  });
+  const cleanEdges = [];
+  edges.slice(0, 40).forEach((edge, index) => {
+    const from = edge?.from;
+    const to = edge?.to;
+    if (!ids.has(from) || !ids.has(to)) return problems.push(`edge ${index + 1}: from "${from}" and to "${to}" must both be node ids you listed.`);
+    if (from === to) return problems.push(`edge ${index + 1}: a node can't connect to itself.`);
+    if (cleanEdges.some((other) => other.from === from && other.to === to)) return problems.push(`edge ${index + 1}: ${from} to ${to} is listed twice.`);
+    const label = typeof edge.label === "string" ? edge.label.trim().slice(0, 80) : "";
+    cleanEdges.push(label ? { from, to, label } : { from, to });
+  });
+  if (problems.length > 0) return { ok: false, problems };
+  return { ok: true, proposal: { name, nodes: cleanNodes, edges: cleanEdges } };
+}
+
+const obj = (properties, required = []) => ({ type: "object", properties, required });
+const safeWord = (text) => String(text ?? "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 80);
+
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal }) {
+  const fileRows = must(await client.from("snapshot_files").select("path,language,support_level,line_count").eq("snapshot_id", snapshotId).order("path").limit(5000), "load files");
+  const files = new Map(fileRows.map((row) => [row.path, row]));
+  const texts = new Map();
+  const loadLines = async (path) => {
+    if (!texts.has(path)) {
+      const buffer = await storage.get(`snapshots/${snapshotId}/${path}`);
+      texts.set(path, buffer.toString("utf8").split(/\r?\n/));
+    }
+    return texts.get(path);
+  };
+  let proposals = 0;
+
+  const tools = [
+    {
+      name: "list_files",
+      description: "List the repository's files with language and line count. Optionally only those whose path starts with a prefix.",
+      schema: obj({ prefix: { type: "string" } }),
+      run: ({ prefix = "" }) => {
+        const matching = fileRows.filter((row) => row.path.startsWith(String(prefix)));
+        const shown = matching.slice(0, LIMITS.maxListed).map((row) => `${row.path} (${row.language ?? "text"}, ${row.line_count} lines)`);
+        const rest = matching.length - shown.length;
+        return `${shown.join("\n") || "No files match."}${rest > 0 ? `\n[${rest} more files. Use a prefix to narrow the list.]` : ""}`;
+      },
+    },
+    {
+      name: "read_file_range",
+      description: `Read lines of one file, with line numbers. At most ${LIMITS.maxLines} lines per call.`,
+      schema: obj({ path: { type: "string" }, start_line: { type: "integer" }, end_line: { type: "integer" } }, ["path"]),
+      run: async ({ path, start_line = 1, end_line }) => {
+        const row = files.get(path);
+        if (!row) throw new Error(`There is no file "${path}". Use list_files.`);
+        if (row.language === "image") throw new Error(`"${path}" is an image.`);
+        const lines = await loadLines(path);
+        const start = Math.max(1, Number.parseInt(start_line, 10) || 1);
+        const end = Math.min(lines.length, Number.parseInt(end_line, 10) || start + LIMITS.maxLines - 1, start + LIMITS.maxLines - 1);
+        if (start > lines.length) throw new Error(`"${path}" has only ${lines.length} lines.`);
+        return `${path} lines ${start} to ${end} of ${lines.length}\n${lines.slice(start - 1, end).map((text, i) => `${start + i}: ${text}`).join("\n")}`;
+      },
+    },
+    {
+      name: "search_symbols",
+      description: "Find functions, classes and methods whose name contains the text. Returns the file and lines of each.",
+      schema: obj({ query: { type: "string" } }, ["query"]),
+      run: async ({ query }) => {
+        const word = safeWord(query);
+        if (word.length < 2) throw new Error("Search for at least 2 letters or digits.");
+        const rows = must(await client.from("symbols").select("qualified_name,kind,start_line,end_line,file_id").eq("snapshot_id", snapshotId).ilike("name", `%${word}%`).limit(LIMITS.maxSymbols), "search symbols");
+        if (rows.length === 0) return "No symbols match.";
+        const pathById = new Map(must(await client.from("snapshot_files").select("id,path").in("id", [...new Set(rows.map((row) => row.file_id))]), "symbol files").map((row) => [row.id, row.path]));
+        return rows.map((row) => `${row.qualified_name} (${row.kind}) ${pathById.get(row.file_id)} lines ${row.start_line} to ${row.end_line}`).join("\n");
+      },
+    },
+    {
+      name: "get_symbol_links",
+      description: "For one symbol (by qualified name), list what it calls or imports and what calls it. Links from some languages are guesses and say so.",
+      schema: obj({ qualified_name: { type: "string" } }, ["qualified_name"]),
+      run: async ({ qualified_name }) => {
+        const found = must(await client.from("symbols").select("id,qualified_name,file_id,start_line,end_line").eq("snapshot_id", snapshotId).eq("qualified_name", String(qualified_name).slice(0, 512)).limit(1), "find symbol")[0];
+        if (!found) throw new Error(`No symbol named "${qualified_name}". Use search_symbols.`);
+        const [out, incoming] = await Promise.all([
+          client.from("symbol_edges").select("to_symbol_id,kind,confidence,line").eq("snapshot_id", snapshotId).eq("from_symbol_id", found.id).limit(LIMITS.maxLinks),
+          client.from("symbol_edges").select("from_symbol_id,kind,confidence,line").eq("snapshot_id", snapshotId).eq("to_symbol_id", found.id).limit(LIMITS.maxLinks),
+        ]);
+        const outRows = must(out, "outgoing links");
+        const inRows = must(incoming, "incoming links");
+        const ids = [...new Set([...outRows.map((row) => row.to_symbol_id), ...inRows.map((row) => row.from_symbol_id)])];
+        const others = ids.length ? must(await client.from("symbols").select("id,qualified_name,file_id,start_line").in("id", ids), "linked symbols") : [];
+        const nameOf = new Map(others.map((row) => [row.id, row.qualified_name]));
+        const out_ = outRows.map((row) => `  ${row.kind} ${nameOf.get(row.to_symbol_id)}${row.confidence === "low" ? " (guess)" : ""}`);
+        const in_ = inRows.map((row) => `  ${row.kind} from ${nameOf.get(row.from_symbol_id)}${row.confidence === "low" ? " (guess)" : ""}`);
+        return `${found.qualified_name}, lines ${found.start_line} to ${found.end_line}\nUses:\n${out_.join("\n") || "  nothing recorded"}\nUsed by:\n${in_.join("\n") || "  nothing recorded"}`;
+      },
+    },
+    {
+      name: "propose_diagram",
+      description:
+        `Propose one diagram for the creator to review. ${LIMITS.minNodes} to ${LIMITS.maxNodes} nodes. Every node needs 1 to ${LIMITS.maxNodeReferences} references: a file path, a line range of at most 80 lines, and a quote copied exactly from those lines. ` +
+        "Edges connect node ids. You can propose up to 3 diagrams. A proposal with a mistake is returned to you with what to fix.",
+      schema: obj(
+        {
+          name: { type: "string" },
+          nodes: { type: "array", items: obj({ id: { type: "string" }, label: { type: "string" }, references: { type: "array", items: obj({ path: { type: "string" }, start_line: { type: "integer" }, end_line: { type: "integer" }, quote: { type: "string" }, symbol: { type: "string" } }, ["path", "start_line", "end_line", "quote"]) } }, ["id", "label", "references"]) },
+          edges: { type: "array", items: obj({ from: { type: "string" }, to: { type: "string" }, label: { type: "string" } }, ["from", "to"]) },
+        },
+        ["name", "nodes", "edges"],
+      ),
+      run: async (input) => {
+        if (proposals >= LIMITS.maxProposals) throw new Error(`You have already proposed ${LIMITS.maxProposals} diagrams. Finish with a short summary.`);
+        // Read every cited file first, so the check can look at the real lines.
+        for (const node of Array.isArray(input?.nodes) ? input.nodes : []) for (const reference of Array.isArray(node?.references) ? node.references : []) if (typeof reference?.path === "string" && files.has(reference.path) && files.get(reference.path).language !== "image") await loadLines(reference.path);
+        const checked = validateDiagramProposal(input, { hasFile: (path) => files.has(path) && files.get(path).language !== "image", linesOf: (path) => texts.get(path) ?? [] });
+        if (!checked.ok) throw new Error(`The proposal was not saved. Fix these and propose again:\n- ${checked.problems.slice(0, 12).join("\n- ")}`);
+        proposals += 1;
+        await onProposal({ target: "diagram", title: checked.proposal.name, proposal: checked.proposal });
+        return `Saved "${checked.proposal.name}" for the creator to review (${checked.proposal.nodes.length} nodes, ${checked.proposal.edges.length} connections).`;
+      },
+    },
+  ];
+  return { tools, files };
+}

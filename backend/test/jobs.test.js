@@ -17,7 +17,7 @@ describe("POST /api/jobs", () => {
   });
 
   it("rejects an unknown job type before touching anything", async () => {
-    const response = await request(app).post("/api/jobs").set("Authorization", `Bearer ${token}`).send({ type: "run_agent", url: "octocat/Hello-World" });
+    const response = await request(app).post("/api/jobs").set("Authorization", `Bearer ${token}`).send({ type: "delete_everything", url: "octocat/Hello-World" });
     expect(response.status).toBe(400);
     expect(response.body.error).toMatch(/isn't supported/);
   });
@@ -31,6 +31,29 @@ describe("POST /api/jobs", () => {
   it("refuses a malformed authorization header", async () => {
     const response = await request(app).post("/api/jobs").set("Authorization", "Bearer short").send({ type: "import_repo", url: "octocat/Hello-World" });
     expect(response.status).toBe(401);
+  });
+});
+
+describe("POST /api/jobs run_agent", () => {
+  const auth = { Authorization: `Bearer ${token}` };
+  const repositoryId = "00000000-0000-4000-8000-000000000000";
+  it("needs a signed-in user", async () => {
+    await request(app).post("/api/jobs").send({ type: "run_agent", agent: "tour_builder", repositoryId, goal: "x" }).expect(401);
+  });
+  it("rejects an unknown agent", async () => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "root", repositoryId, goal: "x" });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/agent isn't supported/);
+  });
+  it.each(["nope", "", undefined, 5])("rejects the repository id %s", async (id) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", repositoryId: id, goal: "x" });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/imported repositories/);
+  });
+  it.each(["", "   ", undefined, 7, "a".repeat(501)])("rejects the goal %s", async (goal) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", repositoryId, goal });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/1 to 500/);
   });
 });
 

@@ -7,6 +7,7 @@ import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createDataClient } from "./data.js";
 import { processJob } from "./process-job.js";
 import { createStorage } from "./storage.js";
+import { createBedrock } from "./agent/bedrock.js";
 import { createTranscriber } from "./transcribe.js";
 
 const KEY_PATTERN = /^jobs\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.json$/;
@@ -25,6 +26,7 @@ async function isPing(bucket, key) {
 export async function handler(event) {
   const client = createDataClient();
   const storage = createStorage({ bucket: process.env.BUCKET_NAME, region: process.env.AWS_REGION });
+  const bedrock = createBedrock({ region: process.env.AWS_REGION });
   const transcriber = createTranscriber({ bucket: process.env.BUCKET_NAME, region: process.env.AWS_REGION });
   for (const record of event.Records) {
     const bucket = record.s3.bucket.name;
@@ -42,7 +44,7 @@ export async function handler(event) {
       console.log(JSON.stringify({ message: "Ping ok", jobId, repositories: count, durationMs: Date.now() - started }));
       continue;
     }
-    const outcome = await processJob({ client, storage, jobId, transcriber });
+    const outcome = await processJob({ client, storage, jobId, transcriber, bedrock });
     console.log(JSON.stringify({ message: "Job finished", jobId, status: outcome.status, durationMs: Date.now() - started }));
   }
 }

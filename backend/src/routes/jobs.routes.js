@@ -17,6 +17,7 @@ const ACTIVE_WINDOW_MS = 30 * 60 * 1000;
 jobsRouter.post("/jobs", requireUser, async (request, response) => {
   const { type, url } = request.body ?? {};
   if (type === "transcribe_scene") return startTranscription(request, response);
+  if (type === "run_agent") return startAgent(request, response);
   if (type !== "import_repo") {
     response.status(400).json({ error: "That kind of job isn't supported." });
     return;
@@ -124,6 +125,77 @@ async function startTranscription(request, response) {
     console.error("Could not start the worker:", error);
     await db.from("jobs").update({ status: "cancelled" }).eq("id", jobId);
     response.status(502).json({ error: "The transcript couldn't be started. Try again in a moment." });
+    return;
+  }
+  response.status(202).json({ id: jobId });
+}
+
+const MAX_ACTIVE_AGENT_RUNS = 1;
+const MAX_AGENT_RUNS_PER_DAY = 10;
+const AGENT_GOAL_MAX = 500;
+const AGENTS = ["tour_builder"];
+
+// Starts one agent run over one imported repository. The agent can only read the code and
+// propose; the worker takes the repository and goal from the job row.
+async function startAgent(request, response) {
+  const { agent, repositoryId, goal: rawGoal } = request.body ?? {};
+  const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
+  if (!AGENTS.includes(agent)) {
+    response.status(400).json({ error: "That kind of agent isn't supported." });
+    return;
+  }
+  if (typeof repositoryId !== "string" || !UUID.test(repositoryId)) {
+    response.status(400).json({ error: "Choose one of your imported repositories." });
+    return;
+  }
+  if (!goal || goal.length > AGENT_GOAL_MAX) {
+    response.status(400).json({ error: `Describe what the tour should explain, in 1 to ${AGENT_GOAL_MAX} characters.` });
+    return;
+  }
+  const db = request.db;
+  const repository = await db.from("repositories").select("id").eq("id", repositoryId).maybeSingle();
+  if (repository.error) return sendDataError(response, repository.error);
+  if (!repository.data) {
+    response.status(404).json({ error: "That repository wasn't found." });
+    return;
+  }
+  const snapshot = await db.from("snapshots").select("id", { count: "exact", head: true }).eq("repository_id", repositoryId).eq("status", "ready");
+  if (snapshot.error) return sendDataError(response, snapshot.error);
+  if ((snapshot.count ?? 0) === 0) {
+    response.status(409).json({ error: "That repository has no finished import yet." });
+    return;
+  }
+  const active = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "run_agent")
+    .in("status", ["queued", "running"])
+    .gte("created_at", new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString());
+  if (active.error) return sendDataError(response, active.error);
+  if ((active.count ?? 0) >= MAX_ACTIVE_AGENT_RUNS) {
+    response.status(429).json({ error: "An agent run is already going. Wait for it to finish." });
+    return;
+  }
+  const today = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "run_agent")
+    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  if (today.error) return sendDataError(response, today.error);
+  if ((today.count ?? 0) >= MAX_AGENT_RUNS_PER_DAY) {
+    response.status(429).json({ error: `You've started ${MAX_AGENT_RUNS_PER_DAY} agent runs today, which is the daily limit. Try again tomorrow.` });
+    return;
+  }
+  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal } }).select("id").single();
+  if (created.error) return sendDataError(response, created.error);
+  const jobId = created.data.id;
+  try {
+    if (usesS3()) await putObject(`jobs/${jobId}.json`, JSON.stringify({ jobId }));
+    else runJobLocally(jobId);
+  } catch (error) {
+    console.error("Could not start the worker:", error);
+    await db.from("jobs").update({ status: "cancelled" }).eq("id", jobId);
+    response.status(502).json({ error: "The agent run couldn't be started. Try again in a moment." });
     return;
   }
   response.status(202).json({ id: jobId });
