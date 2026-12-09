@@ -214,3 +214,12 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 4. Decided NOT to build: photoreal talking video of a real person, voice cloning.
 5. Cut first if the schedule slips: tasks 25, 27, 28, 29. The pilot (31) stays.
 6. Verified 2026-12-09: Amazon Polly speech marks (word, sentence, viseme) exist for neural, long-form and standard engines. Per-voice viseme support is still to check. The diagram-design skill (github.com/cathrynlavery/diagram-design) is MIT licensed, so its design rules can be reused with the copyright notice kept; it is an agent skill that writes static HTML and SVG, not a runtime library. Use it for the diagram theme in task 33a.
+
+## 20. Update 2026-12-09: diagram library (task 6a) built and tested locally
+
+- **Model:** table `diagrams` (owner, repository, pinned snapshot, name, content `{nodes, edges}`, revision that follows content only). RPCs `create_diagram(repo, name, content?)` and `diagram_usage(id)`. Limit 200 per repository. Tour format is now **schema 2**: a scene has `diagram_id` (null or uuid), no embedded diagram. Migration `20261209100000` converted old drafts (empty diagrams became null); `20261209100100` made rename not bump the revision.
+- **UI:** `/diagrams` (library: create, copy, delete with usage check), `/diagrams/:id` (editor, autosave, shows "Used in N scenes"), `/tours/:id/scenes/:key` is now the scene's diagram choice (use from library, draw new, make a copy for this scene, remove). Tour scene rows link to it with "Diagram". Nav has "Diagrams". Rewrites added in `amplify.jsonc`.
+- **Schema helpers:** `validateTour(content, {diagrams})`, `validateDiagram`, `validateReferences(diagram, files)`, `emptyDiagram`.
+- **Tests (all local, all pass):** unit 69 + backend 25; `test:diagrams` 46 (access rules plus the data migration, needs the `pg` dev dependency and reads the local DB password from the Docker container); `test:tours-diagram` 59; `test:tours` 39; `test:tours-ui` 44; rls 15, auth 22, browser 31, account 55. `import.preview.js` gained a diagram step (not yet run on preview).
+- **Sample videos:** 07 features in `sample/` (untracked).
+- **Next:** push `utsav` and run the e2e on preview, then task 7 recording.

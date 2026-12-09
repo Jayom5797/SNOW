@@ -1,23 +1,27 @@
 // The tour document: what is stored in tour_drafts.content (and, later, in published versions).
 // One plain-JavaScript module with no dependencies, imported by the editor, the API and the
 // worker, so every place agrees on what a valid tour is. The database also enforces the outer
-// shape (schema 1, a scenes array, 512 KB), as a second line of defence.
+// shape (schema 2, a scenes array, 512 KB), as a second line of defence.
 //
-//   { schema: 1,
+//   { schema: 2,
 //     scenes: [ { key, title, notes, recording: null | {id},
-//                 diagram: { nodes: [ {key, label, x, y, references: [ {path, start_line, end_line, symbol?} ]} ],
-//                            edges: [ {key, from, to, label} ] },
+//                 diagram_id: null | uuid,   // a row of the diagram library (table diagrams)
 //                 highlights: [ {at_ms, nodes: [key], edges: [key]} ] } ] }
 //
-// A code reference points at a file and a range of lines in the draft's pinned snapshot. The
-// snapshot is not repeated per reference: it is the draft's snapshot_id.
-
-export const TOUR_SCHEMA_VERSION = 1;
+// A diagram lives in the library and many scenes can point at the same one:
+//   diagram: { nodes: [ {key, label, x, y, references: [ {path, start_line, end_line, symbol?} ]} ],
+//              edges: [ {key, from, to, label} ] }
+// A code reference points at a file and a range of lines in the diagram's pinned snapshot.
+// Highlight keys name nodes and edges of the scene's diagram. Format 1 held the diagram
+// inside the scene; the migration 20261209100000 moved those into the library.
+export const TOUR_SCHEMA_VERSION = 2;
 
 export const TOUR_LIMITS = {
   maxScenes: 30,
   maxNodesPerScene: 60,
   maxEdgesPerScene: 120,
+  maxDiagramsPerRepository: 200,
+  diagramNameLength: 120,
   maxReferencesPerNode: 10,
   maxHighlightsPerScene: 200,
   maxSceneMs: 5 * 60 * 1000, // a scene recording is at most 5 minutes
@@ -37,7 +41,10 @@ export function emptyTour() {
 }
 
 export function emptyScene(key, title) {
-  return { key, title, notes: "", recording: null, diagram: { nodes: [], edges: [] }, highlights: [] };
+  return { key, title, notes: "", recording: null, diagram_id: null, highlights: [] };
+}
+export function emptyDiagram() {
+  return { nodes: [], edges: [] };
 }
 
 /** The smallest unused key like "scene-1", "scene-2", ... among the given keys. */
@@ -142,13 +149,13 @@ function checkDiagram(diagram, path, errors) {
   return { nodes: nodeKeys, edges: edgeKeys };
 }
 
-function checkScene(scene, index, sceneKeys, errors) {
+function checkScene(scene, index, sceneKeys, errors, options) {
   const path = `scenes[${index}]`;
   if (!isObject(scene)) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram", "highlights"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "highlights"], path, errors);
   checkKey(scene.key, `${path}.key`, "A scene key", sceneKeys, errors);
   checkText(scene.title, `${path}.title`, "A scene title", { min: 1, max: TOUR_LIMITS.titleLength }, errors);
   if (scene.notes !== undefined) checkText(scene.notes, `${path}.notes`, "Scene notes", { max: TOUR_LIMITS.notesLength }, errors);
@@ -158,7 +165,15 @@ function checkScene(scene, index, sceneKeys, errors) {
     } else checkKeys(scene.recording, ["id"], `${path}.recording`, errors);
   }
 
-  const used = checkDiagram(scene.diagram, `${path}.diagram`, errors);
+  if (scene.diagram_id !== null && scene.diagram_id !== undefined && (typeof scene.diagram_id !== "string" || !UUID.test(scene.diagram_id))) {
+    errors.push({ path: `${path}.diagram_id`, message: "The diagram must be null or the id of a diagram." });
+  }
+  // Highlight keys are checked against the scene's diagram when the caller supplies it. With a
+  // diagram id and no library to look in, the keys can't be checked here.
+  const library = options.diagrams;
+  const diagram = scene.diagram_id && library ? library.get(scene.diagram_id) : null;
+  if (scene.diagram_id && library && !diagram) errors.push({ path: `${path}.diagram_id`, message: "This scene's diagram was not found in your library." });
+  const known = !scene.diagram_id ? { nodes: new Set(), edges: new Set() } : diagram ? { nodes: new Set(diagram.nodes.map((n) => n.key)), edges: new Set(diagram.edges.map((e) => e.key)) } : null;
 
   if (scene.highlights !== undefined) {
     if (!Array.isArray(scene.highlights)) errors.push({ path: `${path}.highlights`, message: "Highlights must be a list." });
@@ -178,11 +193,11 @@ function checkScene(scene, index, sceneKeys, errors) {
           if (highlight.at_ms < previous) errors.push({ path: `${here}.at_ms`, message: "Highlights must be in time order." });
           previous = highlight.at_ms;
         }
-        for (const [field, known] of [["nodes", used.nodes], ["edges", used.edges]]) {
+        for (const field of ["nodes", "edges"]) {
           if (!Array.isArray(highlight[field])) errors.push({ path: `${here}.${field}`, message: `A highlight's ${field} must be a list of keys.` });
           else
             highlight[field].forEach((key, kIndex) => {
-              if (typeof key !== "string" || !known.has(key)) errors.push({ path: `${here}.${field}[${kIndex}]`, message: `"${String(key)}" is not ${field === "nodes" ? "a node" : "an edge"} in this scene.` });
+              if (typeof key !== "string" || (known && !known[field].has(key))) errors.push({ path: `${here}.${field}[${kIndex}]`, message: `"${String(key)}" is not ${field === "nodes" ? "a node" : "an edge"} in this scene.` });
             });
         }
       });
@@ -195,7 +210,7 @@ function checkScene(scene, index, sceneKeys, errors) {
  * { path, message } and the message is a plain sentence. It does NOT check that referenced
  * files exist: that needs the snapshot, see validateReferences.
  */
-export function validateTour(content) {
+export function validateTour(content, options = {}) {
   const errors = [];
   if (!isObject(content)) return { ok: false, errors: [{ path: "", message: "A tour must be an object." }] };
   checkKeys(content, ["schema", "scenes"], "", errors);
@@ -206,27 +221,35 @@ export function validateTour(content) {
   }
   if (content.scenes.length > TOUR_LIMITS.maxScenes) errors.push({ path: "scenes", message: `A tour can have at most ${TOUR_LIMITS.maxScenes} scenes.` });
   const sceneKeys = new Set();
-  content.scenes.forEach((scene, index) => checkScene(scene, index, sceneKeys, errors));
+  content.scenes.forEach((scene, index) => checkScene(scene, index, sceneKeys, errors, options));
   return { ok: errors.length === 0, errors };
 }
 
 /**
- * Checks every code reference against the snapshot's files.
- * @param {object} content a tour document
+ * Checks a diagram's structure. Returns { ok, errors, nodes, edges } where nodes and edges are
+ * the sets of keys found, for callers that check highlights against them.
+ */
+export function validateDiagram(diagram) {
+  const errors = [];
+  const used = checkDiagram(diagram, "", errors);
+  const name = (error) => ({ ...error, path: error.path.replace(/^\./, "") });
+  return { ok: errors.length === 0, errors: errors.map(name), ...used };
+}
+/**
+ * Checks every code reference of a diagram against the snapshot's files.
+ * @param {object} diagram { nodes, edges }
  * @param {Map<string, {line_count: number, language?: string}>} files path -> file facts
  * @returns {{ ok: boolean, errors: {path: string, message: string}[] }}
  */
-export function validateReferences(content, files) {
+export function validateReferences(diagram, files) {
   const errors = [];
-  (content?.scenes ?? []).forEach((scene, sceneIndex) => {
-    (scene?.diagram?.nodes ?? []).forEach((node, nodeIndex) => {
-      (node?.references ?? []).forEach((ref, refIndex) => {
-        const path = `scenes[${sceneIndex}].diagram.nodes[${nodeIndex}].references[${refIndex}]`;
-        const file = files.get(ref?.path);
-        if (!file) errors.push({ path, message: `The file "${ref?.path}" isn't in this tour's imported commit.` });
-        else if (file.language === "image") errors.push({ path, message: `"${ref.path}" is an image, so it has no lines to point at.` });
-        else if (ref.end_line > file.line_count) errors.push({ path, message: `"${ref.path}" has ${file.line_count} lines, so lines ${ref.start_line} to ${ref.end_line} don't exist.` });
-      });
+  (diagram?.nodes ?? []).forEach((node, nodeIndex) => {
+    (node?.references ?? []).forEach((ref, refIndex) => {
+      const path = `nodes[${nodeIndex}].references[${refIndex}]`;
+      const file = files.get(ref?.path);
+      if (!file) errors.push({ path, message: `The file "${ref?.path}" isn't in this diagram's imported commit.` });
+      else if (file.language === "image") errors.push({ path, message: `"${ref.path}" is an image, so it has no lines to point at.` });
+      else if (ref.end_line > file.line_count) errors.push({ path, message: `"${ref.path}" has ${file.line_count} lines, so lines ${ref.start_line} to ${ref.end_line} don't exist.` });
     });
   });
   return { ok: errors.length === 0, errors };

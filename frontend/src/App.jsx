@@ -1,6 +1,8 @@
 import { useEffect } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import DashboardPage from "./pages/DashboardPage.jsx";
+import DiagramEditorPage from "./pages/DiagramEditorPage.jsx";
+import DiagramsPage from "./pages/DiagramsPage.jsx";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
 import HealthPage from "./pages/HealthPage.jsx";
 import HelpPage from "./pages/HelpPage.jsx";
@@ -39,6 +41,8 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/repositories/:id" element={<RepositoryPage />} />
+        <Route path="/diagrams" element={<DiagramsPage />} />
+        <Route path="/diagrams/:id" element={<DiagramEditorPage />} />
         <Route path="/tours" element={<ToursPage />} />
         <Route path="/tours/:id" element={<TourEditorPage />} />
         <Route path="/tours/:id/scenes/:key" element={<SceneEditorPage />} />

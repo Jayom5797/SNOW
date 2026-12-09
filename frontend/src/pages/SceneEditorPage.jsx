@@ -1,34 +1,11 @@
-﻿import { Background, Controls, ReactFlow, useNodesState } from "@xyflow/react";
-import "@xyflow/react/dist/style.css";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
-import ReferencePicker from "../components/tours/ReferencePicker.jsx";
+import FormMessage from "../components/auth/FormMessage.jsx";
+import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDraft from "../hooks/useDraft.js";
-import { addEdge, addNode, addReference, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode } from "../lib/diagram.js";
-import { loadAllFiles } from "./RepositoryPage.jsx";
-
-function useSnapshotFiles(snapshotId) {
-  const [state, setState] = useState({ status: "loading", files: [] });
-  const [attempt, setAttempt] = useState(0);
-  useEffect(() => {
-    if (!snapshotId) return undefined;
-    let stale = false;
-    setState({ status: "loading", files: [] });
-    loadAllFiles(snapshotId)
-      .then((rows) => {
-        if (!stale) setState({ status: "ready", files: rows.filter((row) => row.language !== "image") });
-      })
-      .catch(() => {
-        if (!stale) setState({ status: "error", files: [] });
-      });
-    return () => {
-      stale = true;
-    };
-  }, [snapshotId, attempt]);
-  return { ...state, retry: () => setAttempt((current) => current + 1) };
-}
+import { backend } from "../lib/backend.js";
+import { createDiagram, duplicateDiagram } from "../lib/diagramLibrary.js";
 
 function SaveLine({ save, problems }) {
   if (save === "conflict") return <p className="save-status save-status--bad" role="alert">This tour was changed in another tab, so these edits can't be saved. Go back to the tour and reload it.</p>;
@@ -47,172 +24,157 @@ function SaveLine({ save, problems }) {
   );
 }
 
-function NodePanel({ scene, node, files, snapshotId, onChange, onSelect }) {
-  const [confirming, setConfirming] = useState(false);
-  const [picking, setPicking] = useState(false);
-  const [target, setTarget] = useState("");
-  const [edgeLabel, setEdgeLabel] = useState("");
-  const [message, setMessage] = useState("");
-
-  // A different node starts with a clean panel.
+// How many scenes (in all of the user's drafts) use a diagram.
+function useUsage(diagramId, refreshKey) {
+  const [usage, setUsage] = useState(null);
   useEffect(() => {
-    setConfirming(false);
-    setPicking(false);
-    setTarget("");
-    setEdgeLabel("");
-    setMessage("");
-  }, [node.key]);
+    setUsage(null);
+    if (!diagramId) return undefined;
+    let stale = false;
+    backend.rpc("diagram_usage", { p_diagram_id: diagramId }).then(({ data, error }) => {
+      if (!stale) setUsage(error ? null : data);
+    });
+    return () => {
+      stale = true;
+    };
+  }, [diagramId, refreshKey]);
+  return usage;
+}
 
-  const others = scene.diagram.nodes.filter((candidate) => candidate.key !== node.key);
-  const labelOf = (key) => scene.diagram.nodes.find((candidate) => candidate.key === key)?.label ?? key;
-  const outgoing = scene.diagram.edges.filter((edge) => edge.from === node.key);
-  const incoming = scene.diagram.edges.filter((edge) => edge.to === node.key);
+function DiagramSection({ draft, scene, repositoryId, onAssign }) {
+  const library = useDiagrams(repositoryId);
+  const [pick, setPick] = useState("");
+  const [newName, setNewName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  const [assigned, setAssigned] = useState(0);
+  const current = library.diagrams.find((item) => item.id === scene.diagram_id) ?? null;
+  const usage = useUsage(scene.diagram_id, `${assigned}-${draft.save}`);
+  const pinned = draft.draft?.snapshot_id;
+  const others = library.diagrams.filter((item) => item.id !== scene.diagram_id);
 
-  function connect(event) {
-    event.preventDefault();
-    const result = addEdge(scene, node.key, target, edgeLabel.trim());
-    if (!result.key) {
-      setMessage(result.reason);
-      return;
-    }
-    onChange(() => result.scene);
-    setTarget("");
-    setEdgeLabel("");
-    setMessage("");
+  function assign(id) {
+    onAssign(id);
+    setAssigned((value) => value + 1);
+    setPick("");
   }
 
-  function addRef(reference) {
-    const result = addReference(scene, node.key, reference);
-    if (!result.added) return { ok: false, reason: result.reason };
-    onChange(() => result.scene);
-    setPicking(false);
-    return { ok: true };
+  async function makeCopy() {
+    setBusy(true);
+    setProblem("");
+    const result = await duplicateDiagram(current, `${current.name} (${scene.title})`);
+    setBusy(false);
+    if (!result.ok) setProblem(result.message);
+    else {
+      assign(result.id);
+      library.reload();
+    }
+  }
+
+  async function makeNew(event) {
+    event.preventDefault();
+    if (!newName.trim()) return;
+    setBusy(true);
+    setProblem("");
+    const result = await createDiagram(repositoryId, newName);
+    setBusy(false);
+    if (!result.ok) setProblem(result.message);
+    else {
+      assign(result.id);
+      setNewName("");
+      library.reload();
+    }
+  }
+
+  if (library.status === "loading") return <p role="status">Loading your diagrams...</p>;
+  if (library.status === "error") {
+    return (
+      <div role="alert">
+        <p>Your diagrams didn't load. Check your connection and try again.</p>
+        <button type="button" className="auth-button auth-button--ghost" onClick={library.reload}>
+          Try again
+        </button>
+      </div>
+    );
   }
 
   return (
-    <section className="node-panel" aria-label={`Node ${node.label}`}>
-      <div className="auth-field">
-        <label htmlFor="node-label">Node name</label>
-        <input id="node-label" type="text" value={node.label} maxLength={TOUR_LIMITS.labelLength} onChange={(event) => onChange((current) => renameNode(current, node.key, event.target.value))} autoComplete="off" />
-      </div>
+    <div className="scene-diagram">
+      {scene.diagram_id && !current ? (
+        <p className="auth-message auth-message--error" role="alert">
+          This scene points at a diagram that no longer exists. Choose another one below.
+        </p>
+      ) : null}
+      {current ? (
+        <div className="scene-diagram__current" data-testid="current-diagram">
+          <h3>{current.name}</h3>
+          <p>
+            {describeDiagram(current.content)}.{" "}
+            {usage === null ? "" : usage === 1 ? "Used only in this scene." : `Used in ${usage} scenes, so changes to it apply to all of them.`}
+          </p>
+          {current.snapshot_id !== pinned ? (
+            <p className="acct-note" role="status">
+              This diagram was drawn on a different import than this tour uses, so its code references may not match this tour's code.
+            </p>
+          ) : null}
+          <div className="scene-row__actions">
+            <Link to={`/diagrams/${current.id}`} className="auth-button auth-button--ghost">
+              Edit diagram
+            </Link>
+            <button type="button" className="auth-button auth-button--ghost" onClick={makeCopy} disabled={busy}>
+              Make a copy for this scene
+            </button>
+            <button type="button" className="auth-button auth-button--ghost" onClick={() => assign(null)} disabled={busy}>
+              Remove from this scene
+            </button>
+          </div>
+        </div>
+      ) : (
+        !scene.diagram_id && <p className="acct-note">This scene has no diagram yet. Choose one from your library, or draw a new one.</p>
+      )}
 
-      <h3>Connections</h3>
-      <ul className="node-panel__list">
-        {outgoing.map((edge) => (
-          <li key={edge.key}>
-            <span>To {labelOf(edge.to)}</span>
-            <label className="visually-hidden" htmlFor={`edge-${edge.key}`}>
-              Label of the connection to {labelOf(edge.to)}
-            </label>
-            <input id={`edge-${edge.key}`} type="text" value={edge.label ?? ""} maxLength={TOUR_LIMITS.labelLength} placeholder="Label (optional)" onChange={(event) => onChange((current) => renameEdge(current, edge.key, event.target.value))} autoComplete="off" />
-            <button type="button" className="auth-button auth-button--ghost" onClick={() => onChange((current) => removeEdge(current, edge.key))} aria-label={`Remove the connection to ${labelOf(edge.to)}`}>
-              Remove
-            </button>
-          </li>
-        ))}
-        {incoming.map((edge) => (
-          <li key={edge.key}>
-            <span>From {labelOf(edge.from)}</span>
-            <button type="button" className="auth-button auth-button--ghost" onClick={() => onChange((current) => removeEdge(current, edge.key))} aria-label={`Remove the connection from ${labelOf(edge.from)}`}>
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      {outgoing.length + incoming.length === 0 ? <p className="acct-note">No connections yet.</p> : null}
       {others.length > 0 ? (
-        <form className="node-panel__connect" onSubmit={connect}>
+        <form
+          className="scene-diagram__pick"
+          onSubmit={(event) => {
+            event.preventDefault();
+            if (pick) assign(pick);
+          }}
+        >
           <div className="auth-field">
-            <label htmlFor="connect-to">Connect to</label>
-            <select id="connect-to" value={target} onChange={(event) => { setTarget(event.target.value); setMessage(""); }}>
-              <option value="">Choose a node</option>
-              {others.map((candidate) => (
-                <option key={candidate.key} value={candidate.key}>
-                  {candidate.label}
+            <label htmlFor="pick-diagram">{current ? "Use a different diagram" : "Use a diagram from your library"}</label>
+            <select id="pick-diagram" value={pick} onChange={(event) => setPick(event.target.value)}>
+              <option value="">Choose a diagram</option>
+              {others.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name} ({describeDiagram(item.content)})
                 </option>
               ))}
             </select>
           </div>
-          <div className="auth-field">
-            <label htmlFor="connect-label">Label (optional)</label>
-            <input id="connect-label" type="text" value={edgeLabel} maxLength={TOUR_LIMITS.labelLength} onChange={(event) => setEdgeLabel(event.target.value)} autoComplete="off" />
-          </div>
-          <button type="submit" className="auth-button auth-button--ghost" disabled={!target}>
-            Connect
+          <button type="submit" className="auth-button auth-button--ghost" disabled={!pick}>
+            Use this diagram
           </button>
         </form>
-      ) : (
-        <p className="acct-note">Add a second node to connect them.</p>
-      )}
-      {message ? (
-        <p className="auth-message auth-message--error" role="alert">
-          {message}
-        </p>
       ) : null}
 
-      <h3>Code references</h3>
-      {node.references.length === 0 ? <p className="acct-note">This node doesn't point at any code yet.</p> : null}
-      <ul className="node-panel__list">
-        {node.references.map((reference, index) => (
-          <li key={`${reference.path}-${reference.start_line}-${reference.end_line}`}>
-            <span>
-              <code>{reference.path}</code>, lines {reference.start_line} to {reference.end_line}
-              {reference.symbol ? `, ${reference.symbol}` : ""}
-            </span>
-            <button type="button" className="auth-button auth-button--ghost" onClick={() => onChange((current) => removeReference(current, node.key, index))} aria-label={`Remove the reference to ${reference.path} lines ${reference.start_line} to ${reference.end_line}`}>
-              Remove
-            </button>
-          </li>
-        ))}
-      </ul>
-      {picking ? (
-        <ReferencePicker snapshotId={snapshotId} files={files} nodeLabel={node.label} onAdd={addRef} onCancel={() => setPicking(false)} />
-      ) : (
-        <button type="button" className="auth-button auth-button--ghost" onClick={() => setPicking(true)} disabled={node.references.length >= TOUR_LIMITS.maxReferencesPerNode || files.length === 0}>
-          Add a code reference
+      <form className="scene-diagram__new" onSubmit={makeNew}>
+        <div className="auth-field">
+          <label htmlFor="new-diagram-name">Draw a new diagram for this scene</label>
+          <input id="new-diagram-name" type="text" value={newName} onChange={(event) => setNewName(event.target.value)} maxLength={120} placeholder={scene.title} autoComplete="off" disabled={busy} />
+        </div>
+        <button type="submit" className="auth-button auth-button--ghost" disabled={busy || !newName.trim()}>
+          Create diagram
         </button>
-      )}
-      {node.references.length >= TOUR_LIMITS.maxReferencesPerNode ? <p className="acct-note">A node can have up to {TOUR_LIMITS.maxReferencesPerNode} code references.</p> : null}
-
-      <div className="node-panel__danger">
-        {confirming ? (
-          <span role="group" aria-label="Confirm deleting this node">
-            <button type="button" className="auth-button auth-button--ghost" onClick={() => { onChange((current) => removeNode(current, node.key)); onSelect(null); }}>
-              Delete node and its connections
-            </button>
-            <button type="button" className="auth-button auth-button--ghost" onClick={() => setConfirming(false)}>
-              Keep it
-            </button>
-          </span>
-        ) : (
-          <button type="button" className="auth-button auth-button--ghost" onClick={() => setConfirming(true)}>
-            Delete node
-          </button>
-        )}
-      </div>
-    </section>
+      </form>
+      <FormMessage kind="error">{problem}</FormMessage>
+    </div>
   );
 }
 
 function SceneEditor({ tourId, sceneKey }) {
   const draft = useDraft(tourId);
-  const snapshotId = draft.draft?.snapshot_id ?? null;
-  const library = useSnapshotFiles(snapshotId);
-  const [selected, setSelected] = useState(null);
   const scene = draft.content?.scenes.find((candidate) => candidate.key === sceneKey) ?? null;
-  const diagram = scene?.diagram ?? null;
-
-  // React Flow wants its own node objects. They are rebuilt when the saved diagram changes, and
-  // changed in place while a node is being dragged. The final position is written on drop.
-  const [flowNodes, setFlowNodes, onNodesChange] = useNodesState([]);
-  useEffect(() => {
-    if (!diagram) return;
-    setFlowNodes(diagram.nodes.map((node) => ({ id: node.key, position: { x: node.x, y: node.y }, data: { label: node.label }, selected: node.key === selected })));
-  }, [diagram, selected]);
-  const flowEdges = useMemo(
-    () => (diagram ? diagram.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" } })) : []),
-    [diagram],
-  );
 
   if (draft.status === "loading") return <p className="acct-notice" role="status">Loading the scene...</p>;
   if (draft.status === "missing" || draft.status === "error") {
@@ -237,20 +199,8 @@ function SceneEditor({ tourId, sceneKey }) {
     );
   }
 
-  const change = (apply) => draft.edit((current) => ({ ...current, scenes: current.scenes.map((candidate) => (candidate.key === sceneKey ? apply(candidate) : candidate)) }));
-  const node = scene.diagram.nodes.find((candidate) => candidate.key === selected) ?? null;
-  const full = scene.diagram.nodes.length >= TOUR_LIMITS.maxNodesPerScene;
-
-  function add() {
-    const key = nextKey("node", scene.diagram.nodes.map((candidate) => candidate.key));
-    change((current) => addNode(current).scene);
-    setSelected(key);
-  }
-
-  function connectByDrag(connection) {
-    const result = addEdge(scene, connection.source, connection.target);
-    if (result.key) change(() => result.scene);
-  }
+  const assign = (diagramId) =>
+    draft.edit((current) => ({ ...current, scenes: current.scenes.map((candidate) => (candidate.key === sceneKey ? { ...candidate, diagram_id: diagramId } : candidate)) }));
 
   return (
     <div className="scene-editor">
@@ -259,59 +209,12 @@ function SceneEditor({ tourId, sceneKey }) {
         <h2>{scene.title}</h2>
         <SaveLine save={draft.save} problems={draft.problems} />
       </header>
-      <p className="acct-note">
-        Add the parts of the system this scene explains, connect them, and point each one at code. Select a node in the list or on the canvas to edit it. Drag nodes to arrange them.
-      </p>
-      {library.status === "error" ? (
-        <div className="acct-notice" role="alert">
-          <p>The repository's files didn't load, so code can't be picked yet.</p>
-          <button type="button" className="auth-button auth-button--ghost" onClick={library.retry}>
-            Try again
-          </button>
-        </div>
-      ) : null}
-      <div className="scene-editor__body">
-        <div className="scene-editor__canvas" aria-label="Diagram canvas. The node list below has the same content for keyboard use.">
-          <ReactFlow
-            nodes={flowNodes}
-            edges={flowEdges}
-            className="dark"
-            fitView
-            onNodesChange={onNodesChange}
-            onNodeClick={(_event, clicked) => setSelected(clicked.id)}
-            onNodeDragStop={(_event, dragged) => change((current) => moveNode(current, dragged.id, dragged.position.x, dragged.position.y))}
-            onConnect={connectByDrag}
-            onPaneClick={() => setSelected(null)}
-            deleteKeyCode={null}
-            proOptions={{ hideAttribution: true }}
-          >
-            <Background />
-            <Controls showInteractive={false} />
-          </ReactFlow>
-          {scene.diagram.nodes.length === 0 ? <p className="scene-editor__empty">Nothing here yet. Use "Add a node" to start.</p> : null}
-        </div>
-        <div className="scene-editor__side">
-          <button type="button" className="auth-button auth-button--primary" onClick={add} disabled={full || draft.save === "conflict"}>
-            Add a node
-          </button>
-          {full ? <p className="acct-note">A scene can have up to {TOUR_LIMITS.maxNodesPerScene} nodes.</p> : null}
-          <ul className="scene-editor__nodes" aria-label="Nodes in this scene">
-            {scene.diagram.nodes.map((candidate) => (
-              <li key={candidate.key}>
-                <button type="button" onClick={() => setSelected(candidate.key)} aria-current={candidate.key === selected ? "true" : undefined}>
-                  {candidate.label || "(no name)"}
-                  <span className="picker__kind">{candidate.references.length === 1 ? "1 reference" : `${candidate.references.length} references`}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {node ? (
-            <NodePanel scene={scene} node={node} files={library.files} snapshotId={snapshotId} onChange={change} onSelect={setSelected} />
-          ) : scene.diagram.nodes.length > 0 ? (
-            <p className="acct-note">Select a node to edit it.</p>
-          ) : null}
-        </div>
-      </div>
+      <section className="acct-panel" aria-labelledby="scene-diagram-title">
+        <header className="acct-panel__head">
+          <h2 id="scene-diagram-title">Diagram</h2>
+        </header>
+        <DiagramSection draft={draft} scene={scene} repositoryId={draft.tour.repository_id} onAssign={assign} />
+      </section>
     </div>
   );
 }
@@ -319,7 +222,7 @@ function SceneEditor({ tourId, sceneKey }) {
 export default function SceneEditorPage() {
   const { id, key } = useParams();
   return (
-    <AccountLayout title="Scene diagram" intro="Changes are saved as you make them.">
+    <AccountLayout title="Scene" intro="Choose the diagram this scene explains.">
       {() => <SceneEditor tourId={id} sceneKey={key} />}
     </AccountLayout>
   );

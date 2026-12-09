@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { emptyScene, emptyTour, TOUR_LIMITS, validateTour } from "../../../shared/tour-schema.js";
+import { emptyDiagram, TOUR_LIMITS, validateDiagram } from "../../../shared/tour-schema.js";
 import { addEdge, addNode, addReference, checkRange, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode } from "./diagram.js";
 
 const ref = (start = 1, end = 5) => ({ path: "app/main.py", start_line: start, end_line: end });
-const valid = (scene) => validateTour({ ...emptyTour(), scenes: [scene] });
-const base = () => emptyScene("scene-1", "Intro");
+// The helpers work on a scene-shaped object: the diagram plus the scene's highlights.
+const valid = (scene) => validateDiagram(scene.diagram);
+const base = () => ({ diagram: emptyDiagram(), highlights: [] });
 
 function twoNodes() {
   let scene = base();
@@ -20,7 +21,7 @@ describe("nodes", () => {
     const [n1, n2] = scene.diagram.nodes;
     expect(n1.x === n2.x && n1.y === n2.y).toBe(false);
     const linked = addReference(addEdge(scene, a, b, "calls").scene, a, ref()).scene;
-    expect(valid(linked)).toEqual({ ok: true, errors: [] });
+    expect(valid(linked).ok).toBe(true);
   });
 
   it("does not change the scene it was given", () => {

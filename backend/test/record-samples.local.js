@@ -257,13 +257,20 @@ try {
   });
 
   // 5. Diagram editor and code references --------------------------------------------------------
-  await feature("05-diagram-and-code-references", "Draw a scene diagram and point its nodes at real code", async (page) => {
+  await feature("05-diagram-and-code-references", "Create a diagram for a scene, draw it, and point its nodes at real code", async (page) => {
     if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
     await signIn(page, user);
     await page.goto(`${APP}/tours/${tourId}`);
-    await page.getByRole("link", { name: /Edit the diagram of The upload arrives/ }).click();
-    await page.getByRole("button", { name: "Add a node" }).waitFor();
+    await page.getByRole("link", { name: /Choose the diagram of The upload arrives/ }).click();
+    await page.getByText("This scene has no diagram yet.").waitFor();
     await beat(page, 1800);
+    await typeInto(page.getByLabel("Draw a new diagram for this scene"), "Upload flow");
+    await page.getByRole("button", { name: "Create diagram" }).click();
+    await page.getByTestId("current-diagram").waitFor();
+    await beat(page, 1800);
+    await page.getByRole("link", { name: "Edit diagram" }).click();
+    await page.getByRole("button", { name: "Add a node" }).waitFor();
+    await beat(page, 1500);
     await page.getByRole("button", { name: "Add a node" }).click();
     await typeInto(page.getByLabel("Node name"), "Upload API");
     await page.getByRole("button", { name: "Add a node" }).click();
@@ -279,7 +286,7 @@ try {
     await page.mouse.move(box.x + box.width / 2 + 140, box.y + box.height / 2 + 90, { steps: 20 });
     await page.mouse.up();
     await beat(page, 1500);
-    await page.getByRole("list", { name: "Nodes in this scene" }).getByRole("button", { name: /Upload API/ }).click();
+    await page.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Upload API/ }).click();
     await page.getByRole("button", { name: "Add a code reference" }).click();
     await typeInto(page.getByLabel("Find a file"), "main");
     await page.locator(".picker__files").getByRole("button", { name: "app/main.py" }).click();
@@ -296,14 +303,38 @@ try {
     await beat(page, 2500);
   });
 
+  // 6. Reuse a diagram in another scene, copy it, manage the library ---------------------------------
+  await feature("06-diagram-library", "Reuse one diagram in several scenes, copy it for one scene, manage the library", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    await beat(page, 1800);
+    await page.getByRole("link", { name: /Choose the diagram of The report/ }).click();
+    await page.getByLabel("Use a diagram from your library").waitFor();
+    await beat(page, 1500);
+    await page.getByLabel("Use a diagram from your library").selectOption({ index: 1 });
+    await page.getByRole("button", { name: "Use this diagram" }).click();
+    await page.getByText(/Used in 2 scenes/).waitFor();
+    await beat(page, 2500);
+    await page.getByRole("button", { name: "Make a copy for this scene" }).click();
+    await page.waitForFunction(() => document.querySelector("[data-testid=current-diagram]")?.innerText.includes("(The report)"));
+    await beat(page, 2500);
+    await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Diagrams" }).click();
+    await page.waitForURL("**/diagrams");
+    await beat(page, 2500);
+    await page.getByRole("button", { name: /^Delete Upload flow$/ }).click();
+    await beat(page, 3000);
+  });
+
   // 6. Import a real public repository ------------------------------------------------------------
-  await feature("06-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
+  await feature("07-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
     await signIn(page, user);
     await typeInto(page.getByLabel("GitHub repository address"), "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
     await page.getByRole("button", { name: "Import repository" }).click();
-    await page.getByText(/Working \(/).first().waitFor({ timeout: 15000 });
-    await page.getByText(/Working \(/).first().waitFor({ state: "hidden", timeout: 240000 });
-    await page.getByText(/Imported .*files/).first().waitFor({ timeout: 5000 });
+    const cancel = page.getByRole("button", { name: "Cancel import" });
+    await cancel.waitFor({ timeout: 15000 });
+    await cancel.waitFor({ state: "hidden", timeout: 240000 });
+    await page.getByText(/Imported .*files/).first().waitFor({ timeout: 10000 });
     await beat(page, 2000);
     await page.getByRole("link", { name: /^Open / }).first().click();
     await page.waitForURL("**/repositories/*");

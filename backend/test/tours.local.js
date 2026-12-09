@@ -101,7 +101,7 @@ try {
   check("B cannot rename A's tour", !bUpdate.error && bUpdate.data?.length === 0);
   const bDelete = await b.client.from("tours").delete().eq("id", tourId).select();
   check("B cannot delete A's tour", !bDelete.error && bDelete.data?.length === 0);
-  const bSave = await b.client.from("tour_drafts").update({ content: { schema: 1, scenes: [] } }).eq("tour_id", tourId).select();
+  const bSave = await b.client.from("tour_drafts").update({ content: { schema: 2, scenes: [] } }).eq("tour_id", tourId).select();
   check("B cannot save into A's draft", !bSave.error && bSave.data?.length === 0);
   const bOwnDraft = await b.client.from("tour_drafts").insert({ tour_id: tourId, snapshot_id: snapB.id });
   check("B cannot add a draft to A's tour", Boolean(bOwnDraft.error), bOwnDraft.error?.code);
@@ -127,11 +127,11 @@ try {
   check("A cannot set the revision", Boolean(revSet.error), revSet.error?.code);
 
   // Saving ---------------------------------------------------------------------------------------
-  const content1 = { schema: 1, scenes: [{ key: "intro", title: "Intro" }] };
+  const content1 = { schema: 2, scenes: [{ key: "intro", title: "Intro" }] };
   const save1 = await a.client.from("tour_drafts").update({ content: content1 }).eq("tour_id", tourId).eq("revision", 1).select("revision,content").single();
   check("Saving bumps the revision", save1.data?.revision === 2 && save1.data?.content?.scenes?.[0]?.key === "intro", save1.error?.message);
 
-  const stale = await a.client.from("tour_drafts").update({ content: { schema: 1, scenes: [] } }).eq("tour_id", tourId).eq("revision", 1).select();
+  const stale = await a.client.from("tour_drafts").update({ content: { schema: 2, scenes: [] } }).eq("tour_id", tourId).eq("revision", 1).select();
   check("Saving from a stale revision changes nothing", !stale.error && stale.data?.length === 0);
   const after = await a.client.from("tour_drafts").select("revision,content").eq("tour_id", tourId).single();
   check("The newer content survived the stale save", after.data?.revision === 2 && after.data?.content?.scenes?.length === 1);
@@ -141,11 +141,11 @@ try {
 
   const notObject = await a.client.from("tour_drafts").update({ content: [1, 2] }).eq("tour_id", tourId);
   check("Content that is not an object is refused", Boolean(notObject.error), notObject.error?.code);
-  const wrongSchema = await a.client.from("tour_drafts").update({ content: { schema: 2, scenes: [] } }).eq("tour_id", tourId);
+  const wrongSchema = await a.client.from("tour_drafts").update({ content: { schema: 3, scenes: [] } }).eq("tour_id", tourId);
   check("An unknown schema version is refused", Boolean(wrongSchema.error), wrongSchema.error?.code);
-  const noScenes = await a.client.from("tour_drafts").update({ content: { schema: 1 } }).eq("tour_id", tourId);
+  const noScenes = await a.client.from("tour_drafts").update({ content: { schema: 2 } }).eq("tour_id", tourId);
   check("Content with no scenes list is refused", Boolean(noScenes.error), noScenes.error?.code);
-  const huge = await a.client.from("tour_drafts").update({ content: { schema: 1, scenes: [{ key: "x", notes: "y".repeat(600_000) }] } }).eq("tour_id", tourId);
+  const huge = await a.client.from("tour_drafts").update({ content: { schema: 2, scenes: [{ key: "x", notes: "y".repeat(600_000) }] } }).eq("tour_id", tourId);
   check("Content over 512 KB is refused", Boolean(huge.error), huge.error?.code);
 
   // Deleting -------------------------------------------------------------------------------------

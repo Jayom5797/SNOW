@@ -1,4 +1,5 @@
-﻿// Browser test of the scene diagram editor and the code reference picker, LOCAL app only.
+// Browser test of the diagram library, the scene's diagram choice, the diagram editor and the
+// code reference picker, LOCAL app only.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:tours-diagram -w backend
 //
 // It creates a temporary verified user with a repository, a finished snapshot, two files and
@@ -58,12 +59,18 @@ async function signIn(page, user) {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL("**/dashboard");
 }
+const typeNew = async (page, name) => {
+  await page.getByLabel("Name", { exact: true }).fill(name);
+  await page.getByRole("button", { name: "Create diagram" }).click();
+  await page.waitForURL(/\/diagrams\/[0-9a-f-]{36}$/);
+};
 const waitSaved = (page) => page.locator(".save-status", { hasText: "All changes saved" }).waitFor();
 const MAIN_PY = ["import os", "", "def upload(path):", "    data = open(path).read()", "    return clean(data)", "", "class Cleaner:", "    def run(self, rows):", "        return [r.strip() for r in rows]", "", "VALUE = 1", ""].join("\n");
 
 const browser = await chromium.launch({ executablePath: chromePath, headless: true });
 try {
   const user = await makeUser("a");
+  const other = await makeUser("b");
   const repo = must(await service.from("repositories").insert({ owner_id: user.id, github_owner: "diagram", github_name: `demo-${run}` }).select("id").single(), "repo");
   const snap = must(await service.from("snapshots").insert({ repository_id: repo.id, owner_id: user.id, commit_sha: "b".repeat(40), status: "ready", completed_at: new Date().toISOString() }).select("id").single(), "snapshot");
   const files = must(
@@ -92,11 +99,15 @@ try {
     writeFileSync(full, text);
   }
   const tour = must(await service.from("tours").insert({ owner_id: user.id, repository_id: repo.id, title: "Diagram tour" }).select("id").single(), "tour");
+  const scene = (key, title) => ({ key, title, notes: "", recording: null, diagram_id: null, highlights: [] });
   const draft = must(
-    await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 1, scenes: [{ key: "scene-1", title: "Upload", notes: "", recording: null, diagram: { nodes: [], edges: [] }, highlights: [] }] } }).select("id").single(),
+    await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 2, scenes: [scene("scene-1", "Upload"), scene("scene-2", "Cleaning")] } }).select("id").single(),
     "draft",
   );
-  const diagramInDb = async () => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes[0].diagram;
+  const scenesInDb = async () => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes;
+  const libraryInDb = async () => must(await service.from("diagrams").select("id,name,content,revision").eq("repository_id", repo.id).order("created_at"), "diagrams");
+  let diagramId = null;
+  const diagramInDb = async () => (await libraryInDb()).find((item) => item.id === diagramId).content;
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const page = await context.newPage();
@@ -109,14 +120,32 @@ try {
   watch(page);
   await signIn(page, user);
 
-  // Opening the editor from the tour ---------------------------------------------------------
+  // Choosing a diagram for a scene -------------------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}`);
-  await page.getByRole("link", { name: "Edit the diagram of Upload" }).click();
+  await page.getByText("No diagram yet").first().waitFor();
+  check("A scene with no diagram says so in the tour", true);
+  await page.getByRole("link", { name: "Choose the diagram of Upload" }).click();
   await page.waitForURL(`**/tours/${tour.id}/scenes/scene-1`);
+  await page.getByText("This scene has no diagram yet.").waitFor();
+  check("The scene page links from the tour and explains the empty state", true);
+  check("With an empty library there is no picker, only a way to draw a new diagram", (await page.getByLabel("Use a diagram from your library").count()) === 0 && (await page.getByLabel("Draw a new diagram for this scene").count()) === 1);
+  await page.getByLabel("Draw a new diagram for this scene").fill("Upload flow");
+  await page.getByRole("button", { name: "Create diagram" }).click();
+  await page.getByTestId("current-diagram").waitFor();
+  await waitSaved(page);
+  let library = await libraryInDb();
+  diagramId = library[0]?.id;
+  check("Creating a diagram for the scene adds it to the library", library.length === 1 && library[0].name === "Upload flow");
+  check("The scene now points at it", (await scenesInDb())[0].diagram_id === diagramId);
+  check("The scene page says it is used only in this scene", (await page.getByTestId("current-diagram").innerText()).includes("Used only in this scene."));
+  await page.getByRole("link", { name: "Edit diagram" }).click();
+  await page.waitForURL(`**/diagrams/${diagramId}`);
   await page.getByRole("button", { name: "Add a node" }).waitFor();
-  check("The scene row links to its diagram editor", true);
+  check("Edit diagram opens the library diagram", true);
+  check("The editor shows the diagram's name, repository and commit", (await page.getByLabel("Diagram name").inputValue()) === "Upload flow" && (await page.locator(".editor__about").innerText()).includes(`diagram/demo-${run}`));
+  check("The editor says it is used in 1 scene", (await page.getByTestId("usage").innerText()).includes("Used in 1 scene."));
   await page.getByText("Nothing here yet.").waitFor();
-  check("An empty scene says so", true);
+  check("An empty diagram says so", true);
 
   // Adding and naming nodes ------------------------------------------------------------------
   await page.getByRole("button", { name: "Add a node" }).click();
@@ -127,7 +156,7 @@ try {
   let diagram = await diagramInDb();
   check("Two nodes were saved with their names", diagram.nodes.map((node) => node.label).join("|") === "Upload API|Cleaner");
   check("The canvas draws both nodes", (await page.locator(".react-flow__node").count()) === 2);
-  check("The node list shows both", (await page.getByRole("list", { name: "Nodes in this scene" }).locator("li").count()) === 2);
+  check("The node list shows both", (await page.getByRole("list", { name: "Nodes in this diagram" }).locator("li").count()) === 2);
 
   // Connecting with the select (keyboard route) ----------------------------------------------
   await page.getByLabel("Connect to").selectOption({ label: "Upload API" });
@@ -157,7 +186,7 @@ try {
   check("Dragging a node saves its new position", after.x !== before.x || after.y !== before.y, `${before.x},${before.y} to ${after.x},${after.y}`);
 
   // Code references through the picker --------------------------------------------------------
-  await page.getByRole("list", { name: "Nodes in this scene" }).getByRole("button", { name: /Upload API/ }).click();
+  await page.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Upload API/ }).click();
   await page.getByRole("button", { name: "Add a code reference" }).click();
   await page.getByLabel("Find a file").fill("main");
   check("The file search narrows the list", (await page.locator(".picker__files li").count()) === 1);
@@ -207,7 +236,7 @@ try {
   check("A reference can be removed", node.references.length === 1);
 
   // Deleting a node removes its connections ---------------------------------------------------
-  await page.getByRole("list", { name: "Nodes in this scene" }).getByRole("button", { name: /Cleaner/ }).click();
+  await page.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Cleaner/ }).click();
   await page.getByRole("button", { name: "Delete node", exact: true }).click();
   await page.getByRole("button", { name: "Keep it" }).click();
   check("Keep it cancels a node delete", (await diagramInDb()).nodes.length === 2);
@@ -221,21 +250,102 @@ try {
   await page.reload();
   await page.getByRole("button", { name: "Add a node" }).waitFor();
   check("After a reload the node and its reference are still there", (await page.locator(".react-flow__node").count()) === 1);
-  await page.getByRole("list", { name: "Nodes in this scene" }).getByRole("button", { name: /Upload API/ }).click();
+  await page.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Upload API/ }).click();
   check("The reference is listed after a reload", (await page.getByText("lines 3 to 5, app.main.upload").count()) === 1);
 
-  // Missing scene ---------------------------------------------------------------------------------
+  // Renaming ------------------------------------------------------------------------------------
+  await page.getByLabel("Diagram name").fill("Upload and cleaning flow");
+  await page.getByRole("button", { name: "Save name" }).click();
+  await page.getByText("Name saved.").waitFor();
+  check("The diagram can be renamed", (await libraryInDb())[0].name === "Upload and cleaning flow");
+  const revisionBefore = (await libraryInDb())[0].revision;
+  await page.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Upload API/ }).click();
+  await page.getByLabel("Node name").fill("Upload API 2");
+  await waitSaved(page);
+  check("Saving after a rename still works", (await libraryInDb())[0].revision > revisionBefore);
+
+  // Reusing a diagram in another scene -------------------------------------------------------------
+  await page.goto(`${APP}/tours/${tour.id}/scenes/scene-2`);
+  await page.getByLabel("Use a diagram from your library").selectOption(diagramId);
+  await page.getByRole("button", { name: "Use this diagram" }).click();
+  await page.getByTestId("current-diagram").waitFor();
+  await waitSaved(page);
+  check("A second scene can use the same diagram without drawing it again", (await scenesInDb())[1].diagram_id === diagramId && (await libraryInDb()).length === 1);
+  await page.getByText("Used in 2 scenes, so changes to it apply to all of them.").waitFor();
+  check("The scene page says it is shared by 2 scenes", true);
+  await page.goto(`${APP}/diagrams/${diagramId}`);
+  await page.getByTestId("usage").waitFor();
+  check("The editor warns that changes apply to every scene", (await page.getByTestId("usage").innerText()).includes("Used in 2 scenes. Changes here apply to every scene that uses it."));
+  await page.goto(`${APP}/tours/${tour.id}`);
+  await page.getByText(/Diagram: Upload and cleaning flow \(1 node, 0 connections\)/).first().waitFor();
+  check("The tour lists the diagram name on each scene that uses it", (await page.getByText(/Diagram: Upload and cleaning flow/).count()) === 2);
+
+  // A private copy for one scene --------------------------------------------------------------------
+  await page.goto(`${APP}/tours/${tour.id}/scenes/scene-2`);
+  await page.getByRole("button", { name: "Make a copy for this scene" }).click();
+  await page.waitForFunction(() => document.querySelector("[data-testid=current-diagram]")?.innerText.includes("(Cleaning)"));
+  await waitSaved(page);
+  library = await libraryInDb();
+  const scenes = await scenesInDb();
+  check("Make a copy creates a second library diagram with the same content", library.length === 2 && JSON.stringify(library[0].content) === JSON.stringify(library[1].content));
+  check("Only the second scene moved to the copy", scenes[0].diagram_id === diagramId && scenes[1].diagram_id === library[1].id && scenes[1].diagram_id !== diagramId);
+  check("The copy keeps the code references", library[1].content.nodes[0].references.length === 1);
+  const copyId = library[1].id;
+  await page.getByRole("button", { name: "Remove from this scene" }).click();
+  await waitSaved(page);
+  check("Remove from this scene unsets the diagram but keeps it in the library", (await scenesInDb())[1].diagram_id === null && (await libraryInDb()).length === 2);
+
+  // The library page -------------------------------------------------------------------------------------
+  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Diagrams" }).click();
+  await page.waitForURL("**/diagrams");
+  await page.getByText("2 diagrams").first().waitFor();
+  check("The library lists both diagrams", (await page.locator(".tour-row").count()) === 2);
+  await page.getByRole("button", { name: "Delete Upload and cleaning flow", exact: true }).click();
+  await page.getByText("This diagram is used in 1 scene.").waitFor();
+  check("A diagram that a scene uses cannot be deleted, and the page says where to go", (await libraryInDb()).length === 2);
+  await page.getByRole("button", { name: /^Delete Upload and cleaning flow \(Cleaning\)$/ }).click();
+  await page.getByRole("button", { name: "Keep it" }).click();
+  check("Keep it cancels a diagram delete", (await libraryInDb()).length === 2);
+  await page.getByRole("button", { name: /^Delete Upload and cleaning flow \(Cleaning\)$/ }).click();
+  await page.getByRole("button", { name: "Delete diagram" }).click();
+  await page.getByText("1 diagram", { exact: true }).first().waitFor();
+  check("An unused diagram can be deleted", (await libraryInDb()).length === 1);
+  await page.getByRole("button", { name: "Copy Upload and cleaning flow" }).click();
+  await page.waitForURL(/\/diagrams\/[0-9a-f-]{36}$/);
+  check("Copy in the library duplicates the diagram and opens it", (await libraryInDb()).length === 2 && (await page.getByLabel("Diagram name").inputValue()) === "Upload and cleaning flow copy");
+  check("A copy made in the library is not used by any scene", (await page.locator(".editor__about").innerText()).includes("Not used in any scene yet."));
+  await page.goto(`${APP}/diagrams`);
+  await typeNew(page, "Second diagram");
+  check("A diagram can be created from the library page", (await libraryInDb()).some((item) => item.name === "Second diagram"));
+
+  // Missing things --------------------------------------------------------------------------------------
+  await page.goto(`${APP}/diagrams/00000000-0000-4000-8000-000000000000`);
+  await page.getByText("That diagram wasn't found.").waitFor();
+  check("An unknown diagram says so and links back", (await page.getByRole("link", { name: "Back to your diagrams" }).count()) === 1);
   await page.goto(`${APP}/tours/${tour.id}/scenes/nope`);
   await page.getByText("That scene isn't in this tour.").waitFor();
   check("An unknown scene says so and links back", (await page.getByRole("link", { name: "Back to the tour" }).count()) === 1);
+
+  // Another user cannot see these diagrams ---------------------------------------------------------------
+  const stranger = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const strangerPage = await stranger.newPage();
+  watch(strangerPage);
+  await signIn(strangerPage, other);
+  await strangerPage.goto(`${APP}/diagrams/${diagramId}`);
+  await strangerPage.getByText("That diagram wasn't found.").waitFor();
+  check("Another user cannot open the diagram", true);
+  await strangerPage.goto(`${APP}/diagrams`);
+  await strangerPage.getByText("You haven't made a diagram yet.").waitFor();
+  check("Another user's library is empty", true);
+  await stranger.close();
 
   // Phone layout ----------------------------------------------------------------------------------
   const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: await context.storageState() });
   const mobile = await phone.newPage();
   watch(mobile);
-  await mobile.goto(`${APP}/tours/${tour.id}/scenes/scene-1`);
+  await mobile.goto(`${APP}/diagrams/${diagramId}`);
   await mobile.getByRole("button", { name: "Add a node" }).waitFor();
-  await mobile.getByRole("list", { name: "Nodes in this scene" }).getByRole("button", { name: /Upload API/ }).click();
+  await mobile.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Upload API/ }).click();
   await mobile.getByRole("button", { name: "Add a code reference" }).click();
   await mobile.locator(".picker__files").getByRole("button", { name: "README.md" }).click();
   await mobile.waitForTimeout(500);
