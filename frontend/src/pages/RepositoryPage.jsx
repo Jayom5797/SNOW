@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import { formatDate } from "../lib/account.js";
-import { apiFetch, apiFetchBlob } from "../lib/api.js";
+import { apiFetch, apiFetchBlob, publicFetch } from "../lib/api.js";
 import { highlightLines } from "../lib/highlight.js";
 import { backend } from "../lib/backend.js";
 
@@ -110,15 +110,17 @@ function FileList({ files, selectedPath, onSelect }) {
   );
 }
 
-function useFileText(snapshotId, path) {
+// `publicFilesUrl` (for example /api/public/tours/<slug>/file) reads the file through a published
+// tour, with no sign-in. Without it the signed-in owner reads it from their own import.
+function useFileText(snapshotId, path, publicFilesUrl) {
   const [state, setState] = useState({ status: "idle" });
   const load = useCallback(async () => {
     if (!path) return;
     setState({ status: "loading" });
-    const answer = await apiFetch(`/api/snapshots/${snapshotId}/file?path=${encodeURIComponent(path)}`);
+    const answer = publicFilesUrl ? await publicFetch(`${publicFilesUrl}?path=${encodeURIComponent(path)}`) : await apiFetch(`/api/snapshots/${snapshotId}/file?path=${encodeURIComponent(path)}`);
     if (!answer.ok) setState({ status: "error", message: answer.data?.error ?? "The file couldn't be loaded." });
     else setState({ status: "ready", content: answer.data.content });
-  }, [snapshotId, path]);
+  }, [snapshotId, path, publicFilesUrl]);
   useEffect(() => {
     load();
   }, [load]);
@@ -179,8 +181,8 @@ function ImageViewer({ snapshotId, file }) {
   );
 }
 
-export function CodeViewer({ snapshotId, file, range }) {
-  const text = useFileText(snapshotId, file.path);
+export function CodeViewer({ snapshotId, file, range, publicFilesUrl = null }) {
+  const text = useFileText(snapshotId, file.path, publicFilesUrl);
   const activeRef = useRef(null);
   // Depend on the values, not on the `text` object: useFileText returns a new object on every
   // render, and depending on it made the effects below run on every render without end.

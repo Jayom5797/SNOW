@@ -1,0 +1,65 @@
+// The checks run before a tour is published. Pure and dependency free, so the editor runs them
+// on screen and a test can run them on fixtures.
+//
+// `errors` stop publishing: the published tour would be broken. `warnings` are allowed after the
+// creator has seen them: the tour works, but something looks unfinished.
+//
+// Input (all plain data, loaded by the page):
+//   content      the draft document ({ scenes, presenter? })
+//   pinnedSnapshotId the snapshot the tour's draft is pinned to
+//   diagrams     Map id -> { name, snapshot_id, revision, content: { nodes, edges } }
+//   recordings   Map id -> { status }
+//   transcripts  Set of recording ids that have a transcript
+//   files        Map "snapshotId:path" -> { language, line_count }
+
+/** @returns {{ errors: {scene: string|null, message: string}[], warnings: {scene: string|null, message: string}[] }} */
+export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, recordings, transcripts, files }) {
+  const errors = [];
+  const warnings = [];
+  const scenes = content?.scenes ?? [];
+  if (scenes.length === 0) {
+    errors.push({ scene: null, message: "Add at least one scene before publishing." });
+    return { errors, warnings };
+  }
+  const reported = new Set();
+  scenes.forEach((scene, index) => {
+    const name = scene.title || `Scene ${index + 1}`;
+    const diagram = scene.diagram_id ? diagrams.get(scene.diagram_id) : null;
+    if (scene.diagram_id && !diagram) {
+      errors.push({ scene: name, message: `"${name}" points at a diagram that no longer exists. Choose another diagram for it.` });
+    }
+    if (!scene.diagram_id) warnings.push({ scene: name, message: `"${name}" has no diagram, so viewers see an empty stage.` });
+    if (diagram) {
+      if (diagram.content.nodes.length === 0) warnings.push({ scene: name, message: `The diagram of "${name}" has no nodes.` });
+      else if (scene.confirmed_revision !== diagram.revision) warnings.push({ scene: name, message: `The diagram of "${name}" is not confirmed, or changed after you confirmed it.` });
+      if (pinnedSnapshotId && diagram.snapshot_id !== pinnedSnapshotId) warnings.push({ scene: name, message: `The diagram of "${name}" was drawn on a different import than this tour uses.` });
+      // Code references, once per diagram however many scenes use it.
+      if (!reported.has(diagram.snapshot_id + scene.diagram_id)) {
+        reported.add(diagram.snapshot_id + scene.diagram_id);
+        for (const node of diagram.content.nodes) {
+          for (const reference of node.references ?? []) {
+            const file = files.get(`${diagram.snapshot_id}:${reference.path}`);
+            if (!file) errors.push({ scene: name, message: `"${node.label}" in "${diagram.name}" points at ${reference.path}, which isn't in the imported code.` });
+            else if (file.language === "image") errors.push({ scene: name, message: `"${node.label}" in "${diagram.name}" points at ${reference.path}, which is an image.` });
+            else if (reference.end_line > file.line_count) errors.push({ scene: name, message: `"${node.label}" in "${diagram.name}" points at lines ${reference.start_line} to ${reference.end_line} of ${reference.path}, which has ${file.line_count} lines.` });
+          }
+        }
+      }
+      // Highlights must name parts the diagram still has.
+      const nodeKeys = new Set(diagram.content.nodes.map((node) => node.key));
+      const edgeKeys = new Set(diagram.content.edges.map((edge) => edge.key));
+      const gone = (scene.highlights ?? []).some((highlight) => highlight.nodes.some((key) => !nodeKeys.has(key)) || highlight.edges.some((key) => !edgeKeys.has(key)));
+      if (gone) errors.push({ scene: name, message: `A highlight in "${name}" points at a part that was removed from the diagram. Open the scene and remove it.` });
+    } else if ((scene.highlights ?? []).length > 0) {
+      errors.push({ scene: name, message: `"${name}" has highlights but no diagram.` });
+    }
+    if (!scene.recording) {
+      warnings.push({ scene: name, message: `"${name}" has no recording, so viewers see it without narration.` });
+    } else {
+      const recording = recordings.get(scene.recording.id);
+      if (!recording || recording.status !== "ready") errors.push({ scene: name, message: `The recording of "${name}" is missing or hasn't finished uploading. Record it again.` });
+      else if (!transcripts.has(scene.recording.id)) warnings.push({ scene: name, message: `The recording of "${name}" has no transcript, so viewers get no captions.` });
+    }
+  });
+  return { errors, warnings };
+}

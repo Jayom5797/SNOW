@@ -16,7 +16,7 @@ const NUDGE = 16;
  * the arrow keys (Shift with the arrows resizes it), Escape closes the panel, and every mode has
  * a button. The code itself is read-only and comes from the imported commit.
  */
-export default function CodeInspector({ references, index, onIndex, mode, rect, onMode, onRect, onClose, snapshotId, files, compact, expanded, onExpand }) {
+export default function CodeInspector({ references, index, onIndex, mode, rect, onMode, onRect, onClose, snapshotId, files, publicFilesUrl = null, compact, expanded, onExpand }) {
   const panel = useRef(null);
   const reference = references[Math.min(index, references.length - 1)] ?? null;
   const file = reference ? files.get(`${snapshotId}:${reference.path}`) : null;
@@ -158,7 +158,7 @@ export default function CodeInspector({ references, index, onIndex, mode, rect, 
             {reference.path} isn't in the imported commit this diagram was drawn on, so its code can't be shown.
           </p>
         ) : (
-          <CodeViewer snapshotId={snapshotId} file={file} range={{ start: reference.start_line, end: reference.end_line }} />
+          <CodeViewer snapshotId={snapshotId} file={file} publicFilesUrl={publicFilesUrl} range={{ start: reference.start_line, end: reference.end_line }} />
         )}
       </div>
       {mode === "floating" && !compact ? <div className="inspector__grip" onPointerDown={(event) => startDrag(event, "resize")} aria-hidden="true" /> : null}

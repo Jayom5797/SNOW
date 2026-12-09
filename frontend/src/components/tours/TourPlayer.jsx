@@ -34,7 +34,7 @@ function useCompact() {
  *     media: { status: "none" | "loading" | "ready" | "error", url, kind, durationMs, message } }
  * `onSceneShown(index)` lets the page load the recording for that scene.
  */
-export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), initialIndex = 0, onSceneShown }) {
+export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown }) {
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
   const [captions, setCaptions] = useState(true);
@@ -190,6 +190,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
       onClose={closeInspector}
       snapshotId={scene.snapshotId}
       files={files}
+      publicFilesUrl={publicFilesUrl}
       compact={compact}
       expanded={tall}
       onExpand={() => setTall((value) => !value)}

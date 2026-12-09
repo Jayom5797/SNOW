@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
+import PublishPanel from "../components/tours/PublishPanel.jsx";
 import useDraft from "../hooks/useDraft.js";
 
 function SaveStatus({ save, problems, onRetry, onReload }) {
@@ -233,6 +234,10 @@ function Editor({ tourId }) {
           Add a scene
         </button>
         {full ? <p className="acct-note">A tour can have up to {TOUR_LIMITS.maxScenes} scenes.</p> : null}
+      </section>
+      <section className="editor__publish" aria-labelledby="publish-title">
+        <h2 id="publish-title">Publish</h2>
+        <PublishPanel tourId={tourId} content={content} pinnedSnapshotId={draft.draft.snapshot_id} saveState={draft.save} />
       </section>
     </div>
   );

@@ -36,7 +36,7 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 - [x] 10. (done 2026-12-09; components/tours/ReferencePicker.jsx, lib/diagram.js checkRange) Code references: symbol picker, line ranges, validation against the snapshot (R6)
 - [x] 11. (done locally 2026-12-09; components/tours/TourPlayer.jsx, hooks/useTourPlayback.js and useMediaClock.js, lib/playback.js, HighlightEditor, route /tours/:id/preview for the owner; the public viewer page comes with task 13; tests: player.local.js 34, playback unit 9) Tour player: synchronized audio, transcript, captions, highlights, scene navigation, keyboard and mobile support (R7)
 - [x] 12. (done 2026-12-09; components/tours/CodeInspector.jsx, lib/inspector.js, wired into TourPlayer; code is shown with the existing highlight.js view instead of Shiki; the public GET /api/files for anonymous viewers comes with task 13; tests: player.local.js 59, inspector unit 11) Code Inspector: `GET /api/files`, Shiki highlighting, dock, float, drag, resize, maximize, mobile bottom sheet, resume (R8)
-- [ ] 13. Publishing: pre-publish checks, visibility, immutable versions, share URL (R9, R10)
+- [x] 13. (done locally 2026-12-09; migration 20261209160000 tour_versions plus publish_tour, get_published_tour, published_media_info, published_file_info, recording_is_published; backend/src/routes/public.routes.js; shared/publish-checks.js; PublishPanel, PublicTourPage at /t/:slug; tests: versions.local.js 38, publish.local.js 40, publish-checks unit 9, public routes unit 10) Publishing: pre-publish checks, visibility, immutable versions, share URL (R9, R10)
 - [ ] 14. Milestone: the five-scene demo tour plays end to end on preview without AI
 
 ## Week 3 (Dec 22 to 28): Tour Builder Agent

@@ -324,6 +324,7 @@ try {
   await page.locator(".player__scenes button").nth(2).focus();
   await page.keyboard.press("Enter");
   await page.getByText("Scene 3 of 3: No narration").waitFor();
+  await page.getByTestId("inspector").waitFor({ state: "detached", timeout: 5000 }).catch(() => {});
   check("Moving to a scene without that node closes the inspector", (await page.getByTestId("inspector").count()) === 0);
   await page.locator(".player__scenes button").first().click();
   await page.getByText("Scene 1 of 3: Upload").waitFor();
