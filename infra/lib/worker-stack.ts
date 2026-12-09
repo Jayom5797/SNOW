@@ -92,6 +92,20 @@ export class WorkerStack extends Stack {
     // has no resource to name, so it is allowed on "*". It reads the audio from this bucket with
     // the worker's own S3 access (granted above).
     worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:TranscribeAudio"], resources: ["*"] }));
+    // The agents call Amazon Nova Pro through Bedrock's Converse API. The model id is the US
+    // cross-region inference profile, so the worker needs InvokeModel on that profile and on the
+    // model in each Region the profile can route to. Nothing else in Bedrock is allowed.
+    worker.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel"],
+        resources: [
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/us.amazon.nova-pro-v1:0`,
+          "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-pro-v1:0",
+          "arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-pro-v1:0",
+          "arn:aws:bedrock:us-west-2::foundation-model/amazon.nova-pro-v1:0",
+        ],
+      }),
+    );
     // The worker starts when the app writes a job file. It never reacts to its own results.
     bucket.addEventNotification(s3.EventType.OBJECT_CREATED, new s3n.LambdaDestination(worker), {
       prefix: "jobs/",
