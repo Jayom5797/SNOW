@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { presenterFor } from "../../../shared/tour-schema.js";
+import { sanitizeAnnotations } from "../lib/annotations.js";
 import { backend } from "../lib/backend.js";
 import { publicPlayableRecording } from "../lib/recordings.js";
 
@@ -71,6 +72,7 @@ export default function usePublishedTour(slug) {
         layout: presenterFor(content.tour, scene),
         highlights: scene.highlights ?? [],
         segments: scene.recording ? (content.transcripts[scene.recording.id] ?? []) : [],
+        annotations: scene.recording ? sanitizeAnnotations(content.annotations?.[scene.recording.id]) : [],
         media: scene.recording ? (media[scene.recording.id] ?? { status: "loading" }) : { status: "none" },
       };
     });

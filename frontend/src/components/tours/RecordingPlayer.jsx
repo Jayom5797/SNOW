@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import useMediaClock from "../../hooks/useMediaClock.js";
 import { formatClock } from "../../lib/recorder.js";
+import AnnotationLayer from "./AnnotationLayer.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
 import PresenterFrame from "./PresenterFrame.jsx";
 
@@ -8,7 +9,7 @@ import PresenterFrame from "./PresenterFrame.jsx";
 // drawn in the chosen layout; for audio only there is just the diagram. `highlight` makes parts
 // of the diagram stand out, and `onTime` reports where the playback is, so the highlight editor
 // can stamp a highlight at the current moment.
-export default function RecordingPlayer({ url, kind, layout, diagram, durationMs, label = "Recording", highlight = null, onTime = null }) {
+export default function RecordingPlayer({ url, kind, layout, diagram, durationMs, label = "Recording", highlight = null, onTime = null, annotations = null }) {
   const [element, setElement] = useState(null);
   const clock = useMediaClock(element, durationMs);
   const total = Math.max(clock.durationMs || durationMs || 0, 1);
@@ -23,6 +24,7 @@ export default function RecordingPlayer({ url, kind, layout, diagram, durationMs
     <div className="recording-player">
       <PresenterFrame layout={layout} face={face}>
         <DiagramPreview diagram={diagram} highlight={highlight} />
+        <AnnotationLayer events={annotations} ms={clock.ms} />
       </PresenterFrame>
       {kind === "audio" ? <audio ref={setElement} src={url} preload="metadata" /> : null}
       {clock.failed ? (

@@ -1,8 +1,11 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { PRESENTER_OPTIONS } from "../../../../shared/tour-schema.js";
 import useRecorder from "../../hooks/useRecorder.js";
+import { PEN_COLORS, createAnnotationRecorder, sanitizeAnnotations } from "../../lib/annotations.js";
+import { backend } from "../../lib/backend.js";
 import { MAX_RECORD_MS, formatClock } from "../../lib/recorder.js";
 import { deleteRecording, playableRecording, saveRecording } from "../../lib/recordings.js";
+import AnnotationCapture from "./AnnotationCapture.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
 import PresenterFrame from "./PresenterFrame.jsx";
 import RecordingPlayer from "./RecordingPlayer.jsx";
@@ -67,6 +70,13 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
   const [wantCamera, setWantCamera] = useState(false);
   const [saved, setSaved] = useState({ status: "idle" });
   const [confirmingDelete, setConfirmingDelete] = useState(false);
+  // The presenter's pointer, clicks and pen: recorded with the take and replayed with it.
+  const [pointing, setPointing] = useState(true);
+  const [tool, setTool] = useState("pointer");
+  const [color, setColor] = useState(PEN_COLORS[0].value);
+  const annotations = useRef(createAnnotationRecorder());
+  const [annotationNote, setAnnotationNote] = useState("");
+  const takeAnnotations = useMemo(() => (take ? sanitizeAnnotations(annotations.current.finish()) : []), [take]);
   const recording = scene.recording;
 
   // The scene's existing recording, ready to play.
@@ -93,6 +103,20 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
     };
   }, [recordingId]);
 
+  // The pointer and pen events of the saved recording, if it has any.
+  const [savedAnnotations, setSavedAnnotations] = useState([]);
+  useEffect(() => {
+    setSavedAnnotations([]);
+    if (!recordingId) return undefined;
+    let stale = false;
+    backend.from("recording_annotations").select("data").eq("recording_id", recordingId).maybeSingle().then(({ data }) => {
+      if (!stale && data) setSavedAnnotations(sanitizeAnnotations(data.data));
+    });
+    return () => {
+      stale = true;
+    };
+  }, [recordingId]);
+
   async function save() {
     if (!take) return;
     recorder.setPhase({ type: "upload" });
@@ -100,6 +124,13 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
     if (!result.ok) {
       recorder.setPhase({ type: "upload-failed", message: result.message });
       return;
+    }
+    // The pointer and pen go with the take. If they cannot be saved the recording still stands.
+    setAnnotationNote("");
+    const data = pointing ? annotations.current.finish() : null;
+    if (data) {
+      const stored = await backend.from("recording_annotations").insert({ recording_id: result.recording.id, data });
+      if (stored.error) setAnnotationNote("The recording was saved, but your pointer and drawing couldn't be. They won't show to viewers.");
     }
     const previous = recording?.id;
     onSaved(result.recording);
@@ -128,7 +159,7 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
           </p>
           {saved.status === "loading" ? <p role="status">Loading the recording...</p> : null}
           {saved.status === "error" ? <p role="alert">{saved.message}</p> : null}
-          {saved.status === "ready" ? <RecordingPlayer url={saved.url} kind={saved.kind} layout={layout} diagram={diagram?.content} durationMs={recording.duration_ms} highlight={highlight} onTime={onTime} /> : null}
+          {saved.status === "ready" ? <RecordingPlayer url={saved.url} kind={saved.kind} layout={layout} diagram={diagram?.content} durationMs={recording.duration_ms} highlight={highlight} onTime={onTime} annotations={savedAnnotations} /> : null}
           {recording.kind === "video" ? <LayoutControls layout={layout} onChange={onLayout} onApplyToTour={onApplyLayoutToTour} /> : null}
           <div className="scene-row__actions">
             {confirmingDelete ? (
@@ -170,6 +201,7 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
             {state.phase === "error" ? "Try again" : wantCamera ? "Turn on microphone and camera" : "Turn on microphone"}
           </button>
           {recording ? <p className="acct-note">Your current recording stays until the new one is saved.</p> : null}
+          {annotationNote ? <p className="auth-message auth-message--error" role="alert">{annotationNote}</p> : null}
         </div>
       ) : null}
 
@@ -184,8 +216,36 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
               {state.cameraProblem} Recording audio only.
             </p>
           ) : null}
+          <fieldset className="pointing">
+            <legend>Pointing</legend>
+            <label className="pointing__check">
+              <input type="checkbox" checked={pointing} disabled={state.phase === "recording"} onChange={(event) => setPointing(event.target.checked)} /> Show viewers my mouse pointer, clicks and drawing
+            </label>
+            {pointing ? (
+              <div className="pointing__tools">
+                <label>
+                  <input type="radio" name="pointer-tool" checked={tool === "pointer"} onChange={() => setTool("pointer")} /> Pointer
+                </label>
+                <label>
+                  <input type="radio" name="pointer-tool" checked={tool === "pen"} onChange={() => setTool("pen")} /> Pen
+                </label>
+                <div className="auth-field">
+                  <label htmlFor="pen-color">Pen colour</label>
+                  <select id="pen-color" value={color} onChange={(event) => setColor(event.target.value)}>
+                    {PEN_COLORS.map((option) => (
+                      <option key={option.value} value={option.value}>
+                        {option.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            ) : null}
+            <p className="acct-note">{pointing ? (tool === "pen" ? "While recording, drag over the diagram to draw. Drawings fade after a few seconds." : "While recording, move the mouse over the diagram to point, and click to show a ripple. Switch to Pen to draw.") : "Viewers will see only the diagram."}</p>
+          </fieldset>
           <PresenterFrame layout={layout} face={face}>
             <DiagramPreview diagram={diagram?.content} />
+            {pointing ? <AnnotationCapture recorder={annotations.current} getElapsedMs={recorder.getElapsedMs} recording={state.phase === "recording"} tool={tool} color={color} /> : null}
           </PresenterFrame>
           <div className="record-panel__meter" aria-hidden="true">
             <span style={{ width: `${Math.round(level * 100)}%` }} />
@@ -200,7 +260,7 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
           <div className="scene-row__actions">
             {state.phase === "ready" ? (
               <>
-                <button type="button" className="auth-button auth-button--primary" onClick={recorder.record}>
+                <button type="button" className="auth-button auth-button--primary" onClick={() => { annotations.current = createAnnotationRecorder(); recorder.record(); }}>
                   Start recording
                 </button>
                 <button type="button" className="auth-button auth-button--ghost" onClick={recorder.close}>
@@ -221,7 +281,7 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
           <p>
             Your take is {formatClock(take.durationMs)} long. Play it, then save it or record again.
           </p>
-          <RecordingPlayer url={take.url} kind={take.kind} layout={layout} diagram={diagram?.content} durationMs={take.durationMs} label="your take" />
+          <RecordingPlayer url={take.url} kind={take.kind} layout={layout} diagram={diagram?.content} durationMs={take.durationMs} label="your take" annotations={pointing ? takeAnnotations : []} />
           {state.message ? (
             <p className="auth-message auth-message--error" role="alert">
               {state.message}

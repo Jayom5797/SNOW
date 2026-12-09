@@ -70,6 +70,7 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 - [ ] 31. Pilot with 3 to 5 developers: tasks, questions, a revision, a second round
 - [ ] 32. Production: CDK stack for production, connect its bucket, deploy `main` after a checked preview
 - [ ] 33. Stretch goal if every task above passes: voice-controlled diagram editing (R19)
+- [x] 33f. (done locally 2026-12-09, from the user's own test recording: "add features like pointer markers ... to annotate on the screen using the mouse cursor") Pointer, click ripples and pen strokes recorded with a scene and replayed in the player and on the public page; table recording_annotations (migration 20261209180000), lib/annotations.js, AnnotationCapture and AnnotationLayer, test:pointer 29, annotations unit 12
 - [ ] 33a. POLISH (requested by the user 2026-12-09, do after the features above work end to end): redo the scene creation and diagram editor experience. The user is not happy with it. First ask what exactly feels wrong, then fix it. Candidates: a first-run guide, auto layout, quicker node creation on the canvas, templates, a better node and edge look, bigger canvas, clearer reference chips on nodes. Keep it keyboard and phone friendly and keep `tours-diagram.local.js` passing.
 
 ## Week 6 (Jan 12 to 15): Submission

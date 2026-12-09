@@ -437,7 +437,50 @@ try {
     await beat(page, 2500);
   });
 
-  await feature("10-publish-and-share", "Check a tour, publish a version, open the share link, and stop sharing", async (page) => {
+  await feature("10-pointer-and-pen", "Point at the diagram with the mouse, click, and draw while recording, then watch it replayed", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    await beat(page, 1200);
+    await page.getByRole("link", { name: /Choose the diagram of The report/ }).click();
+    await page.getByRole("button", { name: /^Confirm the diagram/ }).waitFor();
+    await page.getByRole("button", { name: /^Confirm the diagram/ }).click();
+    await page.getByTestId("confirmed").waitFor();
+    await page.getByRole("button", { name: "Turn on microphone", exact: true }).click();
+    await page.getByRole("button", { name: "Start recording" }).waitFor();
+    await page.getByTestId("capture").scrollIntoViewIfNeeded();
+    await beat(page, 2000);
+    await page.getByRole("button", { name: "Start recording" }).click();
+    const box = await page.getByTestId("capture").boundingBox();
+    const at = (fx, fy) => [box.x + box.width * fx, box.y + box.height * fy];
+    await page.mouse.move(...at(0.15, 0.3), { steps: 10 });
+    await page.mouse.move(...at(0.35, 0.5), { steps: 30 });
+    await beat(page, 600);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.mouse.move(...at(0.7, 0.5), { steps: 40 });
+    await beat(page, 600);
+    await page.mouse.down();
+    await page.mouse.up();
+    await page.getByLabel("Pen", { exact: true }).check();
+    const penBox = await page.getByTestId("capture").boundingBox();
+    const penAt = (fx, fy) => [penBox.x + penBox.width * fx, penBox.y + penBox.height * fy];
+    await page.mouse.move(...penAt(0.2, 0.75));
+    await page.mouse.down();
+    await page.mouse.move(...penAt(0.8, 0.75), { steps: 40 });
+    await page.mouse.up();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Stop recording" }).click();
+    await page.getByRole("button", { name: "Save this recording" }).waitFor();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Save this recording" }).click();
+    await page.getByTestId("existing-recording").waitFor({ timeout: 30000 });
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Play Recording" }).click();
+    await beat(page, 6500);
+  });
+
+  await feature("11-publish-and-share", "Check a tour, publish a version, open the share link, and stop sharing", async (page) => {
     if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
     await signIn(page, user);
     await page.goto(`${APP}/tours/${tourId}`);
@@ -469,7 +512,7 @@ try {
     await beat(page, 2500);
   });
 
-  await feature("11-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
+  await feature("12-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
     await signIn(page, user);
     await typeInto(page.getByLabel("GitHub repository address"), "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
     await page.getByRole("button", { name: "Import repository" }).click();

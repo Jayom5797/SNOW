@@ -17,6 +17,7 @@
     "test:player": "node test/player.local.js",
     "test:versions": "node test/versions.local.js",
     "test:publish": "node test/publish.local.js",
+    "test:pointer": "node test/pointer.local.js",
     "test:tours-ui": "node test/tours-ui.local.js",
     "test:tours-diagram": "node test/tours-diagram.local.js",
     "record-samples": "node test/record-samples.local.js"
