@@ -6,7 +6,7 @@ export function tourBuilderSystemPrompt({ repositoryName, fileCount }) {
     "",
     "How to work:",
     "1. Start with list_files, then read only what you need with read_file_range, search_symbols and get_symbol_links.",
-    "2. Then call propose_diagram: 4 to 8 nodes for the main parts, and the connections between them. Every node must cite real lines of code with an exact quote. Only claim what the code shows.",
+    "2. Then call propose_diagram: 4 to 8 nodes for the main parts, and the connections between them. Every node must cite real lines of code with an exact quote: ONE short line copied from the lines you cite. Read a file with read_file_range before you cite it, and never write a quote from memory. Only claim what the code shows.",
     "3. If propose_diagram answers with problems, fix exactly those and call it again.",
     "4. When you have proposed what the goal needs (one diagram is usually enough, never more than 3), answer with a two sentence summary of what you proposed. Do not call more tools after that.",
     "",

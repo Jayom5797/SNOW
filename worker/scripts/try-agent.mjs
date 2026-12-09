@@ -17,6 +17,22 @@ if (!backendUrl?.startsWith("https://") || !githubUrl) throw new Error('Usage: n
 process.env.AWS_REGION ??= "us-east-1";
 const admin = createServerAdmin({ baseUrl: `${backendUrl}/auth`, awsCredentialsProvider: fromNodeProviderChain() });
 const client = createDataClient(backendUrl);
+// DIAG=<n> prints the full proposal and the full complaint of the first model calls, then stops
+// after n calls so a diagnosis costs cents. Without it the run is normal.
+const DIAG = Number(process.env.DIAG || 0);
+function watched(converse) {
+  if (!DIAG) return converse;
+  let calls = 0;
+  return async (request) => {
+    calls += 1;
+    const last = request.messages.at(-1);
+    for (const part of last.content) if (part.toolResult) console.log(`--- call ${calls}: the last tool answered:\n${part.toolResult.content[0].text.slice(0, 1800)}`);
+    if (calls > DIAG) throw new Error("diagnosis limit reached");
+    const response = await converse(request);
+    for (const part of response.output.message.content) if (part.toolUse) console.log(`--- call ${calls}: the model asked for ${part.toolUse.name}:\n${JSON.stringify(part.toolUse.input).slice(0, 2500)}`);
+    return response;
+  };
+}
 const dir = mkdtempSync(join(tmpdir(), "codetrail-agent-"));
 const storage = createStorage({ localDir: dir });
 const email = `agent-trial-${Date.now()}@example.com`;
@@ -32,7 +48,7 @@ try {
   const repo = must(await client.from("snapshots").select("repository_id").eq("id", row.result.snapshot_id).single(), "read snapshot");
   const job = must(await client.from("jobs").insert({ owner_id: userId, type: "run_agent", input: { agent: "tour_builder", repository_id: repo.repository_id, goal } }).select("id").single(), "create agent job");
   const started = Date.now();
-  const outcome = await processJob({ client, storage, jobId: job.id, bedrock: createBedrock({ region: process.env.AWS_REGION }) });
+  const outcome = await processJob({ client, storage, jobId: job.id, bedrock: watched(createBedrock({ region: process.env.AWS_REGION })) });
   console.log("outcome", outcome.status, "in", ((Date.now() - started) / 1000).toFixed(1), "seconds");
   const run = must(await client.from("agent_runs").select("*").eq("job_id", job.id).maybeSingle(), "read run");
   if (!run) throw new Error("no run row: " + JSON.stringify(must(await client.from("jobs").select("status,error").eq("id", job.id).single(), "job")));
@@ -42,7 +58,7 @@ try {
   const suggestions = must(await client.from("agent_suggestions").select("title,target,proposal").eq("run_id", run.id), "suggestions");
   for (const s of suggestions) {
     console.log(`suggestion: ${s.title} (${s.proposal.nodes.length} nodes, ${s.proposal.edges.length} edges)`);
-    for (const n of s.proposal.nodes) console.log(`   node ${n.key} "${n.label}" -> ${n.references.map((r) => `${r.path}:${r.start_line}-${r.end_line}`).join(", ")}`);
+    for (const n of s.proposal.nodes) console.log(`   node ${n.id} "${n.label}" -> ${n.references.map((r) => `${r.path}:${r.start_line}-${r.end_line}`).join(", ")}`);
     for (const e of s.proposal.edges) console.log(`   edge ${e.from} -> ${e.to} ${e.label ?? ""}`);
   }
 } finally {

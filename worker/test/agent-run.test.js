@@ -51,7 +51,12 @@ describe("validateDiagramProposal", () => {
   it("rejects a quote that is not in those lines, which is how an invented line is caught", () => {
     const input = good();
     input.nodes[0].references[0].quote = "def upload_everything(path):";
-    expect(problemsOf(input)).toMatch(/the quote is not in lines 3 to 5 of app\/main\.py.*read_file_range/);
+    expect(problemsOf(input)).toMatch(/the quote is not in lines 3 to 5 of app\/main\.py.*ONE short line.*These lines really say:\n\s+def upload\(path\):/);
+  });
+  it("accepts a quote copied with the line numbers that read_file_range prints", () => {
+    const input = good();
+    input.nodes[0].references[0].quote = "3: def upload(path):\n4:     data = open(path).read()";
+    expect(problemsOf(input)).toBe("");
   });
 
   it("rejects a missing or tiny quote, and a range of more than 80 lines", () => {

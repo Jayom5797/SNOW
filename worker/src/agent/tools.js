@@ -7,6 +7,8 @@ import { must } from "../data.js";
 export const LIMITS = { maxListed: 300, maxLines: 150, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3 };
 
 const squash = (text) => String(text).replace(/\s+/g, " ").trim();
+// read_file_range shows "43: code". Models copy those numbers into quotes, so a quote is also tried with them removed.
+const withoutLineNumbers = (text) => String(text).replace(/(^|\n)\s*\d+: ?/g, "$1");
 const MIN_QUOTE = 4;
 
 /**
@@ -42,9 +44,15 @@ export function validateDiagramProposal(input, { hasFile, linesOf }) {
       const lines = linesOf(path);
       if (!Number.isInteger(start) || !Number.isInteger(end) || start < 1 || end < start || end > lines.length) return problems.push(`${at}: lines ${start} to ${end} are not valid for ${path}, which has ${lines.length} lines.`);
       if (end - start + 1 > 80) return problems.push(`${at}: a reference may cover at most 80 lines. Point at the part that matters.`);
-      const quote = squash(reference?.quote ?? "");
+      const given = String(reference?.quote ?? "");
+      const quote = squash(given);
       if (quote.length < MIN_QUOTE) return problems.push(`${at}: give a quote of at least ${MIN_QUOTE} characters copied exactly from those lines.`);
-      if (!squash(lines.slice(start - 1, end).join(" ")).includes(quote)) return problems.push(`${at}: the quote is not in lines ${start} to ${end} of ${path}. Read the lines with read_file_range and copy a real line.`);
+      const haystack = squash(lines.slice(start - 1, end).join(" "));
+      if (!haystack.includes(quote) && !haystack.includes(squash(withoutLineNumbers(given)))) {
+        // Show what those lines really say, so the next try can copy one of them instead of guessing.
+        const real = lines.slice(start - 1, end).filter((line) => line.trim()).slice(0, 12).map((line) => `  ${line.trim().slice(0, 140)}`).join("\n");
+        return problems.push(`${at}: the quote is not in lines ${start} to ${end} of ${path}. Quote ONE short line, copied exactly, without line numbers. These lines really say:\n${real}`);
+      }
       cleanRefs.push({ path, start_line: start, end_line: end, ...(typeof reference.symbol === "string" && reference.symbol.length <= 512 ? { symbol: reference.symbol } : {}) });
     });
     cleanNodes.push({ id, label, references: cleanRefs });
@@ -143,7 +151,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
     {
       name: "propose_diagram",
       description:
-        `Propose one diagram for the creator to review. ${LIMITS.minNodes} to ${LIMITS.maxNodes} nodes. Every node needs 1 to ${LIMITS.maxNodeReferences} references: a file path, a line range of at most 80 lines, and a quote copied exactly from those lines. ` +
+        `Propose one diagram for the creator to review. ${LIMITS.minNodes} to ${LIMITS.maxNodes} nodes. Every node needs 1 to ${LIMITS.maxNodeReferences} references: a file path, a line range of at most 80 lines, and a quote: ONE short line (under 120 characters) copied exactly from those lines, without the line numbers that read_file_range shows. Only cite files you have read. ` +
         "Edges connect node ids. You can propose up to 3 diagrams. A proposal with a mistake is returned to you with what to fix.",
       schema: obj(
         {

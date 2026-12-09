@@ -52,6 +52,38 @@ describe("runAgentLoop", () => {
     expect(requests[1].system).toEqual([{ text: "Be brief." }]);
   });
 
+  it("retries a Nova tool-use error with a different temperature and goes on", async () => {
+    const bad = Object.assign(new Error("Model produced invalid sequence as part of ToolUse"), { name: "ModelErrorException" });
+    const { converse, requests } = scripted([bad, say("Recovered.")]);
+    const seen = [];
+    const result = await runAgentLoop(base({ converse, onStep: async (step) => seen.push(step) }));
+    expect(result.stopReason).toBe("finished");
+    expect(result.text).toBe("Recovered.");
+    expect(requests.map((r) => r.inferenceConfig.temperature)).toEqual([0, 0.3]);
+    expect(seen[0]).toMatchObject({ kind: "model", isError: true });
+    expect(result.steps).toBe(1);
+  });
+  it("gives up after three failed attempts", async () => {
+    const bad = Object.assign(new Error("Model produced invalid sequence as part of ToolUse"), { name: "ModelErrorException" });
+    const { converse, requests } = scripted([bad, bad, bad, say("never")]);
+    const result = await runAgentLoop(base({ converse }));
+    expect(result.stopReason).toBe("error");
+    expect(requests).toHaveLength(3);
+  });
+  it("does not retry other errors", async () => {
+    const { converse, requests } = scripted([Object.assign(new Error("no"), { name: "AccessDeniedException" }), say("never")]);
+    const result = await runAgentLoop(base({ converse }));
+    expect(result.stopReason).toBe("error");
+    expect(requests).toHaveLength(1);
+  });
+  it("asks Nova for greedy decoding, and other models for nothing extra", async () => {
+    const nova = scripted([say("a")]);
+    await runAgentLoop(base({ converse: nova.converse }));
+    expect(nova.requests[0].additionalModelRequestFields).toEqual({ inferenceConfig: { topK: 1 } });
+    const other = scripted([say("a")]);
+    await runAgentLoop(base({ converse: other.converse, model: "some.other-model" }));
+    expect(other.requests[0].additionalModelRequestFields).toBeUndefined();
+  });
   it("answers an unknown tool with an error that lists the real ones, and goes on", async () => {
     const { converse, requests } = scripted([ask(["delete_everything", {}]), say("sorry")]);
     const seen = [];
