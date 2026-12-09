@@ -16,6 +16,7 @@ import SettingsPage from "./pages/SettingsPage.jsx";
 import SignInPage from "./pages/SignInPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
 import TourEditorPage from "./pages/TourEditorPage.jsx";
+import PublicTourPage from "./pages/PublicTourPage.jsx";
 import TourPreviewPage from "./pages/TourPreviewPage.jsx";
 import ToursPage from "./pages/ToursPage.jsx";
 import VerifyEmailPage from "./pages/VerifyEmailPage.jsx";
@@ -42,6 +43,7 @@ export default function App() {
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
         <Route path="/repositories/:id" element={<RepositoryPage />} />
+        <Route path="/t/:slug" element={<PublicTourPage />} />
         <Route path="/diagrams" element={<DiagramsPage />} />
         <Route path="/diagrams/:id" element={<DiagramEditorPage />} />
         <Route path="/tours" element={<ToursPage />} />

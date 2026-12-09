@@ -53,3 +53,28 @@ export async function apiUpload(path, blob, headers = {}) {
     return { ok: false, status: 0, data: { error: "Can't reach the server. Check your connection and try again." } };
   }
 }
+
+// For the public pages: no session, no token. Always resolves: { ok, status, data }.
+export async function publicFetch(path) {
+  try {
+    const response = await fetch(path);
+    const data = await response.json().catch(() => null);
+    return { ok: response.ok, status: response.status, data };
+  } catch {
+    return { ok: false, status: 0, data: { error: "Can't reach the server. Check your connection and try again." } };
+  }
+}
+
+// A public file as a blob (a recording on a local stand-in for storage). Always resolves.
+export async function publicFetchBlob(path) {
+  try {
+    const response = await fetch(path);
+    if (!response.ok) {
+      const body = await response.json().catch(() => null);
+      return { ok: false, status: response.status, blob: null, error: body?.error ?? "The recording couldn't be loaded." };
+    }
+    return { ok: true, status: response.status, blob: await response.blob(), error: null };
+  } catch {
+    return { ok: false, status: 0, blob: null, error: "Can't reach the server. Check your connection and try again." };
+  }
+}

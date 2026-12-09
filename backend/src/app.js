@@ -8,6 +8,7 @@ import { apiNotFound, errorHandler } from "./middleware/error.middleware.js";
 import { filesRouter } from "./routes/files.routes.js";
 import { healthRouter } from "./routes/health.routes.js";
 import { jobsRouter } from "./routes/jobs.routes.js";
+import { publicRouter } from "./routes/public.routes.js";
 import { recordingsRouter } from "./routes/recordings.routes.js";
 
 const app = express();
@@ -27,6 +28,7 @@ app.use("/api", healthRouter);
 app.use("/api", jobsRouter);
 app.use("/api", filesRouter);
 app.use("/api", recordingsRouter);
+app.use("/api", publicRouter);
 
 if (process.env.NODE_ENV === "production" && existsSync(frontendDist)) {
   app.use(express.static(frontendDist));

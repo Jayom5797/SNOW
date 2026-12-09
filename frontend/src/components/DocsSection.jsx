@@ -113,8 +113,15 @@ export default function DocsSection() {
                   <li>A written transcript for each recording, in English, that you can correct line by line</li>
                   <li>Highlights: while the narration plays, the part of the diagram you are talking about stands out</li>
                   <li>
-                    The tour player: narration, captions, the line being spoken, highlights, a scene list, speed control and keyboard shortcuts. Today
-                    only you can open it, as a preview of your draft
+                    The tour player: narration, captions, the line being spoken, highlights, a scene list, speed control and keyboard shortcuts
+                  </li>
+                  <li>
+                    A code panel: click a node while the narration plays and the real code it points at opens beside the player, in a floating
+                    window, or full screen, with the referenced lines marked
+                  </li>
+                  <li>
+                    Publishing: checks tell you what is broken or unfinished, then you publish a version that cannot be edited and share a link.
+                    Viewers watch without an account. You can publish again, or stop sharing and the link stops working at once
                   </li>
                   <li>A file browser and a read-only, syntax-colored code view for imported repositories</li>
                   <li>Images from the repository (PNG, JPG, GIF and WebP, up to 4 MB each) are kept and shown as pictures</li>
@@ -126,8 +133,7 @@ export default function DocsSection() {
                 <h4>Not built yet</h4>
                 <ul>
                   <li>Import links and exact call links for languages other than Python</li>
-                  <li>The code panel that opens the real code behind a node while a viewer watches</li>
-                  <li>Publishing a tour as a version that cannot be edited, and a public page for viewers without an account</li>
+                  <li>A public list of tours to browse. A tour set to Public works like an unlisted one for now</li>
                   <li>The three agents, and narration written by an AI voice</li>
                   <li>Viewer confusion markers and questions</li>
                 </ul>

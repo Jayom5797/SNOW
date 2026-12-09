@@ -1453,3 +1453,25 @@
 .inspector__code .code-scroll { max-height: none; }
 .inspector__grip { position: absolute; right: 0; bottom: 0; width: 22px; height: 22px; cursor: nwse-resize; touch-action: none; background: linear-gradient(135deg, transparent 50%, #ece4d466 50%); }
 .inspector :focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
+/* Publishing and the public tour page */
+.editor__publish { margin-top: 32px; padding-top: 24px; border-top: 1px solid var(--color-line); }
+.editor__publish h2 { margin: 0 0 12px; font-size: 20px; font-weight: 600; }
+.publish { display: flex; flex-direction: column; gap: 16px; max-width: 760px; }
+.publish h3 { margin: 0 0 6px; font-size: 16px; font-weight: 600; }
+.publish ul, .publish ol { margin: 6px 0 0; padding-left: 20px; }
+.publish li { margin: 4px 0; line-height: 1.5; }
+.publish__live { padding: 14px; border: 1px solid var(--color-flame); border-radius: 12px; background: #ff9a3d14; }
+.publish__link div { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.publish__link input { flex: 1 1 260px; min-height: 44px; padding: 8px 12px; border: 1px solid #ece4d426; border-radius: 10px; background: var(--color-ink); color: var(--color-text); font: inherit; font-size: 15px; }
+.publish .auth-button { min-height: 44px; padding: 8px 14px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
+.publish__checks [role="alert"] { padding: 10px 14px; border: 1px solid #ff6a5a80; border-radius: 12px; background: #ff6a5a14; }
+.publish__who { margin: 0; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: 12px; }
+.publish__who legend { padding: 0 6px; font-weight: 600; }
+.publish__who label { display: flex; min-height: 44px; align-items: flex-start; gap: 10px; padding: 6px 0; cursor: pointer; }
+.publish__who input { width: 20px; height: 20px; margin-top: 2px; accent-color: var(--color-flame); }
+.publish__help { display: block; color: var(--color-muted); font-size: 14px; }
+.publish :focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
+.public-tour { max-width: 1240px; margin: 0 auto; padding: 24px 24px 64px; }
+.public-tour__meta { margin: 0 0 12px; color: var(--color-muted); font-size: 14px; }
+.public-tour .player__head h2 { font-size: 28px; }
+@media (max-width: 560px) { .public-tour { padding: 16px 12px 48px; } }

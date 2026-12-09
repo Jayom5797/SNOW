@@ -269,6 +269,35 @@ try {
   await page.getByRole("button", { name: "Close the code inspector" }).click();
   // The two second test tone may already have ended by now, so pausing is optional.
   await page.getByRole("button", { name: "Pause", exact: true }).click({ timeout: 2000 }).catch(() => {});
+  // Publishing: share the tour, open it as a signed-out visitor in another browser, then stop sharing.
+  await page.getByRole("link", { name: "Back to editing" }).click();
+  await page.getByRole("button", { name: "Publish version 1" }).waitFor({ timeout: 30000 });
+  await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
+  await page.getByRole("button", { name: "Publish version 1" }).click();
+  await page.getByTestId("publish-live").waitFor({ timeout: 30000 });
+  const shareLink = await page.getByLabel("Share link").inputValue();
+  check("A tour is published and gets a share link", /\/t\/[0-9a-f]{12}$/.test(shareLink), shareLink);
+  const visitorContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const visitor = await visitorContext.newPage();
+  await visitor.goto(shareLink);
+  await visitor.getByTestId("player").waitFor({ timeout: 30000 });
+  await visitor.locator(".player__scenes button").nth(1).focus();
+  await visitor.keyboard.press("Enter");
+  await visitor.getByText("Scene 2 of 2").waitFor();
+  await visitor.waitForFunction(() => document.querySelector("audio")?.readyState >= 1, null, { timeout: 30000 });
+  await visitor.getByRole("button", { name: "Play", exact: true }).click();
+  await visitor.waitForFunction(() => document.querySelector("audio").currentTime > 0.8, null, { timeout: 15000 });
+  check("A signed-out visitor plays the published narration from real storage", true);
+  await visitor.locator(".player__code button").first().click();
+  await visitor.locator(".inspector .code-line[data-active='true']").first().waitFor({ timeout: 30000 });
+  check("And reads the code the diagram points at, through the public route", (await visitor.locator(".inspector .code-line[data-active='true']").count()) === 1);
+  await page.getByRole("button", { name: "Stop sharing" }).click();
+  await page.getByRole("button", { name: "Make it private" }).click();
+  await page.getByTestId("publish-private").waitFor({ timeout: 20000 });
+  await visitor.reload();
+  await visitor.getByText("This tour isn't available").waitFor({ timeout: 30000 });
+  check("Stopping sharing closes the link at once", true);
+  await visitorContext.close();
   await page.goto(sceneUrl);
   await page.getByRole("button", { name: "Delete this recording" }).waitFor({ timeout: 30000 });
   await page.getByRole("button", { name: "Delete this recording" }).click();

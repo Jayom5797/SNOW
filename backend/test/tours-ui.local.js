@@ -226,7 +226,7 @@ try {
     const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
     check(`No sideways scrolling on a 360px phone at ${path.replace(tourId, ":id")}`, overflow <= 0, `overflow ${overflow}px`);
     const small = await mobile.evaluate(() =>
-      [...document.querySelectorAll("main button, main a, main input, main select, summary")]
+      [...document.querySelectorAll("main button, main a, main input:not([type=checkbox]):not([type=radio]), main select, main .publish__who label, summary")]
         .filter((el) => el.offsetParent !== null && !el.closest(".visually-hidden"))
         .map((el) => ({ name: (el.textContent?.trim() || el.getAttribute("aria-label") || el.id).slice(0, 24), height: Math.round(el.getBoundingClientRect().height) }))
         .filter((item) => item.height < 44),

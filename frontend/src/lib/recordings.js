@@ -1,4 +1,4 @@
-import { apiFetch, apiFetchBlob, apiUpload } from "./api.js";
+import { apiFetch, apiFetchBlob, apiUpload, publicFetch, publicFetchBlob } from "./api.js";
 
 const OFFLINE = "Can't reach the server. Check your connection and try again.";
 
@@ -57,6 +57,17 @@ export async function playableRecording(id) {
   if (!answer.ok) return { ok: false, message: answer.data?.error ?? "The recording couldn't be loaded." };
   if (answer.data.direct) return { ok: true, url: answer.data.url, kind: answer.data.kind, release: () => {} };
   const file = await apiFetchBlob(answer.data.url);
+  if (!file.ok) return { ok: false, message: file.error };
+  const url = URL.createObjectURL(file.blob);
+  return { ok: true, url, kind: answer.data.kind, release: () => URL.revokeObjectURL(url) };
+}
+
+/** Like playableRecording, for a published tour's recording and a viewer who isn't signed in. */
+export async function publicPlayableRecording(slug, id) {
+  const answer = await publicFetch(`/api/public/tours/${slug}/recordings/${id}/url`);
+  if (!answer.ok) return { ok: false, message: answer.data?.error ?? "The recording couldn't be loaded." };
+  if (answer.data.direct) return { ok: true, url: answer.data.url, kind: answer.data.kind, release: () => {} };
+  const file = await publicFetchBlob(answer.data.url);
   if (!file.ok) return { ok: false, message: file.error };
   const url = URL.createObjectURL(file.blob);
   return { ok: true, url, kind: answer.data.kind, release: () => URL.revokeObjectURL(url) };

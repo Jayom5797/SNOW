@@ -1,0 +1,79 @@
+import { describe, expect, it } from "vitest";
+import { checkBeforePublishing } from "./publish-checks.js";
+
+const SNAP = "snap-1";
+const diagram = (extra = {}) => ({ name: "Upload flow", snapshot_id: SNAP, revision: 3, content: { nodes: [{ key: "n1", label: "Upload API", x: 0, y: 0, references: [{ path: "app/main.py", start_line: 3, end_line: 5 }] }, { key: "n2", label: "Cleaner", x: 1, y: 1, references: [] }], edges: [{ key: "e1", from: "n1", to: "n2" }] }, ...extra });
+const scene = (extra = {}) => ({ key: "s1", title: "Upload", diagram_id: "d1", confirmed_revision: 3, recording: { id: "r1" }, highlights: [], ...extra });
+const base = (over = {}) => ({
+  content: { scenes: [scene()] },
+  pinnedSnapshotId: SNAP,
+  diagrams: new Map([["d1", diagram()]]),
+  recordings: new Map([["r1", { status: "ready" }]]),
+  transcripts: new Set(["r1"]),
+  files: new Map([[`${SNAP}:app/main.py`, { language: "python", line_count: 12 }]]),
+  ...over,
+});
+const messages = (list) => list.map((item) => item.message);
+
+describe("checkBeforePublishing", () => {
+  it("passes a finished tour with nothing to say", () => {
+    expect(checkBeforePublishing(base())).toEqual({ errors: [], warnings: [] });
+  });
+
+  it("refuses a tour with no scenes", () => {
+    const result = checkBeforePublishing(base({ content: { scenes: [] } }));
+    expect(messages(result.errors)).toEqual(["Add at least one scene before publishing."]);
+  });
+
+  it("refuses a scene whose diagram no longer exists", () => {
+    const result = checkBeforePublishing(base({ diagrams: new Map() }));
+    expect(messages(result.errors)[0]).toMatch(/"Upload" points at a diagram that no longer exists/);
+  });
+
+  it("refuses code references to a missing file, past the end of a file, or at an image", () => {
+    const missing = checkBeforePublishing(base({ files: new Map() }));
+    expect(messages(missing.errors)[0]).toMatch(/points at app\/main\.py, which isn't in the imported code/);
+    const short = checkBeforePublishing(base({ files: new Map([[`${SNAP}:app/main.py`, { language: "python", line_count: 4 }]]) }));
+    expect(messages(short.errors)[0]).toMatch(/lines 3 to 5 of app\/main\.py, which has 4 lines/);
+    const image = checkBeforePublishing(base({ files: new Map([[`${SNAP}:app/main.py`, { language: "image", line_count: 0 }]]) }));
+    expect(messages(image.errors)[0]).toMatch(/which is an image/);
+  });
+
+  it("reports a diagram's bad references once, however many scenes use it", () => {
+    const content = { scenes: [scene(), scene({ key: "s2", title: "Again" })] };
+    expect(checkBeforePublishing(base({ content, files: new Map() })).errors).toHaveLength(1);
+  });
+
+  it("refuses a highlight that points at a part the diagram no longer has", () => {
+    const content = { scenes: [scene({ highlights: [{ at_ms: 0, nodes: ["gone"], edges: [] }] })] };
+    expect(messages(checkBeforePublishing(base({ content })).errors)[0]).toMatch(/highlight in "Upload" points at a part that was removed/);
+    const edge = { scenes: [scene({ highlights: [{ at_ms: 0, nodes: ["n1"], edges: ["e9"] }] })] };
+    expect(checkBeforePublishing(base({ content: edge })).errors).toHaveLength(1);
+  });
+
+  it("refuses a recording that is missing or not finished", () => {
+    for (const recordings of [new Map(), new Map([["r1", { status: "pending" }]])]) {
+      expect(messages(checkBeforePublishing(base({ recordings })).errors)[0]).toMatch(/recording of "Upload" is missing or hasn't finished/);
+    }
+  });
+
+  it("warns, but allows, a scene with no recording, no transcript or no diagram", () => {
+    const noRecording = checkBeforePublishing(base({ content: { scenes: [scene({ recording: null })] } }));
+    expect(noRecording.errors).toEqual([]);
+    expect(messages(noRecording.warnings)[0]).toMatch(/no recording/);
+    const noTranscript = checkBeforePublishing(base({ transcripts: new Set() }));
+    expect(messages(noTranscript.warnings)[0]).toMatch(/no transcript/);
+    const noDiagram = checkBeforePublishing(base({ content: { scenes: [scene({ diagram_id: null, confirmed_revision: null })] } }));
+    expect(noDiagram.errors).toEqual([]);
+    expect(messages(noDiagram.warnings)[0]).toMatch(/no diagram/);
+  });
+
+  it("warns about an unconfirmed or changed diagram, an empty diagram, and a different import", () => {
+    expect(messages(checkBeforePublishing(base({ content: { scenes: [scene({ confirmed_revision: null })] } })).warnings)[0]).toMatch(/not confirmed, or changed after/);
+    expect(messages(checkBeforePublishing(base({ content: { scenes: [scene({ confirmed_revision: 2 })] } })).warnings)[0]).toMatch(/not confirmed, or changed after/);
+    const empty = checkBeforePublishing(base({ diagrams: new Map([["d1", diagram({ content: { nodes: [], edges: [] } })]]) }));
+    expect(messages(empty.warnings)[0]).toMatch(/has no nodes/);
+    const other = checkBeforePublishing(base({ pinnedSnapshotId: "snap-2" }));
+    expect(messages(other.warnings)[0]).toMatch(/different import/);
+  });
+});

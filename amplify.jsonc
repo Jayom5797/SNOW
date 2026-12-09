@@ -47,6 +47,7 @@
     "/tours/:id": { "to": "/index.html" },
     "/tours/:id/preview": { "to": "/index.html" },
     "/tours/:id/scenes/:key": { "to": "/index.html" },
+    "/t/:slug": { "to": "/index.html" },
     "/diagrams": { "to": "/index.html" },
     "/diagrams/:id": { "to": "/index.html" }
   },

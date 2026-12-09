@@ -169,7 +169,11 @@ recordingsRouter.get("/recordings/:id/media", requireUser, async (request, respo
 recordingsRouter.delete("/recordings/:id", requireUser, async (request, response) => {
   const row = await findRecording(request, response);
   if (!row) return;
-  await deleteObject(keyFor(row));
+  // A recording that a published version uses stays in storage, so the published tour keeps
+  // playing even after the creator replaces or deletes it in the draft.
+  const published = await request.db.rpc("recording_is_published", { p_recording_id: row.id });
+  if (published.error) return sendDataError(response, published.error);
+  if (!published.data) await deleteObject(keyFor(row));
   const removed = await request.db.from("recordings").delete().eq("id", row.id).select("id");
   if (removed.error) return sendDataError(response, removed.error);
   response.status(204).end();

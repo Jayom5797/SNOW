@@ -437,7 +437,38 @@ try {
     await beat(page, 2500);
   });
 
-  await feature("10-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
+  await feature("10-publish-and-share", "Check a tour, publish a version, open the share link, and stop sharing", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    await page.getByTestId("publish").waitFor();
+    await page.getByTestId("publish").scrollIntoViewIfNeeded();
+    await beat(page, 3000);
+    await page.getByRole("button", { name: /^Publish version/ }).click();
+    await page.getByTestId("publish-live").waitFor();
+    await beat(page, 2500);
+    const link = await page.getByLabel("Share link").inputValue();
+    await page.goto(link);
+    await page.getByTestId("player").waitFor();
+    await beat(page, 2000);
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await beat(page, 5000);
+    await page.locator(".player__code button").first().click();
+    await beat(page, 3500);
+    await page.keyboard.press("Escape");
+    await page.goto(`${APP}/tours/${tourId}`);
+    await page.getByTestId("publish-live").waitFor();
+    await page.getByTestId("publish").scrollIntoViewIfNeeded();
+    await page.getByRole("button", { name: "Stop sharing" }).click();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Make it private" }).click();
+    await beat(page, 2000);
+    await page.goto(link);
+    await page.getByText("This tour isn't available").waitFor();
+    await beat(page, 2500);
+  });
+
+  await feature("11-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
     await signIn(page, user);
     await typeInto(page.getByLabel("GitHub repository address"), "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
     await page.getByRole("button", { name: "Import repository" }).click();
