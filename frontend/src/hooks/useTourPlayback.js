@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { presenterFor } from "../../../shared/tour-schema.js";
+import { sanitizeAnnotations } from "../lib/annotations.js";
 import { backend } from "../lib/backend.js";
 import { playableRecording } from "../lib/recordings.js";
 
@@ -11,7 +12,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 //
 // status: "loading", "ready", "missing", "error"
 export default function useTourPlayback(tourId) {
-  const [state, setState] = useState({ status: "loading", title: "", content: null, diagrams: new Map(), transcripts: new Map(), files: new Map() });
+  const [state, setState] = useState({ status: "loading", title: "", content: null, diagrams: new Map(), transcripts: new Map(), annotations: new Map(), files: new Map() });
   const [media, setMedia] = useState({});
   const requested = useRef(new Set());
   const releases = useRef([]);
@@ -29,12 +30,13 @@ export default function useTourPlayback(tourId) {
       const scenes = draft.data.content.scenes ?? [];
       const diagramIds = [...new Set(scenes.map((scene) => scene.diagram_id).filter(Boolean))];
       const recordingIds = [...new Set(scenes.map((scene) => scene.recording?.id).filter(Boolean))];
-      const [diagrams, transcripts] = await Promise.all([
+      const [diagrams, transcripts, annotations] = await Promise.all([
         diagramIds.length ? backend.from("diagrams").select("id,snapshot_id,content").in("id", diagramIds) : { data: [], error: null },
         recordingIds.length ? backend.from("transcripts").select("recording_id,segments").in("recording_id", recordingIds) : { data: [], error: null },
+        recordingIds.length ? backend.from("recording_annotations").select("recording_id,data").in("recording_id", recordingIds) : { data: [], error: null },
       ]);
       if (stale) return;
-      if (diagrams.error || transcripts.error) return setState((s) => ({ ...s, status: "error" }));
+      if (diagrams.error || transcripts.error || annotations.error) return setState((s) => ({ ...s, status: "error" }));
       // The files the diagrams point at, so the code inspector knows each file's language and length.
       const snapshotIds = [...new Set(diagrams.data.map((row) => row.snapshot_id))];
       const paths = [...new Set(diagrams.data.flatMap((row) => row.content.nodes.flatMap((node) => node.references.map((reference) => reference.path))))];
@@ -48,6 +50,7 @@ export default function useTourPlayback(tourId) {
         diagrams: new Map(diagrams.data.map((row) => [row.id, { content: row.content, snapshotId: row.snapshot_id }])),
         files: new Map(fileRows.data.map((row) => [`${row.snapshot_id}:${row.path}`, row])),
         transcripts: new Map(transcripts.data.map((row) => [row.recording_id, row.segments])),
+        annotations: new Map(annotations.data.map((row) => [row.recording_id, sanitizeAnnotations(row.data)])),
       });
     })();
     return () => {
@@ -92,6 +95,7 @@ export default function useTourPlayback(tourId) {
       layout: presenterFor(state.content, scene),
       highlights: scene.highlights ?? [],
       segments: scene.recording ? (state.transcripts.get(scene.recording.id) ?? []) : [],
+      annotations: scene.recording ? (state.annotations.get(scene.recording.id) ?? []) : [],
       media: scene.recording ? (media[scene.recording.id] ?? { status: "loading" }) : { status: "none" },
     }));
   }, [state, media]);

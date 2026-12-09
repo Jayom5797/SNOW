@@ -1475,3 +1475,19 @@
 .public-tour__meta { margin: 0 0 12px; color: var(--color-muted); font-size: 14px; }
 .public-tour .player__head h2 { font-size: 28px; }
 @media (max-width: 560px) { .public-tour { padding: 16px 12px 48px; } }
+/* The presenter's pointer, ripples and pen, and the sheet that records them */
+.stage__diagram { position: relative; }
+.annotations { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }
+.annotations__strokes { position: absolute; inset: 0; width: 100%; height: 100%; }
+.annotations__pointer { position: absolute; width: 18px; height: 18px; margin: -9px 0 0 -9px; border-radius: 50%; background: #ff3b30; border: 2px solid #fff; box-shadow: 0 0 14px #ff3b30cc; }
+.annotations__click { position: absolute; width: 56px; height: 56px; border-radius: 50%; border: 3px solid #ff3b30; }
+.capture { position: absolute; inset: 0; z-index: 5; touch-action: auto; }
+.capture--on { cursor: crosshair; touch-action: none; }
+.capture--on.capture--pen { cursor: cell; }
+.pointing { margin: 0 0 8px; padding: 10px 14px; border: 1px solid var(--color-line); border-radius: 12px; }
+.pointing legend { padding: 0 6px; font-weight: 600; }
+.pointing__check, .pointing__tools label { display: flex; min-height: 44px; align-items: center; gap: 10px; cursor: pointer; }
+.pointing__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+.pointing input[type="checkbox"], .pointing input[type="radio"] { width: 20px; height: 20px; accent-color: var(--color-flame); }
+.pointing select { min-height: 44px; padding: 8px 12px; border: 1px solid #ece4d426; border-radius: 10px; background: var(--color-ink); color: var(--color-text); font: inherit; font-size: 16px; }
+.pointing :focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }

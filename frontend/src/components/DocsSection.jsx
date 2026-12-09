@@ -113,6 +113,10 @@ export default function DocsSection() {
                   <li>A written transcript for each recording, in English, that you can correct line by line</li>
                   <li>Highlights: while the narration plays, the part of the diagram you are talking about stands out</li>
                   <li>
+                    Pointing: while you record, your mouse pointer, your clicks and anything you draw with the pen on the diagram are recorded and
+                    replayed in step with your voice. Viewers can hide them
+                  </li>
+                  <li>
                     The tour player: narration, captions, the line being spoken, highlights, a scene list, speed control and keyboard shortcuts
                   </li>
                   <li>

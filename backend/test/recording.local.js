@@ -337,7 +337,7 @@ try {
   const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("No sideways scrolling on a 360px phone while recording", overflow <= 0, `overflow ${overflow}px`);
   const small = await mobile.evaluate(() =>
-    [...document.querySelectorAll(".scene-editor button, .scene-editor a, .scene-editor input:not([type=hidden]), .scene-editor select")]
+    [...document.querySelectorAll(".scene-editor button, .scene-editor a, .scene-editor input:not([type=hidden]):not([type=checkbox]):not([type=radio]), .scene-editor select, .scene-editor .pointing label")]
       .filter((el) => el.offsetParent !== null && !el.closest(".visually-hidden") && !el.closest(".react-flow"))
       .map((el) => ({ name: (el.textContent?.trim() || el.getAttribute("aria-label") || el.id).slice(0, 24), height: Math.round(el.getBoundingClientRect().height) }))
       .filter((item) => item.height < 44),

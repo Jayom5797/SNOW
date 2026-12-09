@@ -213,5 +213,8 @@ export default function useRecorder() {
     [],
   );
 
-  return { state, stream, take, level, open, record, stop, discard, close, setPhase };
+  // Milliseconds since the take began, for stamping the pointer events.
+  const getElapsedMs = useCallback(() => Date.now() - refs.current.startedAt, []);
+
+  return { state, stream, take, level, open, record, stop, discard, close, setPhase, getElapsedMs };
 }

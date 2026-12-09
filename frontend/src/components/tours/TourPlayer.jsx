@@ -3,6 +3,7 @@ import useMediaClock from "../../hooks/useMediaClock.js";
 import { loadInspectorState, defaultRect, clampRect, nodesWithCode, referencesFor, saveInspectorState } from "../../lib/inspector.js";
 import { SPEEDS, activeHighlight, activeSegmentIndex, neighbour } from "../../lib/playback.js";
 import { formatClock } from "../../lib/recorder.js";
+import AnnotationLayer from "./AnnotationLayer.jsx";
 import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
 import PresenterFrame from "./PresenterFrame.jsx";
@@ -39,6 +40,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const [element, setElement] = useState(null);
   const [captions, setCaptions] = useState(true);
   const [autoNext, setAutoNext] = useState(true);
+  const [showPointer, setShowPointer] = useState(true);
   const [speed, setSpeed] = useState(1);
   const wantPlay = useRef(false);
   const compact = useCompact();
@@ -210,6 +212,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
           <div className="player__stage" tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
             <PresenterFrame layout={scene.layout} face={face}>
               <DiagramPreview diagram={scene.diagram} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
+              {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>
             {captions && caption && hasMedia ? (
               <p className="player__caption" data-testid="caption" aria-hidden="true">
@@ -252,6 +255,11 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
             <button type="button" className="auth-button auth-button--ghost" aria-pressed={captions} onClick={() => setCaptions((on) => !on)}>
               Captions {captions ? "on" : "off"}
             </button>
+            {scene.annotations?.length ? (
+              <button type="button" className="auth-button auth-button--ghost" aria-pressed={showPointer} onClick={() => setShowPointer((on) => !on)}>
+                Presenter's pointer {showPointer ? "on" : "off"}
+              </button>
+            ) : null}
             <div className="auth-field">
               <label htmlFor="player-speed">Speed</label>
               <select id="player-speed" value={speed} onChange={(event) => setSpeed(Number(event.target.value))}>

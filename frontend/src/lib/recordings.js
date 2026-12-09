@@ -11,16 +11,22 @@ export async function saveRecording({ tourId, sceneKey, blob, kind, mime, durati
   const started = await apiFetch("/api/recordings", { method: "POST", body: { tourId, sceneKey, kind, mime, size: blob.size } });
   if (!started.ok) return { ok: false, message: started.data?.error ?? "The recording couldn't be started. Try again." };
   const { id, upload } = started.data;
+  // Sending the same file to the same address again is harmless, so a dropped connection or a
+  // server error is retried before the take is given up on.
   let sent;
-  if (upload.direct) {
-    try {
-      const response = await fetch(upload.url, { method: upload.method, headers: upload.headers, body: blob });
-      sent = { ok: response.ok };
-    } catch {
-      sent = { ok: false, offline: true };
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    if (upload.direct) {
+      try {
+        const response = await fetch(upload.url, { method: upload.method, headers: upload.headers, body: blob });
+        sent = { ok: response.ok, status: response.status };
+      } catch {
+        sent = { ok: false, offline: true, status: 0 };
+      }
+    } else {
+      sent = await apiUpload(upload.url, blob, upload.headers);
     }
-  } else {
-    sent = await apiUpload(upload.url, blob, upload.headers);
+    if (sent.ok || (sent.status !== 0 && sent.status < 500)) break;
+    await new Promise((resolve) => setTimeout(resolve, 400 * (attempt + 1)));
   }
   if (!sent.ok) {
     await apiFetch(`/api/recordings/${id}`, { method: "DELETE" });
