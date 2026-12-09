@@ -243,6 +243,9 @@ try {
   await page.getByTestId("existing-recording").waitFor({ timeout: 60000 });
   await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
   check("A take is uploaded to real storage and saved on the scene", (await page.getByTestId("existing-recording").innerText()).includes("audio only"));
+  // The test tone has no speech, so the real Amazon Transcribe run ends with a clear message.
+  await page.getByText(/No speech was found in this recording/).waitFor({ timeout: 90000 });
+  check("A recording with no speech gets a clear message instead of an empty transcript", (await page.getByRole("button", { name: "Try again" }).count()) >= 1);
   await page.reload();
   await page.getByRole("button", { name: "Play Recording" }).waitFor({ timeout: 30000 });
   await page.getByRole("button", { name: "Play Recording" }).click();
