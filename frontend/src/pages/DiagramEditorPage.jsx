@@ -313,8 +313,7 @@ function DiagramEditor({ diagramId }) {
             onConnect={connectByDrag}
             onPaneClick={() => setSelected(null)}
             deleteKeyCode={null}
-            proOptions={{ hideAttribution: true }}
-          >
+              >
             <Background />
             <Controls showInteractive={false} />
           </ReactFlow>

@@ -4,14 +4,23 @@ import { useMemo } from "react";
 
 // A read-only picture of a diagram, for showing it next to a recording. It can't be dragged or
 // edited. The same component is meant to draw the diagram in the tour player.
-export default function DiagramPreview({ diagram, label = "Diagram" }) {
-  const nodes = useMemo(() => (diagram?.nodes ?? []).map((node) => ({ id: node.key, position: { x: node.x, y: node.y }, data: { label: node.label }, draggable: false, selectable: false, connectable: false })), [diagram]);
-  const edges = useMemo(() => (diagram?.edges ?? []).map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" } })), [diagram]);
+// `highlight` is { nodes: [key], edges: [key] } or null. With one, those parts stand out and the
+// rest dims, which is how the narration points at what it is talking about.
+export default function DiagramPreview({ diagram, label = "Diagram", highlight = null }) {
+  const lit = highlight && (highlight.nodes.length > 0 || highlight.edges.length > 0) ? highlight : null;
+  const nodes = useMemo(
+    () => (diagram?.nodes ?? []).map((node) => ({ id: node.key, position: { x: node.x, y: node.y }, data: { label: node.label }, draggable: false, selectable: false, connectable: false, className: lit ? (lit.nodes.includes(node.key) ? "node-on" : "node-dim") : undefined })),
+    [diagram, lit],
+  );
+  const edges = useMemo(
+    () => (diagram?.edges ?? []).map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" }, className: lit ? (lit.edges.includes(edge.key) ? "edge-on" : "edge-dim") : undefined, animated: Boolean(lit?.edges.includes(edge.key)) })),
+    [diagram, lit],
+  );
   if (!diagram || nodes.length === 0) {
     return <p className="diagram-preview__empty">This diagram has no nodes yet.</p>;
   }
   return (
-    <div className="diagram-preview" role="img" aria-label={`${label}: ${nodes.map((node) => node.data.label).join(", ")}`}>
+    <div className="diagram-preview" data-highlighting={lit ? "true" : "false"} role="img" aria-label={`${label}: ${nodes.map((node) => node.data.label).join(", ")}`}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -25,7 +34,6 @@ export default function DiagramPreview({ diagram, label = "Diagram" }) {
         zoomOnPinch={false}
         zoomOnDoubleClick={false}
         preventScrolling={false}
-        proOptions={{ hideAttribution: true }}
       >
         <Background />
       </ReactFlow>
