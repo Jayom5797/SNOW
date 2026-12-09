@@ -19,7 +19,7 @@ function Preview({ tourId }) {
       <p className="acct-note">
         This is a preview of your draft, visible only to you. <Link to={`/tours/${tourId}`}>Back to editing</Link>
       </p>
-      <TourPlayer title={playback.title} scenes={playback.scenes} onSceneShown={playback.loadMedia} />
+      <TourPlayer title={playback.title} tourKey={tourId} scenes={playback.scenes} files={playback.files} onSceneShown={playback.loadMedia} />
     </>
   );
 }

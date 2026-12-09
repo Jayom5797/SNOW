@@ -102,6 +102,20 @@ export default function DocsSection() {
                     Importing a public GitHub repository, with limits of 5,000 text files, 1 MB per file and 100 MB of text in total (binary files do not count)
                   </li>
                   <li>Tours: create one on an imported repository, add, rename, reorder and delete scenes, with changes saved as you type</li>
+                  <li>
+                    A <Link to="/diagrams">diagram library</Link>: draw a diagram once, point its nodes at exact lines of code, and reuse it in
+                    as many scenes as you like, or copy it for one scene
+                  </li>
+                  <li>
+                    Recording a scene in the browser, with your microphone or with your microphone and camera. You choose where your face appears
+                    (shape, corner or beside the diagram, and size), and can change it after recording
+                  </li>
+                  <li>A written transcript for each recording, in English, that you can correct line by line</li>
+                  <li>Highlights: while the narration plays, the part of the diagram you are talking about stands out</li>
+                  <li>
+                    The tour player: narration, captions, the line being spoken, highlights, a scene list, speed control and keyboard shortcuts. Today
+                    only you can open it, as a preview of your draft
+                  </li>
                   <li>A file browser and a read-only, syntax-colored code view for imported repositories</li>
                   <li>Images from the repository (PNG, JPG, GIF and WebP, up to 4 MB each) are kept and shown as pictures</li>
                   <li>Python analysis: functions, classes, methods, imports and the calls between them</li>
@@ -112,9 +126,10 @@ export default function DocsSection() {
                 <h4>Not built yet</h4>
                 <ul>
                   <li>Import links and exact call links for languages other than Python</li>
-                  <li>The diagram editor, recording and transcription inside a scene</li>
-                  <li>The tour player and the code panel</li>
-                  <li>The three agents</li>
+                  <li>The code panel that opens the real code behind a node while a viewer watches</li>
+                  <li>Publishing a tour as a version that cannot be edited, and a public page for viewers without an account</li>
+                  <li>The three agents, and narration written by an AI voice</li>
+                  <li>Viewer confusion markers and questions</li>
                 </ul>
               </div>
             </div>

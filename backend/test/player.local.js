@@ -5,8 +5,8 @@
 // scene page (audio for scene 1, camera for scene 2), adds highlights with the editor, then
 // watches the tour in the player: highlights, captions, transcript, scene navigation, the
 // keyboard, speed, automatic next scene, and a 360px phone. It deletes everything it made.
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { resolve } from "node:path";
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { createClient } from "@aws-amplifygen3/backend-client-js";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
@@ -80,7 +80,26 @@ try {
   const stranger = await makeUser("b");
   const repo = must(await service.from("repositories").insert({ owner_id: user.id, github_owner: "player", github_name: `demo-${run}` }).select("id").single(), "repo");
   const snap = must(await service.from("snapshots").insert({ repository_id: repo.id, owner_id: user.id, commit_sha: "f".repeat(40), status: "ready", completed_at: new Date().toISOString() }).select("id").single(), "snapshot");
-  const content = { nodes: [{ key: "node-1", label: "Upload API", x: 0, y: 0, references: [] }, { key: "node-2", label: "Cleaner", x: 260, y: 0, references: [] }], edges: [{ key: "edge-1", from: "node-1", to: "node-2", label: "rows" }] };
+  const MAIN_PY = ["import os", "", "def upload(path):", "    data = open(path).read()", "    return clean(data)", "", "class Cleaner:", "    def run(self, rows):", "        return [r.strip() for r in rows]", "", "VALUE = 1", ""].join("\n");
+  const UTIL_PY = ["def clean(data):", "    return data.strip()", ""].join("\n");
+  const content = {
+    nodes: [
+      { key: "node-1", label: "Upload API", x: 0, y: 0, references: [{ path: "app/main.py", start_line: 3, end_line: 5, symbol: "app.main.upload" }, { path: "app/util.py", start_line: 1, end_line: 2 }] },
+      { key: "node-2", label: "Cleaner", x: 260, y: 0, references: [{ path: "app/main.py", start_line: 7, end_line: 9 }, { path: "gone/missing.py", start_line: 1, end_line: 1 }] },
+    ],
+    edges: [{ key: "edge-1", from: "node-1", to: "node-2", label: "rows" }] };
+  must(
+    await service.from("snapshot_files").insert([
+      { snapshot_id: snap.id, owner_id: user.id, path: "app/main.py", language: "python", support_level: "deep", size_bytes: MAIN_PY.length, line_count: 12 },
+      { snapshot_id: snap.id, owner_id: user.id, path: "app/util.py", language: "python", support_level: "deep", size_bytes: UTIL_PY.length, line_count: 3 },
+    ]),
+    "files",
+  );
+  for (const [path, text] of [["app/main.py", MAIN_PY], ["app/util.py", UTIL_PY]]) {
+    const full = resolve(storageRoot, "snapshots", snap.id, path);
+    mkdirSync(dirname(full), { recursive: true });
+    writeFileSync(full, text);
+  }
   const diagram = must(await service.from("diagrams").insert({ owner_id: user.id, repository_id: repo.id, snapshot_id: snap.id, name: "Upload flow", content }).select("id").single(), "diagram");
   const tour = must(await service.from("tours").insert({ owner_id: user.id, repository_id: repo.id, title: "Player tour" }).select("id").single(), "tour");
   const scene = (key, title, diagram_id) => ({ key, title, notes: "", recording: null, diagram_id, highlights: [] });
@@ -228,6 +247,87 @@ try {
   await page.locator(".player__scenes button").first().click();
   await page.getByText("Scene 1 of 3: Upload").waitFor();
 
+  // The code inspector ---------------------------------------------------------------------------------------------------
+  await page.getByRole("button", { name: "Previous scene" }).click().catch(() => {});
+  await page.getByText("Scene 1 of 3: Upload").waitFor();
+  const codeButtons = page.locator(".player__code button");
+  await codeButtons.first().waitFor();
+  check("The player lists the nodes that have code, with how many references each", (await codeButtons.allInnerTexts()).join(" | ").replace(/\s+/g, " ") === "Upload API 2 references | Cleaner 2 references");
+  check("Nothing is open before the viewer asks", (await page.getByTestId("inspector").count()) === 0);
+  await page.getByRole("button", { name: "Play", exact: true }).click();
+  await codeButtons.first().click();
+  const inspector = page.getByTestId("inspector");
+  await inspector.waitFor();
+  check("Choosing a node opens the inspector docked beside the player", (await inspector.getAttribute("data-mode")) === "docked" && (await page.locator(".player__side [data-testid=inspector]").count()) === 1);
+  await page.getByText("def upload(path):").first().waitFor();
+  check("It shows the referenced file with exactly the referenced lines marked", (await page.locator(".inspector .code-line[data-active='true']").count()) === 3);
+  check("It says which reference this is", (await page.getByTestId("inspector-position").innerText()) === "1 of 2");
+  check("The narration keeps playing while the code is open", (await page.evaluate(() => !document.querySelector("audio").paused)) === true);
+  await page.getByRole("button", { name: "Next code reference" }).click();
+  await page.getByText("def clean(data):").first().waitFor();
+  check("Next shows the node's second reference", (await page.getByTestId("inspector-position").innerText()) === "2 of 2");
+  await page.getByRole("button", { name: "Next code reference" }).click();
+  check("Next wraps around to the first", (await page.getByTestId("inspector-position").innerText()) === "1 of 2");
+  await page.getByRole("button", { name: "Previous code reference" }).click();
+  await page.getByRole("button", { name: "Float" }).click();
+  check("Float turns it into a window over the page", (await inspector.getAttribute("data-mode")) === "floating" && (await inspector.evaluate((el) => getComputedStyle(el).position)) === "fixed");
+  const first = await inspector.boundingBox();
+  const bar = page.locator(".inspector__bar");
+  const barBox = await bar.boundingBox();
+  await page.mouse.move(barBox.x + 40, barBox.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(barBox.x - 160, barBox.y - 100, { steps: 8 });
+  await page.mouse.up();
+  const moved = await inspector.boundingBox();
+  check("The window can be dragged by its title bar", Math.abs(moved.x - first.x) > 100 && moved.y < first.y - 60, `${first.x},${first.y} to ${moved.x},${moved.y}`);
+  const grip = await page.locator(".inspector__grip").boundingBox();
+  await page.mouse.move(grip.x + 10, grip.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(grip.x + 90, grip.y + 70, { steps: 8 });
+  await page.mouse.up();
+  const resized = await inspector.boundingBox();
+  check("The window can be resized by its corner", resized.width > moved.width + 40 && resized.height > moved.height + 30, `${moved.width}x${moved.height} to ${resized.width}x${resized.height}`);
+  await page.locator(".inspector__bar h3").focus();
+  await page.keyboard.press("ArrowLeft");
+  const nudged = await inspector.boundingBox();
+  check("The arrow keys move the window from the keyboard", Math.abs(nudged.x - (resized.x - 16)) <= 1, `${resized.x} to ${nudged.x}`);
+  await page.keyboard.press("Shift+ArrowDown");
+  check("Shift with the arrows resizes it", (await inspector.boundingBox()).height > nudged.height + 10);
+  const remembered = await inspector.boundingBox();
+  await page.getByRole("button", { name: "Maximize" }).click();
+  const big = await inspector.boundingBox();
+  check("Maximize fills nearly the whole screen", big.width > 1200 && big.height > 940, `${big.width}x${big.height}`);
+  await page.getByRole("button", { name: "Float" }).click();
+  const placed = await inspector.boundingBox();
+  check("Going back to a window keeps its place and size", Math.abs(placed.x - remembered.x) <= 1 && Math.abs(placed.width - remembered.width) <= 1, `${JSON.stringify(remembered)} vs ${JSON.stringify(placed)}`);
+  await page.keyboard.press("Escape");
+  await inspector.waitFor({ state: "detached" });
+  check("Escape closes it, and focus returns to the button that opened it", (await page.evaluate(() => document.activeElement?.textContent ?? "")).includes("Upload API"), await page.evaluate(() => document.activeElement?.tagName + ":" + (document.activeElement?.textContent ?? "").slice(0, 40)));
+  // A node with a reference to a file that isn't in the commit.
+  await page.locator(".diagram-preview .react-flow__node", { hasText: "Cleaner" }).click();
+  await inspector.waitFor();
+  await page.getByText("def run(self, rows):").first().waitFor();
+  check("Clicking a node in the diagram opens its code, at the saved mode", (await inspector.getAttribute("data-mode")) === "floating" && (await page.locator(".inspector .code-line[data-active='true']").count()) === 3);
+  await page.getByRole("button", { name: "Next code reference" }).click();
+  await page.getByText(/gone\/missing\.py isn't in the imported commit/).waitFor();
+  check("A reference to a file that isn't in the commit is explained, not hidden", true);
+  // Coming back later: the same mode, place, and reference.
+  await page.getByRole("button", { name: "Close the code inspector" }).click();
+  await page.reload();
+  await page.getByTestId("player").waitFor();
+  await page.locator(".player__code button").nth(1).click();
+  await inspector.waitFor();
+  check("Reopening the same node resumes where the viewer left off", (await inspector.getAttribute("data-mode")) === "floating" && (await page.getByTestId("inspector-position").innerText()) === "2 of 2");
+  const resumed = await inspector.boundingBox();
+  check("The window comes back in the same place and size", Math.abs(resumed.x - placed.x) <= 2 && Math.abs(resumed.width - placed.width) <= 2);
+  // The floating window sits over the scene list, so choose the scene from the keyboard.
+  await page.locator(".player__scenes button").nth(2).focus();
+  await page.keyboard.press("Enter");
+  await page.getByText("Scene 3 of 3: No narration").waitFor();
+  check("Moving to a scene without that node closes the inspector", (await page.getByTestId("inspector").count()) === 0);
+  await page.locator(".player__scenes button").first().click();
+  await page.getByText("Scene 1 of 3: Upload").waitFor();
+
   // Empty tour, missing tour, other user ---------------------------------------------------------------------------------
   await page.goto(`${APP}/tours/${emptyTour.id}/preview`);
   await page.getByText("This tour has no scenes yet.").waitFor();
@@ -251,6 +351,19 @@ try {
   await mobile.waitForTimeout(500);
   const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("No sideways scrolling on a 360px phone", overflow <= 0, `overflow ${overflow}px`);
+  await mobile.locator(".player__code button").first().click();
+  const sheet = mobile.getByTestId("inspector");
+  await sheet.waitFor();
+  await mobile.getByText("def upload(path):").first().waitFor();
+  const sheetBox = await sheet.boundingBox();
+  check("On a phone the inspector is a sheet along the bottom edge", (await sheet.getAttribute("data-mode")) === "sheet" && sheetBox.width >= 359 && sheetBox.y + sheetBox.height >= 739, JSON.stringify(sheetBox));
+  await mobile.getByRole("button", { name: "Taller" }).click();
+  await mobile.waitForTimeout(200);
+  check("Taller makes the sheet bigger", (await sheet.boundingBox()).height > sheetBox.height + 100);
+  const sheetSmall = await mobile.evaluate(() => [...document.querySelectorAll("[data-testid=inspector] button")].filter((el) => el.offsetParent !== null).map((el) => ({ name: el.textContent.trim(), height: Math.round(el.getBoundingClientRect().height) })).filter((item) => item.height < 44));
+  check("The sheet's buttons are at least 44px tall", sheetSmall.length === 0, sheetSmall.map((s) => `${s.name}:${s.height}`).join(", "));
+  check("The sheet adds no sideways scrolling", (await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0);
+  await mobile.getByRole("button", { name: "Close the code inspector" }).click();
   const small = await mobile.evaluate(() =>
     [...document.querySelectorAll(".player button, .player select, .player label.player__check, .player input:not([type=hidden]):not([type=checkbox]):not([type=radio])")]
       .filter((el) => el.offsetParent !== null && !el.closest(".visually-hidden") && !el.closest(".react-flow"))
@@ -262,7 +375,7 @@ try {
 
   check("The browser console showed no errors", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
 } catch (error) {
-  check("Player test completed", false, String(error.message).split("\n")[0]);
+  check("Player test completed", false, String(error.message).split("\n").slice(0, 3).join(" ").slice(0, 300));
   if (globalThis.__page && process.env.SHOTS_DIR) await globalThis.__page.screenshot({ path: `${process.env.SHOTS_DIR}/player-failure.png`, fullPage: true }).catch(() => {});
 } finally {
   await browser.close();
