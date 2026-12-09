@@ -452,7 +452,8 @@ try {
     await page.getByTestId("player").waitFor();
     await beat(page, 2000);
     await page.getByRole("button", { name: "Play", exact: true }).click();
-    await beat(page, 5000);
+    await beat(page, 3000);
+    await page.locator(".player__scenes button").first().click();
     await page.locator(".player__code button").first().click();
     await beat(page, 3500);
     await page.keyboard.press("Escape");
