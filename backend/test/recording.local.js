@@ -141,6 +141,43 @@ try {
   check("The page shows the saved recording", (await page.getByTestId("existing-recording").innerText()).includes("audio only"));
   const firstId = rows[0].id;
 
+  // The transcript is written on its own after saving -----------------------------------------------------
+  await page.locator("[data-testid=transcript] textarea").first().waitFor({ timeout: 30000 });
+  check("Saving a recording writes its transcript without a click", true);
+  check("A local test transcript says it is placeholder text", (await page.getByText("This is placeholder text from a local test, not your speech.").count()) === 1);
+  const transcriptRows = async () => must(await service.from("transcripts").select("*").eq("recording_id", firstId), "transcripts");
+  let transcriptRow = (await transcriptRows())[0];
+  check("The transcript is stored for the recording, with a time for every word", transcriptRow?.engine === "local-test" && transcriptRow.words.length > 5 && transcriptRow.words.every((word) => Number.isInteger(word.s) && word.e >= word.s));
+  check("The page lists the segments with their start times", (await page.locator(".transcript__row").count()) === transcriptRow.segments.length && (await page.locator(".transcript__time").first().innerText()) === "0:00");
+  const firstSegment = page.locator(".transcript textarea").first();
+  const original = transcriptRow.segments[0];
+  await firstSegment.fill("Corrected wording for this line.");
+  await page.locator(".transcript__time").first().click();
+  await page.getByText("Saved", { exact: true }).first().waitFor();
+  transcriptRow = (await transcriptRows())[0];
+  check("A corrected line is saved, and the transcript is marked edited", transcriptRow.segments[0].text === "Corrected wording for this line." && transcriptRow.edited === true);
+  check("Correcting a line keeps its timing and the word list", transcriptRow.segments[0].start_ms === original.start_ms && transcriptRow.segments[0].end_ms === original.end_ms && transcriptRow.words.length > 5);
+  await firstSegment.fill("   ");
+  await page.locator(".transcript__time").first().click();
+  await page.getByText("A line can't be empty.").waitFor();
+  check("A line can't be emptied", (await transcriptRows())[0].segments[0].text === "Corrected wording for this line.");
+  const owner = createClient(url, KEY);
+  await owner.auth.signIn.email({ email: user.email, password: user.password });
+  const retimed = await owner.from("transcripts").update({ segments: transcriptRow.segments.map((segment, i) => (i === 0 ? { ...segment, start_ms: 5 } : segment)) }).eq("id", transcriptRow.id);
+  check("The database refuses a change to a segment's timing", Boolean(retimed.error), retimed.error?.code);
+  const rewords = await owner.from("transcripts").update({ words: [] }).eq("id", transcriptRow.id);
+  check("The database refuses to let a user change the word list", Boolean(rewords.error), rewords.error?.code);
+  const bOwner = createClient(url, KEY);
+  await bOwner.auth.signIn.email({ email: stranger.email, password: stranger.password });
+  const peek = await bOwner.from("transcripts").select("id").eq("id", transcriptRow.id);
+  check("Another user cannot read my transcript", !peek.error && peek.data.length === 0);
+  await page.reload();
+  await page.locator("[data-testid=transcript] textarea").first().waitFor();
+  check("After a reload the corrected text is still there", (await page.locator(".transcript textarea").first().inputValue()) === "Corrected wording for this line.");
+  await page.getByRole("button", { name: "Write the transcript again" }).click();
+  await page.waitForFunction(() => (() => { const box = document.querySelector(".transcript textarea"); return Boolean(box) && box.value !== "Corrected wording for this line."; })(), null, { timeout: 30000 });
+  check("Writing the transcript again replaces the corrections", (await transcriptRows())[0].edited === false);
+
   // It survives a reload and plays -----------------------------------------------------------------
   await page.reload();
   await page.getByTestId("existing-recording").waitFor();
@@ -173,6 +210,8 @@ try {
   check("A camera take is stored as video", rows.length === 1 && rows[0].kind === "video" && rows[0].mime.startsWith("video/") && first.recording?.kind === "video");
   check("Saving the new take removed the old recording's row and file", rows[0].id !== firstId && !existsSync(resolve(storageRoot, "recordings", rows[0].owner_id, firstId)));
   check("The new take's file is in storage", existsSync(fileFor(rows[0])));
+  const afterReplace = must(await service.from("transcripts").select("recording_id").eq("owner_id", user.id), "transcripts after replace");
+  check("Replacing the take dropped the old transcript, and the new take gets its own", afterReplace.length <= 1 && (afterReplace.length === 0 || afterReplace[0].recording_id === rows[0].id));
   check("The scene keeps its own face layout", first.presenter?.shape === "rounded" && first.presenter?.size === "large");
 
   // Layout can change after recording ---------------------------------------------------------------------
@@ -263,6 +302,9 @@ try {
   check("A format that isn't audio or video is refused", (await start(mine, { mime: "text/html" })).status === 400);
   const begun = await (await start(mine)).json();
   check("Starting a recording returns an id and an upload address", typeof begun.id === "string" && begun.upload?.method === "PUT");
+  check("Starting a transcript needs a sign-in", (await api("/api/jobs", null, { method: "POST", body: JSON.stringify({ type: "transcribe_scene", recordingId: begun.id }) })).status === 401);
+  check("Another user cannot start a transcript of my recording", (await api("/api/jobs", theirs, { method: "POST", body: JSON.stringify({ type: "transcribe_scene", recordingId: begun.id }) })).status === 404);
+  check("A transcript can't be started before the upload finished", (await api("/api/jobs", mine, { method: "POST", body: JSON.stringify({ type: "transcribe_scene", recordingId: begun.id }) })).status === 409);
   const early = await api(`/api/recordings/${begun.id}/complete`, mine, { method: "POST", body: JSON.stringify({ duration_ms: 1000 }) });
   check("Finishing a recording that was never uploaded is refused", early.status === 409);
   const notReady = await api(`/api/recordings/${begun.id}/url`, mine);

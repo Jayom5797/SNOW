@@ -88,6 +88,10 @@ export class WorkerStack extends Stack {
       new iam.PolicyStatement({ actions: ["amplifygen3:Connect"], resources: [props.backendBranchArn] }),
     );
 
+    // Turning a scene recording into text uses Amazon Transcribe's synchronous API. The action
+    // has no resource to name, so it is allowed on "*". It reads the audio from this bucket with
+    // the worker's own S3 access (granted above).
+    worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:TranscribeAudio"], resources: ["*"] }));
     // The worker starts when the app writes a job file. It never reacts to its own results.
     bucket.addEventNotification(s3.EventType.OBJECT_CREATED, new s3n.LambdaDestination(worker), {
       prefix: "jobs/",
