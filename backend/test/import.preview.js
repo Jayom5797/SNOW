@@ -43,13 +43,13 @@ function check(name, pass, detail = "") {
   console.log(`${pass ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
 }
 
-const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
 try {
   const created = await admin.createUser({ email, password, name: "Import E2E", data: { emailVerified: true } });
   if (created.error) throw new Error(`createUser: ${created.error.message}`);
   userId = (created.data.user ?? created.data).id;
 
-  const context = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone", "camera"] });
   const page = await context.newPage();
   lastPage = page;
   page.on("response", async (response) => {
@@ -232,6 +232,28 @@ try {
   await page.getByRole("button", { name: "Use this diagram" }).click();
   await page.getByText("Used in 2 scenes, so changes to it apply to all of them.").waitFor({ timeout: 20000 });
   check("One diagram is reused in a second scene", true);
+  // Recording: confirm the diagram, record two seconds of a test tone, save it to real storage, play it back after a reload.
+  await page.getByRole("button", { name: "Confirm the diagram" }).click();
+  await page.getByTestId("confirmed").waitFor({ timeout: 20000 });
+  await page.getByRole("button", { name: "Turn on microphone", exact: true }).click();
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await new Promise((done) => setTimeout(done, 2200));
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await page.getByRole("button", { name: "Save this recording" }).click();
+  await page.getByTestId("existing-recording").waitFor({ timeout: 60000 });
+  await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
+  check("A take is uploaded to real storage and saved on the scene", (await page.getByTestId("existing-recording").innerText()).includes("audio only"));
+  await page.reload();
+  await page.getByRole("button", { name: "Play Recording" }).waitFor({ timeout: 30000 });
+  await page.getByRole("button", { name: "Play Recording" }).click();
+  await page.getByRole("button", { name: "Pause Recording" }).waitFor({ timeout: 10000 });
+  check("After a reload the saved recording plays from a signed storage address", true);
+  await page.getByRole("button", { name: "Pause Recording" }).click();
+  await page.getByRole("button", { name: "Delete this recording" }).click();
+  await page.getByRole("button", { name: "Delete the recording" }).click();
+  await page.getByRole("button", { name: "Turn on microphone", exact: true }).waitFor({ timeout: 20000 });
+  await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
+  check("A recording can be deleted", (await page.getByTestId("existing-recording").count()) === 0);
   await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
   await page.getByRole("link", { name: "How an uploaded CSV becomes a report" }).waitFor();
   await page.getByRole("button", { name: "Delete How an uploaded CSV becomes a report" }).click();
