@@ -205,3 +205,12 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - The user is not happy with the scene creation and diagram editor. Decision: finish the whole project first (tasks 7, 8, 11 to 14, then 15 onward), and polish the diagram editor afterwards. It is listed as task 33a in tasks.md. Ask what exactly feels wrong before redoing it. Do not spend time on diagram polish before then.
 - Sample videos: `npm run record-samples -w backend` (local stack up) writes one `.webm` per feature into `sample/` (untracked). Add a section to `backend/test/record-samples.local.js` for each new feature.
 - `aws amplifygen3 local run` must be running for the local tests and videos (port 3000). It had stopped once; restart it in the background.
+
+## 19. Update 2026-12-09: plan changes agreed with the user (build in this order)
+
+1. Task 6a diagram library (per repository, scenes point at `diagram_id`, publish freezes copies), then task 7 recording with the confirm-diagram step and optional camera (shape, corner, size, mirror; layout applied by the player).
+2. Tasks 8, 11, 12, 13, 14: the finished hand-made tour (fallback).
+3. Agent work: 15, 16, 16a (AI diagram generation), 17, 18, 20, 20a (chat to tour), 20b (AI narration with Amazon Polly voice, speech marks, stylized viseme-driven avatar, labeled AI), 20c optional photo portrait.
+4. Decided NOT to build: photoreal talking video of a real person, voice cloning.
+5. Cut first if the schedule slips: tasks 25, 27, 28, 29. The pilot (31) stays.
+6. Verified 2026-12-09: Amazon Polly speech marks (word, sentence, viseme) exist for neural, long-form and standard engines. Per-voice viseme support is still to check. The diagram-design skill (github.com/cathrynlavery/diagram-design) is MIT licensed, so its design rules can be reused with the copyright notice kept; it is an agent skill that writes static HTML and SVG, not a runtime library. Use it for the diagram theme in task 33a.
