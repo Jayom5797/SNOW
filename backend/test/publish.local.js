@@ -67,13 +67,14 @@ try {
   const snap = must(await service.from("snapshots").insert({ repository_id: repo.id, owner_id: user.id, commit_sha: "c".repeat(40), status: "ready", completed_at: new Date().toISOString() }).select("id").single(), "snapshot");
   const MAIN_PY = ["import os", "", "def upload(path):", "    data = open(path).read()", "    return clean(data)", "", "class Cleaner:", "    def run(self, rows):", "        return rows", ""].join("\n");
   const SECRET_PY = ["API_KEY = 'not for viewers'", ""].join("\n");
-  must(await service.from("snapshot_files").insert([{ snapshot_id: snap.id, owner_id: user.id, path: "app/main.py", language: "python", support_level: "deep", size_bytes: MAIN_PY.length, line_count: 10 }, { snapshot_id: snap.id, owner_id: user.id, path: "app/secret.py", language: "python", support_level: "deep", size_bytes: SECRET_PY.length, line_count: 2 }]), "files");
+  const fileRows = must(await service.from("snapshot_files").insert([{ snapshot_id: snap.id, owner_id: user.id, path: "app/main.py", language: "python", support_level: "deep", size_bytes: MAIN_PY.length, line_count: 10 }, { snapshot_id: snap.id, owner_id: user.id, path: "app/secret.py", language: "python", support_level: "deep", size_bytes: SECRET_PY.length, line_count: 2 }]).select("id,path"), "files");
+  must(await service.from("symbols").insert({ snapshot_id: snap.id, file_id: fileRows.find((row) => row.path === "app/main.py").id, owner_id: user.id, name: "upload", qualified_name: "app.main.upload", kind: "function", start_line: 3, end_line: 5 }), "symbol");
   for (const [path, text] of [["app/main.py", MAIN_PY], ["app/secret.py", SECRET_PY]]) {
     const full = resolve(storageRoot, "snapshots", snap.id, path);
     mkdirSync(dirname(full), { recursive: true });
     writeFileSync(full, text);
   }
-  const content = { nodes: [{ key: "node-1", label: "Upload API", x: 0, y: 0, references: [{ path: "app/main.py", start_line: 3, end_line: 5 }] }, { key: "node-2", label: "Cleaner", x: 260, y: 0, references: [] }], edges: [{ key: "edge-1", from: "node-1", to: "node-2" }] };
+  const content = { nodes: [{ key: "node-1", label: "Upload API", x: 0, y: 0, references: [{ path: "app/main.py", start_line: 3, end_line: 5 }] }, { key: "node-2", label: "Cleaner", x: 260, y: 0, references: [{ path: "app/main.py", start_line: 6, end_line: 6 }, { path: "app/main.py", start_line: 3, end_line: 9, symbol: "app.main.upload" }] }], edges: [{ key: "edge-1", from: "node-1", to: "node-2" }] };
   const diagram = must(await service.from("diagrams").insert({ owner_id: user.id, repository_id: repo.id, snapshot_id: snap.id, name: "Upload flow", content }).select("id").single(), "diagram");
   const tour = must(await service.from("tours").insert({ owner_id: user.id, repository_id: repo.id, title: "Shared tour" }).select("id,slug").single(), "tour");
   const scene = (key, title, diagram_id) => ({ key, title, notes: "", recording: null, diagram_id, highlights: [] });
@@ -109,6 +110,8 @@ try {
   await page.getByTestId("checks-warnings").waitFor();
   const warnings = await page.getByTestId("checks-warnings").innerText();
   check("Unfinished things are warnings, and publishing stays possible", warnings.includes("is not confirmed") && warnings.includes('"Second" has no diagram') && warnings.includes('"Upload" has no recording') && (await page.getByRole("button", { name: "Publish version 1" }).isEnabled()));
+  check("A reference at blank lines is warned about, naming the node and the file", warnings.includes('"Cleaner" in "Upload flow" (app/main.py, lines 6 to 6) points at blank lines.'));
+  check("A reference labelled with a symbol that sits elsewhere is warned about", warnings.includes("is labelled app.main.upload, but that is at lines 3 to 5."));
   check("A tour nobody has published says so, and shows no link", (await page.getByText("This tour hasn't been published.").count()) === 1 && (await page.getByTestId("publish-live").count()) === 0);
 
   // Record scene 1 so there is something to hear ----------------------------------------------------------------------

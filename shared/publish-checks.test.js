@@ -68,6 +68,25 @@ describe("checkBeforePublishing", () => {
     expect(messages(noDiagram.warnings)[0]).toMatch(/no diagram/);
   });
 
+  it("warns when a reference names a symbol that is elsewhere, or isn't in the file", () => {
+    const withSymbol = (extra) => new Map([["d1", diagram({ content: { nodes: [{ key: "n1", label: "Upload API", x: 0, y: 0, references: [{ path: "app/main.py", start_line: 3, end_line: 5, ...extra }] }], edges: [] } })]]);
+    const symbols = new Map([[`${SNAP}:app/main.py`, [{ qualified_name: "app.main.upload", start_line: 3, end_line: 5 }, { qualified_name: "app.main.other", start_line: 8, end_line: 9 }]]]);
+    expect(checkBeforePublishing(base({ diagrams: withSymbol({ symbol: "app.main.upload" }), symbols })).warnings).toEqual([]);
+    expect(messages(checkBeforePublishing(base({ diagrams: withSymbol({ symbol: "app.main.other" }), symbols })).warnings)[0]).toMatch(/labelled app\.main\.other, but that is at lines 8 to 9/);
+    expect(messages(checkBeforePublishing(base({ diagrams: withSymbol({ symbol: "app.main.gone" }), symbols })).warnings)[0]).toMatch(/labelled app\.main\.gone, which isn't in that file/);
+    expect(checkBeforePublishing(base({ diagrams: withSymbol({ symbol: "app.main.other" }) })).warnings).toEqual([]);
+  });
+
+  it("warns when a reference points at blank lines, or at a very long range", () => {
+    const text = ["import os", "", "def upload(path):", "", "", "", "x"];
+    const lines = new Map([[`${SNAP}:app/main.py`, text]]);
+    const at = (start_line, end_line) => new Map([["d1", diagram({ content: { nodes: [{ key: "n1", label: "Upload API", x: 0, y: 0, references: [{ path: "app/main.py", start_line, end_line }] }], edges: [] } })]]);
+    const files = new Map([[`${SNAP}:app/main.py`, { language: "python", line_count: 500 }]]);
+    expect(messages(checkBeforePublishing(base({ diagrams: at(4, 6), lines, files })).warnings)[0]).toMatch(/points at blank lines/);
+    expect(checkBeforePublishing(base({ diagrams: at(3, 4), lines, files })).warnings).toEqual([]);
+    expect(messages(checkBeforePublishing(base({ diagrams: at(1, 300), lines, files })).warnings)[0]).toMatch(/covers 300 lines/);
+  });
+
   it("warns about an unconfirmed or changed diagram, an empty diagram, and a different import", () => {
     expect(messages(checkBeforePublishing(base({ content: { scenes: [scene({ confirmed_revision: null })] } })).warnings)[0]).toMatch(/not confirmed, or changed after/);
     expect(messages(checkBeforePublishing(base({ content: { scenes: [scene({ confirmed_revision: 2 })] } })).warnings)[0]).toMatch(/not confirmed, or changed after/);
