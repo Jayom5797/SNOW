@@ -368,6 +368,13 @@ try {
     await beat(page, 1500);
     await page.getByLabel("Shape", { exact: true }).selectOption("rectangle");
     await beat(page, 2500);
+    // The transcript is written on its own after saving, and can be corrected line by line.
+    await page.locator("[data-testid=transcript] textarea").first().waitFor({ timeout: 30000 });
+    await page.getByTestId("transcript").scrollIntoViewIfNeeded();
+    await beat(page, 2000);
+    await typeInto(page.locator("[data-testid=transcript] textarea").first(), "The upload service accepts a CSV file.");
+    await page.locator(".transcript__time").first().click();
+    await beat(page, 2500);
   });
 
   await feature("08-highlights-and-player", "Point the narration at the diagram with highlights, then watch the tour in the player", async (page) => {
@@ -400,7 +407,37 @@ try {
     await beat(page, 2500);
   });
 
-  await feature("09-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
+  await feature("09-code-inspector", "Open the real code behind a diagram node while the narration plays", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}/preview`);
+    await page.getByTestId("player").waitFor();
+    await beat(page, 2000);
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await beat(page, 1500);
+    await page.locator(".player__code button").first().click();
+    await page.getByTestId("inspector").waitFor();
+    await page.getByText("def upload(path):").first().waitFor();
+    await beat(page, 3000);
+    await page.getByRole("button", { name: "Float" }).click();
+    await beat(page, 1500);
+    const bar = await page.locator(".inspector__bar").boundingBox();
+    await page.mouse.move(bar.x + 40, bar.y + 12);
+    await page.mouse.down();
+    await page.mouse.move(bar.x - 220, bar.y - 120, { steps: 25 });
+    await page.mouse.up();
+    await beat(page, 2000);
+    await page.getByRole("button", { name: "Maximize" }).click();
+    await beat(page, 2500);
+    await page.getByRole("button", { name: "Float" }).click();
+    await beat(page, 1500);
+    await page.keyboard.press("Escape");
+    await beat(page, 1500);
+    await page.locator(".diagram-preview .react-flow__node", { hasText: "Upload API" }).click();
+    await beat(page, 2500);
+  });
+
+  await feature("10-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
     await signIn(page, user);
     await typeInto(page.getByLabel("GitHub repository address"), "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
     await page.getByRole("button", { name: "Import repository" }).click();
