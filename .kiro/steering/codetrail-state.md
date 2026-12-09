@@ -237,3 +237,11 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 
 - Production has recording (main 888488a, e2e 45 of 45, CORS on both buckets). User decision: finish the core features first (tasks 8, 11, 12, 13, 14), then redo the dashboard (task 33b) in the Descript dashboard layout with the current color theme. Task 8 assumption until the user says otherwise: English only.
 
+
+## 23. Design resources given by the user on 2026-12-09 (use after the core features, in the dashboard redesign 33b, the polish 33a and AI narration 20b)
+
+- **Rules for design.md and for avoiding generic AI-looking UI:** https://github.com/miqdadbadjuber/anti-slop (user said to use it as confirmed; read it and write `design.md` from it before the redesign). Our own `antislop` skill still applies.
+- **Orbs for the AI bot avatar, loading states and voice indicator:** https://libraries.dev/orbs (task 20b avatar, loaders on transcript and import progress). Check its license before copying code.
+- **Page design:** https://www.scrolltide.co/ . **Components:** https://microkit.co/ . **Gradients:** https://feralui.dev/gradients . **Diagram resources:** https://github.com/cathrynlavery/diagram-design (MIT).
+- **Logo font:** https://freefontdl.com/sogea-font/ . This is a free-font download site: confirm the font's license allows use in a logo and on a public site before using it. Do not commit font files until that is confirmed.
+- Order stays: core features first (8 transcription now, then 11 player, 12 inspector, 13 publishing, 14 milestone), then 33b dashboard (Descript layout, current colors), 33a diagram polish, 20b AI narration.

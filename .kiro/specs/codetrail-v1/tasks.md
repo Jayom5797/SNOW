@@ -75,6 +75,7 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 ## Week 6 (Jan 12 to 15): Submission
 
 - [ ] 33b. DASHBOARD REDESIGN (requested 2026-12-09: "messy, congested, no clear instructions"). Make the dashboard a home with one next step: a "Start here" checklist (import a repository, draw a diagram, record a scene, publish), a Continue row for the last tour, tours and repositories as cards with status, account details moved to Profile. DESIGN DECISION (user, 2026-12-09): follow the Descript dashboard layout, https://www.saasui.design/pattern/dashboard/descript , with CodeTrail's current color theme (warm near-black, cream text, flame accent). Other references: Loom screens https://www.saasui.design/application/loom , empty states https://www.saasframe.io/blog/saas-empty-state-design-examples . Do it after the main features, before the demo video, since the demo shows this screen.
+- [ ] 33c. (resources given 2026-12-09, see section 23 of .kiro/steering/codetrail-state.md) Write design.md from the anti-slop repository, then apply it with the Descript-style dashboard (33b), orbs for the avatar, loaders and voice indicator, and a logo font only after its license is confirmed.
 - [ ] 34. Feature freeze; fix bugs from the pilot
 - [ ] 35. Demo video under 3 minutes
 - [ ] 36. Builder Center article of 500+ words with real pilot data and measured running cost
