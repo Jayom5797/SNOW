@@ -199,3 +199,9 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Tests:** frontend and shared 62, backend 25, `npm run test:tours-diagram -w backend` (31, local only, seeds files into `.local-storage`), tours-ui still 44.
 - **Not done:** narration-timed highlights (need recording, task 7). Not yet deployed or added to `import.preview.js`.
 - **Next:** task 7 recording, 8 transcription, 11 player, 12 Code Inspector, 13 publishing, 14 milestone.
+
+## 18. Update 2026-12-09: priorities changed, sample videos
+
+- The user is not happy with the scene creation and diagram editor. Decision: finish the whole project first (tasks 7, 8, 11 to 14, then 15 onward), and polish the diagram editor afterwards. It is listed as task 33a in tasks.md. Ask what exactly feels wrong before redoing it. Do not spend time on diagram polish before then.
+- Sample videos: `npm run record-samples -w backend` (local stack up) writes one `.webm` per feature into `sample/` (untracked). Add a section to `backend/test/record-samples.local.js` for each new feature.
+- `aws amplifygen3 local run` must be running for the local tests and videos (port 3000). It had stopped once; restart it in the background.

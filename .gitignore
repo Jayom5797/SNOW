@@ -28,3 +28,5 @@ Thumbs.db
 
 # Imported files kept on disk during local development
 .local-storage/
+
+sample/
