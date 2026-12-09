@@ -1,9 +1,10 @@
 // File storage for imported code: S3 in the cloud (BUCKET_NAME comes from the Amplify
 // S3 integration), a local folder in development. The API reads and writes with the app's
 // own AWS identity, never with anything from the browser.
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { dirname, resolve, sep } from "node:path";
-import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { DeleteObjectCommand, GetObjectCommand, HeadObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 
 const localDir = resolve(import.meta.dirname, "../../../.local-storage");
 
@@ -39,4 +40,59 @@ export async function getObject(key) {
   const full = resolve(localDir, key);
   if (!full.startsWith(localDir + sep)) throw new Error("Unsafe storage key.");
   return readFile(full);
+}
+
+// Recordings are too big to pass through the API (the platform caps a request at about 6 MB),
+// so the browser talks to S3 directly with short-lived addresses signed here. Each address
+// names one key, and an upload address also fixes the content type and exact size.
+const client = () => (s3 ??= new S3Client({ region: process.env.BUCKET_REGION }));
+export const UPLOAD_URL_SECONDS = 15 * 60;
+export const DOWNLOAD_URL_SECONDS = 60 * 60;
+export async function presignPut(key, contentType, size) {
+  assertSafeKey(key);
+  const command = new PutObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key, ContentType: contentType, ContentLength: size });
+  return getSignedUrl(client(), command, { expiresIn: UPLOAD_URL_SECONDS, signableHeaders: new Set(["content-type", "content-length"]) });
+}
+export async function presignGet(key) {
+  assertSafeKey(key);
+  return getSignedUrl(client(), new GetObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key }), { expiresIn: DOWNLOAD_URL_SECONDS });
+}
+/** The size of a stored object in bytes, or null if there is none. */
+export async function objectSize(key) {
+  assertSafeKey(key);
+  if (usesS3()) {
+    try {
+      const head = await client().send(new HeadObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key }));
+      return head.ContentLength ?? null;
+    } catch (error) {
+      if (error?.name === "NotFound" || error?.$metadata?.httpStatusCode === 404) return null;
+      throw error;
+    }
+  }
+  try {
+    return (await stat(localPathFor(key))).size;
+  } catch (error) {
+    if (error?.code === "ENOENT") return null;
+    throw error;
+  }
+}
+export async function deleteObject(key) {
+  assertSafeKey(key);
+  if (usesS3()) {
+    await client().send(new DeleteObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key }));
+    return;
+  }
+  await rm(localPathFor(key), { force: true });
+}
+/** Local development only: the file path for a key, checked to stay inside the storage folder. */
+export function localPathFor(key) {
+  assertSafeKey(key);
+  const full = resolve(localDir, key);
+  if (!full.startsWith(localDir + sep)) throw new Error("Unsafe storage key.");
+  return full;
+}
+export async function putLocalFile(key, body) {
+  const full = localPathFor(key);
+  await mkdir(dirname(full), { recursive: true });
+  await writeFile(full, body);
 }

@@ -16,6 +16,7 @@ new WorkerStack(app, "CodeTrailWorkerPreview", {
   backendBranchArn: "arn:aws:amplifygen3:us-east-1:025066242516:app/codetrail/environment/preview/branch/utsav",
   alertEmail,
   disposable: true,
+  allowedOrigins: ["https://preview-4jiy--codetrail.amplify.app"],
 });
 
 // Production worker: writes to the backend that `main` deploys. Its bucket and logs are
@@ -27,5 +28,6 @@ new WorkerStack(app, "CodeTrailWorkerProduction", {
   backendBranchArn: "arn:aws:amplifygen3:us-east-1:025066242516:app/codetrail/environment/production/branch/production",
   alertEmail,
   disposable: false,
+  allowedOrigins: ["https://codetrail.amplify.app"],
   terminationProtection: true,
 });

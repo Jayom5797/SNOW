@@ -312,6 +312,7 @@ try {
   check("An unused diagram can be deleted", (await libraryInDb()).length === 1);
   await page.getByRole("button", { name: "Copy Upload and cleaning flow" }).click();
   await page.waitForURL(/\/diagrams\/[0-9a-f-]{36}$/);
+  await page.getByRole("button", { name: "Add a node" }).waitFor();
   check("Copy in the library duplicates the diagram and opens it", (await libraryInDb()).length === 2 && (await page.getByLabel("Diagram name").inputValue()) === "Upload and cleaning flow copy");
   check("A copy made in the library is not used by any scene", (await page.locator(".editor__about").innerText()).includes("Not used in any scene yet."));
   await page.goto(`${APP}/diagrams`);

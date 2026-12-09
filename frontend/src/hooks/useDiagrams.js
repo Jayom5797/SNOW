@@ -12,7 +12,7 @@ export default function useDiagrams(repositoryId = null, enabled = true) {
     setState((current) => ({ ...current, status: "loading" }));
     let query = backend
       .from("diagrams")
-      .select("id,name,repository_id,snapshot_id,content,updated_at,repository:repositories!repository_id(github_owner,github_name)")
+      .select("id,name,repository_id,snapshot_id,content,revision,updated_at,repository:repositories!repository_id(github_owner,github_name)")
       .order("updated_at", { ascending: false })
       .limit(1000);
     if (repositoryId) query = query.eq("repository_id", repositoryId);

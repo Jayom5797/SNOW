@@ -5,6 +5,8 @@ import FormMessage from "../components/auth/FormMessage.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDraft from "../hooks/useDraft.js";
 import { backend } from "../lib/backend.js";
+import RecordPanel from "../components/tours/RecordPanel.jsx";
+import { presenterFor } from "../../../shared/tour-schema.js";
 import { createDiagram, duplicateDiagram } from "../lib/diagramLibrary.js";
 
 function SaveLine({ save, problems }) {
@@ -41,8 +43,7 @@ function useUsage(diagramId, refreshKey) {
   return usage;
 }
 
-function DiagramSection({ draft, scene, repositoryId, onAssign }) {
-  const library = useDiagrams(repositoryId);
+function DiagramSection({ draft, scene, repositoryId, library, onAssign }) {
   const [pick, setPick] = useState("");
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -172,9 +173,49 @@ function DiagramSection({ draft, scene, repositoryId, onAssign }) {
   );
 }
 
+// Confirming fixes the diagram the narration will be recorded against. The scene remembers the
+// diagram's revision at that moment, so a later change to the diagram is noticed.
+function ConfirmSection({ scene, diagram, onConfirm, onUnlock }) {
+  if (!scene.diagram_id) return <p className="acct-note">Choose a diagram above first.</p>;
+  if (!diagram) return <p className="acct-note">The diagram isn't available yet.</p>;
+  const nodes = diagram.content?.nodes?.length ?? 0;
+  if (nodes === 0) {
+    return (
+      <p className="acct-note">
+        This diagram has no nodes yet. <Link to={`/diagrams/${diagram.id}`}>Add some</Link>, then come back to confirm it.
+      </p>
+    );
+  }
+  if (scene.confirmed_revision === diagram.revision) {
+    return (
+      <div data-testid="confirmed">
+        <p role="status">Diagram confirmed. You can record this scene now.</p>
+        <button type="button" className="auth-button auth-button--ghost" onClick={onUnlock}>
+          Unlock to change the diagram
+        </button>
+      </div>
+    );
+  }
+  return (
+    <div>
+      {scene.confirmed_revision ? (
+        <p className="auth-message auth-message--error" role="alert">
+          The diagram changed after you confirmed it. Check it, then confirm it again. A recording made before the change may point at things that moved.
+        </p>
+      ) : (
+        <p className="acct-note">Confirm the diagram when it shows what you want to explain. Recording opens after that.</p>
+      )}
+      <button type="button" className="auth-button auth-button--primary" onClick={onConfirm}>
+        {scene.confirmed_revision ? "Confirm the diagram again" : "Confirm the diagram"}
+      </button>
+    </div>
+  );
+}
+
 function SceneEditor({ tourId, sceneKey }) {
   const draft = useDraft(tourId);
   const scene = draft.content?.scenes.find((candidate) => candidate.key === sceneKey) ?? null;
+  const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
 
   if (draft.status === "loading") return <p className="acct-notice" role="status">Loading the scene...</p>;
   if (draft.status === "missing" || draft.status === "error") {
@@ -199,8 +240,12 @@ function SceneEditor({ tourId, sceneKey }) {
     );
   }
 
-  const assign = (diagramId) =>
-    draft.edit((current) => ({ ...current, scenes: current.scenes.map((candidate) => (candidate.key === sceneKey ? { ...candidate, diagram_id: diagramId } : candidate)) }));
+  const changeScene = (apply) => draft.edit((current) => ({ ...current, scenes: current.scenes.map((candidate) => (candidate.key === sceneKey ? apply(candidate) : candidate)) }));
+  // A different diagram is a different thing to confirm.
+  const assign = (diagramId) => changeScene((candidate) => ({ ...candidate, diagram_id: diagramId, confirmed_revision: null }));
+  const diagram = library.diagrams.find((item) => item.id === scene.diagram_id) ?? null;
+  const confirmed = Boolean(diagram) && scene.confirmed_revision === diagram.revision;
+  const layout = presenterFor(draft.content, scene);
 
   return (
     <div className="scene-editor">
@@ -213,7 +258,34 @@ function SceneEditor({ tourId, sceneKey }) {
         <header className="acct-panel__head">
           <h2 id="scene-diagram-title">Diagram</h2>
         </header>
-        <DiagramSection draft={draft} scene={scene} repositoryId={draft.tour.repository_id} onAssign={assign} />
+        <DiagramSection draft={draft} scene={scene} repositoryId={draft.tour.repository_id} library={library} onAssign={assign} />
+      </section>
+      <section className="acct-panel" aria-labelledby="scene-confirm-title">
+        <header className="acct-panel__head">
+          <h2 id="scene-confirm-title">Confirm the diagram</h2>
+        </header>
+        <ConfirmSection scene={scene} diagram={diagram} onConfirm={() => changeScene((candidate) => ({ ...candidate, confirmed_revision: diagram.revision }))} onUnlock={() => changeScene((candidate) => ({ ...candidate, confirmed_revision: null }))} />
+      </section>
+      <section className="acct-panel" aria-labelledby="scene-record-title">
+        <header className="acct-panel__head">
+          <h2 id="scene-record-title">Record</h2>
+        </header>
+        {confirmed ? (
+          <RecordPanel
+            tourId={tourId}
+            scene={scene}
+            diagram={diagram}
+            layout={layout}
+            onLayout={(next) => changeScene((candidate) => ({ ...candidate, presenter: next }))}
+            onApplyLayoutToTour={() =>
+              draft.edit((current) => ({ ...current, presenter: layout, scenes: current.scenes.map(({ presenter: _own, ...rest }) => rest) }))
+            }
+            onSaved={(recording) => changeScene((candidate) => ({ ...candidate, recording }))}
+            onRemoved={() => changeScene((candidate) => ({ ...candidate, recording: null }))}
+          />
+        ) : (
+          <p className="acct-note">Recording opens after you confirm the diagram.</p>
+        )}
       </section>
     </div>
   );

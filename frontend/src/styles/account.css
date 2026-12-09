@@ -1306,3 +1306,55 @@
   .scene-editor__canvas { height: 360px; }
 }
 .scene-editor__head a { display: inline-flex; min-height: 44px; align-items: center; }
+
+/* Scene diagram choice, recording, and the face layout */
+.scene-diagram { display: flex; flex-direction: column; gap: 14px; }
+.scene-diagram__current h3 { margin: 0 0 4px; font-size: 18px; font-weight: 600; }
+.scene-diagram__current p { margin: 0 0 10px; color: var(--color-muted); }
+.scene-diagram__pick, .scene-diagram__new { display: grid; gap: 8px; max-width: 520px; }
+.scene-diagram select, .scene-diagram input[type="text"], .layout-controls select { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #ece4d426; border-radius: 10px; background: var(--color-ink); color: var(--color-text); font: inherit; font-size: 16px; }
+.scene-diagram .auth-button, .record-panel .auth-button, .layout-controls .auth-button { min-height: 44px; padding: 8px 14px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; }
+.record-panel { display: flex; flex-direction: column; gap: 16px; }
+.record-panel fieldset, .layout-controls { margin: 0; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: 12px; }
+.record-panel legend, .layout-controls legend { padding: 0 6px; font-weight: 600; }
+.record-panel__mode label, .layout-controls__check { display: flex; min-height: 44px; align-items: center; gap: 10px; cursor: pointer; }
+.record-panel__mode input, .layout-controls__check input { width: 20px; height: 20px; accent-color: var(--color-flame); }
+.layout-controls__grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 10px; margin: 8px 0; }
+.record-panel__meter { height: 8px; border-radius: 4px; background: #ece4d41a; overflow: hidden; }
+.record-panel__meter span { display: block; height: 100%; background: var(--color-flame); transition: width 80ms linear; }
+.record-panel__clock { margin: 0; font-variant-numeric: tabular-nums; }
+.record-panel :focus-visible, .recording-player :focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
+
+/* The stage: a diagram with a face drawn over it or beside it */
+.stage { position: relative; width: 100%; border: 1px solid var(--color-line); border-radius: 12px; overflow: hidden; background: #0c0c0b; }
+.stage--overlay .stage__diagram { height: 340px; }
+.stage--side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr); align-items: center; gap: 12px; padding-right: 12px; }
+.stage--side .stage__diagram { height: 340px; }
+.stage__diagram .diagram-preview { width: 100%; height: 100%; }
+.diagram-preview__empty { margin: 0; padding: 24px; color: var(--color-muted); }
+.stage__face { overflow: hidden; background: #000; border: 2px solid #ece4d440; }
+.stage__face video { display: block; width: 100%; height: 100%; object-fit: cover; }
+.stage__face[data-mirror="true"] video { transform: scaleX(-1); }
+.stage--overlay .stage__face { position: absolute; z-index: 5; margin: 14px; }
+.stage__face--small { width: 16%; min-width: 72px; }
+.stage__face--medium { width: 24%; min-width: 96px; }
+.stage__face--large { width: 34%; min-width: 120px; }
+.stage--side .stage__face--small { width: 60%; }
+.stage--side .stage__face--medium { width: 80%; }
+.stage--side .stage__face--large { width: 100%; }
+.stage__face--round { aspect-ratio: 1; border-radius: 50%; }
+.stage__face--rounded { aspect-ratio: 1; border-radius: 22%; }
+.stage__face--rectangle { aspect-ratio: 16 / 9; border-radius: 8px; }
+.stage--overlay .stage__face--top-left { top: 0; left: 0; }
+.stage--overlay .stage__face--top-right { top: 0; right: 0; }
+.stage--overlay .stage__face--bottom-left { bottom: 0; left: 0; }
+.stage--overlay .stage__face--bottom-right, .stage--overlay .stage__face--side { bottom: 0; right: 0; }
+.recording-player { display: flex; flex-direction: column; gap: 10px; }
+.recording-player__controls { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.recording-player__controls input[type="range"] { flex: 1 1 160px; min-height: 44px; accent-color: var(--color-flame); }
+.recording-player__time { font-variant-numeric: tabular-nums; color: var(--color-muted); }
+@media (max-width: 860px) {
+  .stage--overlay .stage__diagram, .stage--side .stage__diagram { height: 260px; }
+  .stage--side { grid-template-columns: minmax(0, 1fr); padding: 0 0 12px; }
+  .stage--side .stage__face { margin: 0 auto; }
+}

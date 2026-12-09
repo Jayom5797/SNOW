@@ -13,12 +13,14 @@
     "test:account": "node test/account.local.js",
     "test:tours": "node test/tours.local.js",
     "test:diagrams": "node test/diagrams.local.js",
+    "test:recording": "node test/recording.local.js",
     "test:tours-ui": "node test/tours-ui.local.js",
     "test:tours-diagram": "node test/tours-diagram.local.js",
     "record-samples": "node test/record-samples.local.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/s3-request-presigner": "^3.1187.0",
     "cors": "2.8.6",
     "dotenv": "18.0.10",
     "express": "5.3.0",
