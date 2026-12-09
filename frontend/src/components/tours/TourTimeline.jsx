@@ -1,0 +1,350 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import useMediaClock from "../../hooks/useMediaClock.js";
+import { clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitScene, trimEnd, trimStart } from "../../lib/timeline.js";
+import { formatClock } from "../../lib/recorder.js";
+import { playableRecording } from "../../lib/recordings.js";
+
+const MIN_SCALE = 6;
+const MAX_SCALE = 120;
+const SNAP_PX = 8;
+const DRAG_PX = 5;
+const STEPS_S = [1, 2, 5, 10, 15, 30, 60, 120];
+
+const asSeconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+
+/**
+ * The tour as clips on a timeline: scenes in order, each as wide as the part of its recording that
+ * plays. Click to place the playhead, drag a clip to reorder, drag its edges to trim, split at the
+ * playhead. The selected scene's recording plays underneath, so the playhead and the marks you set
+ * come from what you hear.
+ *
+ * Nothing here changes a recording. A trim only chooses which part plays, and a split makes a
+ * second scene that plays the other part of the same recording.
+ *
+ * `edit(change, group)` is the draft's edit function. `change` gets the tour content.
+ */
+export default function TourTimeline({ scenes, edit, disabled = false }) {
+  const box = useRef(null);
+  const [scale, setScale] = useState(40);
+  const [fitted, setFitted] = useState(false);
+  const [snap, setSnap] = useState(true);
+  const [selectedKey, setSelectedKey] = useState(scenes[0]?.key ?? null);
+  const [cursor, setCursor] = useState(0);
+  const [pendingSeek, setPendingSeek] = useState(null);
+  const [drag, setDrag] = useState(null);
+  const [note, setNote] = useState("");
+  const [element, setElement] = useState(null);
+  const [media, setMedia] = useState({ status: "none" });
+
+  const layout = useMemo(() => layoutClips(scenes), [scenes]);
+  const points = useMemo(() => snapPoints(layout, scenes), [layout, scenes]);
+  const selected = scenes.find((scene) => scene.key === selectedKey) ?? null;
+  const selectedClip = layout.clips.find((clip) => clip.key === selectedKey) ?? null;
+  const recordingId = selected?.recording?.id ?? null;
+
+  // Fit the whole tour to the width once, then leave the zoom to the user.
+  useEffect(() => {
+    if (fitted || !box.current || layout.total === 0) return;
+    setScale(Math.round(fitScale(layout.total, box.current.clientWidth - 24)));
+    setFitted(true);
+  }, [layout.total, fitted]);
+
+  // A deleted or merged scene can no longer be selected.
+  useEffect(() => {
+    if (selectedKey && !scenes.some((scene) => scene.key === selectedKey)) setSelectedKey(scenes[0]?.key ?? null);
+  }, [scenes, selectedKey]);
+
+  // The selected scene's recording, ready to play.
+  useEffect(() => {
+    setMedia({ status: recordingId ? "loading" : "none" });
+    setElement(null);
+    if (!recordingId) return undefined;
+    let stale = false;
+    let release = () => {};
+    playableRecording(recordingId).then((result) => {
+      if (stale) {
+        if (result.ok) result.release();
+        return;
+      }
+      if (result.ok) {
+        release = result.release;
+        setMedia({ status: "ready", url: result.url, kind: result.kind });
+      } else setMedia({ status: "error", message: result.message });
+    });
+    return () => {
+      stale = true;
+      release();
+    };
+  }, [recordingId]);
+
+  const clock = useMediaClock(media.status === "ready" ? element : null, selected?.recording?.duration_ms ?? 0);
+
+  useEffect(() => {
+    if (pendingSeek !== null && element && media.status === "ready") {
+      clock.seek(pendingSeek);
+      setPendingSeek(null);
+    }
+  }, [pendingSeek, element, media.status]);
+
+  const window_ = selectedClip?.window ?? null;
+  const ready = media.status === "ready" && Boolean(element);
+  // Where the playhead is drawn: from the playing recording when there is one, else the last click.
+  const playheadMs = ready && selectedClip && window_ ? selectedClip.at + Math.min(Math.max(clock.ms - window_.start, 0), selectedClip.length) : cursor;
+  const px = (ms) => (ms / 1000) * scale;
+  const ms = (pixels) => (pixels / scale) * 1000;
+
+  function select(key, seekRaw = null) {
+    setSelectedKey(key);
+    if (seekRaw !== null) setPendingSeek(seekRaw);
+  }
+
+  function placePlayhead(timelineMs) {
+    const found = clipAt(layout, timelineMs);
+    if (!found) return;
+    setCursor(Math.round(layout.clips[found.clip.index].at + found.offset));
+    select(found.clip.key, found.clip.window.recorded ? found.clip.window.start + found.offset : null);
+  }
+
+  function onRulerClick(event) {
+    const rect = event.currentTarget.getBoundingClientRect();
+    placePlayhead(ms(event.clientX - rect.left));
+  }
+
+  const apply = (change, group = null, message = "") => {
+    edit((content) => ({ ...content, scenes: change(content.scenes) }), group);
+    if (message) setNote(message);
+  };
+  const changeSelected = (change, group = null, message = "") => apply((list) => list.map((scene) => (scene.key === selectedKey ? change(scene) : scene)), group, message);
+  const labelOf = (scene, index) => scene.title || `Scene ${index + 1}`;
+
+  function markStart() {
+    changeSelected((scene) => trimStart(scene, clock.ms), null, `Scene starts at ${formatClock(clock.ms)} of its recording.`);
+  }
+  function markEnd() {
+    changeSelected((scene) => trimEnd(scene, clock.ms), null, `Scene ends at ${formatClock(clock.ms)} of its recording.`);
+  }
+  function split() {
+    const result = splitScene(scenes, selectedKey, clock.ms);
+    if (!result.ok) {
+      setNote(result.message);
+      return;
+    }
+    apply(() => result.scenes, null, `Split at ${formatClock(clock.ms)}. The new scene plays the rest of the recording.`);
+  }
+
+  // Dragging works on the element that was pressed (pointer capture), so no listeners are left
+  // on the document when the button is released somewhere else.
+  function startClipDrag(event, clip) {
+    if (disabled || event.button !== 0 || event.target.dataset.handle) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDrag({ kind: "move", key: clip.key, startX: event.clientX, dx: 0, moved: false, offset: event.clientX - event.currentTarget.getBoundingClientRect().left });
+  }
+  function startHandleDrag(event, clip, edge) {
+    if (disabled || event.button !== 0 || !clip.window.recorded) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    setDrag({ kind: edge, key: clip.key, startX: event.clientX, base: edge === "start" ? clip.window.start : clip.window.end, value: edge === "start" ? clip.window.start : clip.window.end });
+  }
+  function onPointerMove(event) {
+    if (!drag) return;
+    if (drag.kind === "move") {
+      const dx = event.clientX - drag.startX;
+      setDrag({ ...drag, dx, moved: drag.moved || Math.abs(dx) > DRAG_PX });
+      return;
+    }
+    const clip = layout.clips.find((item) => item.key === drag.key);
+    let value = drag.base + ms(event.clientX - drag.startX);
+    if (snap && clip) {
+      const raw = [0, clip.window.raw, ...(scenes[clip.index].highlights ?? []).map((item) => item.at_ms)];
+      value = snapTo(value, raw, ms(SNAP_PX));
+    }
+    setDrag({ ...drag, value });
+  }
+  function onPointerUp(event, clip) {
+    if (!drag) return;
+    const finished = drag;
+    setDrag(null);
+    if (finished.kind === "move") {
+      if (!finished.moved) {
+        const rect = event.currentTarget.getBoundingClientRect();
+        const offset = Math.min(Math.max(ms(event.clientX - rect.left), 0), clip.length);
+        setCursor(Math.round(clip.at + offset));
+        select(clip.key, clip.window.recorded ? clip.window.start + offset : null);
+        return;
+      }
+      const middle = clip.at + clip.length / 2 + ms(finished.dx);
+      const to = dropIndex(layout, clip.key, middle);
+      if (to !== clip.index) apply((list) => moveClip(list, clip.index, to), null, `Moved ${labelOf(scenes[clip.index], clip.index)} to position ${to + 1}.`);
+      return;
+    }
+    const edge = finished.kind;
+    changeSelectedKey(clip.key, (scene) => (edge === "start" ? trimStart(scene, finished.value) : trimEnd(scene, finished.value)));
+    setNote(`${edge === "start" ? "Start" : "End"} of ${labelOf(scenes[clip.index], clip.index)} set to ${formatClock(finished.value)}.`);
+  }
+  function changeSelectedKey(key, change, group = null) {
+    apply((list) => list.map((scene) => (scene.key === key ? change(scene) : scene)), group);
+  }
+
+  function onHandleKey(event, clip, edge) {
+    if (disabled || !["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+    event.preventDefault();
+    const step = (event.shiftKey ? 1000 : 100) * (event.key === "ArrowLeft" ? -1 : 1);
+    const current = edge === "start" ? clip.window.start : clip.window.end;
+    changeSelectedKey(clip.key, (scene) => (edge === "start" ? trimStart(scene, current + step) : trimEnd(scene, current + step)), `trim:${clip.key}:${edge}`);
+  }
+
+  function onClipKey(event, clip) {
+    if (event.target !== event.currentTarget) return;
+    if (event.key === "Enter" || event.key === " ") {
+      event.preventDefault();
+      setCursor(clip.at);
+      select(clip.key, clip.window.recorded ? clip.window.start : null);
+    } else if (event.altKey && (event.key === "ArrowLeft" || event.key === "ArrowRight")) {
+      event.preventDefault();
+      if (disabled) return;
+      const to = clip.index + (event.key === "ArrowLeft" ? -1 : 1);
+      if (to >= 0 && to < scenes.length) apply((list) => moveClip(list, clip.index, to), null, `Moved ${labelOf(scenes[clip.index], clip.index)} to position ${to + 1}.`);
+    } else if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+      event.preventDefault();
+      const delta = (event.shiftKey ? 5000 : 500) * (event.key === "ArrowLeft" ? -1 : 1);
+      if (clip.key === selectedKey && ready) clock.seek(clock.ms + delta);
+    }
+  }
+
+  const step = STEPS_S.find((seconds) => seconds * scale >= 64) ?? STEPS_S[STEPS_S.length - 1];
+  const ticks = [];
+  for (let t = 0; t * 1000 <= layout.total + step * 1000; t += step) ticks.push(t);
+  const width = Math.max(px(layout.total), 1);
+  const trimmed = Boolean(selected?.trim);
+  const markable = ready && !disabled;
+  const insideWindow = ready && window_ && clock.ms >= window_.start && clock.ms <= window_.end;
+
+  return (
+    <div className="timeline" data-testid="timeline">
+      <div className="timeline__bar" role="toolbar" aria-label="Timeline tools">
+        <span className="timeline__time" data-testid="timeline-time" aria-label="Playhead">
+          {formatClock(playheadMs)} / {formatClock(layout.total)}
+        </span>
+        <button type="button" className="auth-button auth-button--ghost" onClick={split} disabled={!markable || !insideWindow}>
+          Split at playhead
+        </button>
+        <button type="button" className="auth-button auth-button--ghost" onClick={markStart} disabled={!markable}>
+          Start scene here
+        </button>
+        <button type="button" className="auth-button auth-button--ghost" onClick={markEnd} disabled={!markable}>
+          End scene here
+        </button>
+        <button type="button" className="auth-button auth-button--ghost" onClick={() => changeSelected(resetTrim, null, "Trim removed. The whole recording plays.")} disabled={disabled || !trimmed}>
+          Reset trim
+        </button>
+        <label className="timeline__snap">
+          <input type="checkbox" checked={snap} onChange={(event) => setSnap(event.target.checked)} /> Snap
+        </label>
+        <span className="timeline__zoom" role="group" aria-label="Zoom">
+          <button type="button" className="auth-button auth-button--ghost" onClick={() => setScale((value) => Math.max(MIN_SCALE, Math.round(value / 1.5)))} aria-label="Zoom out" disabled={scale <= MIN_SCALE}>
+            -
+          </button>
+          <button type="button" className="auth-button auth-button--ghost" onClick={() => setScale((value) => Math.min(MAX_SCALE, Math.round(value * 1.5)))} aria-label="Zoom in" disabled={scale >= MAX_SCALE}>
+            +
+          </button>
+          <button type="button" className="auth-button auth-button--ghost" onClick={() => box.current && setScale(Math.round(fitScale(layout.total, box.current.clientWidth - 24)))}>
+            Fit
+          </button>
+        </span>
+      </div>
+
+      <div className="timeline__scroll" ref={box}>
+        <div className="timeline__canvas" style={{ width: width + 24 }}>
+          <div className="timeline__ruler" onClick={onRulerClick} data-testid="timeline-ruler" aria-hidden="true">
+            {ticks.map((seconds) => (
+              <span key={seconds} className="timeline__tick" style={{ left: px(seconds * 1000) }}>
+                {formatClock(seconds * 1000)}
+              </span>
+            ))}
+          </div>
+          <ol className="timeline__track" aria-label="Scenes on the timeline">
+            {layout.clips.map((clip) => {
+              const scene = scenes[clip.index];
+              const live = drag && drag.key === clip.key ? drag : null;
+              const shown = live && live.kind !== "move" ? playWindow(live.kind === "start" ? trimStart(scene, live.value) : trimEnd(scene, live.value)) : clip.window;
+              const left = px(clip.at) + (live && live.kind === "start" ? px(shown.start - clip.window.start) : 0);
+              const clipWidth = Math.max(px(shown.length), 2);
+              const moving = live && live.kind === "move" && live.moved;
+              const label = labelOf(scene, clip.index);
+              const isSelected = clip.key === selectedKey;
+              return (
+                <li
+                  key={clip.key}
+                  className="timeline__clip"
+                  data-selected={isSelected ? "true" : "false"}
+                  data-empty={clip.window.recorded ? "false" : "true"}
+                  data-moving={moving ? "true" : "false"}
+                  data-testid={`clip-${clip.key}`}
+                  style={{ left: left + (moving ? live.dx : 0), width: clipWidth }}
+                  tabIndex={0}
+                  role="group"
+                  aria-label={`Scene ${clip.index + 1}: ${label}, ${asSeconds(shown.length)}${scene.trim ? ", trimmed" : ""}${clip.window.recorded ? "" : ", no recording"}. Enter selects it. Alt with the arrow keys moves it.`}
+                  aria-current={isSelected ? "true" : undefined}
+                  onPointerDown={(event) => startClipDrag(event, clip)}
+                  onPointerMove={onPointerMove}
+                  onPointerUp={(event) => onPointerUp(event, clip)}
+                  onPointerCancel={() => setDrag(null)}
+                  onKeyDown={(event) => onClipKey(event, clip)}
+                >
+                  <span className="timeline__clip-title">
+                    <span className="timeline__clip-number">{clip.index + 1}</span> {label}
+                  </span>
+                  <span className="timeline__clip-meta">{clip.window.recorded ? asSeconds(shown.length) : "No recording"}</span>
+                  {(scene.highlights ?? []).map((highlight, i) =>
+                    highlight.at_ms >= shown.start && highlight.at_ms <= shown.end ? <span key={`${highlight.at_ms}-${i}`} className="timeline__mark" style={{ left: px(highlight.at_ms - shown.start) }} title={`Highlight at ${formatClock(highlight.at_ms)}`} aria-hidden="true" /> : null,
+                  )}
+                  {clip.window.recorded
+                    ? ["start", "end"].map((edge) => (
+                        <span
+                          key={edge}
+                          className={`timeline__handle timeline__handle--${edge}`}
+                          data-handle={edge}
+                          data-testid={`handle-${edge}-${clip.key}`}
+                          role="slider"
+                          tabIndex={0}
+                          aria-label={`${edge === "start" ? "Start" : "End"} of ${label}`}
+                          aria-orientation="horizontal"
+                          aria-valuemin={0}
+                          aria-valuemax={clip.window.raw}
+                          aria-valuenow={edge === "start" ? shown.start : shown.end}
+                          aria-valuetext={formatClock(edge === "start" ? shown.start : shown.end)}
+                          onPointerDown={(event) => startHandleDrag(event, clip, edge)}
+                          onKeyDown={(event) => onHandleKey(event, clip, edge)}
+                        />
+                      ))
+                    : null}
+                </li>
+              );
+            })}
+          </ol>
+          <div className="timeline__playhead" style={{ left: px(playheadMs) }} data-testid="playhead" aria-hidden="true" />
+        </div>
+      </div>
+
+      <div className="timeline__monitor">
+        {!selected ? <p className="acct-note">Select a scene to hear it.</p> : null}
+        {selected && media.status === "none" ? <p className="acct-note">This scene has no recording yet. Record it from its scene page.</p> : null}
+        {media.status === "loading" ? <p role="status">Loading the recording...</p> : null}
+        {media.status === "error" ? <p role="alert">{media.message}</p> : null}
+        {media.status === "ready" ? (
+          <>
+            <p className="acct-note">
+              {labelOf(selected, selectedClip.index)}: the whole recording is here ({formatClock(selected.recording.duration_ms ?? 0)}). Playhead in the recording: <strong data-testid="raw-time">{formatClock(clock.ms)}</strong>
+              {selected.trim ? `. Plays from ${formatClock(selected.trim.start_ms)} to ${formatClock(selected.trim.end_ms)}` : ""}.
+            </p>
+            {media.kind === "video" ? <video key={media.url} ref={setElement} src={media.url} controls playsInline preload="metadata" className="timeline__video" aria-label="The selected scene's recording" /> : <audio key={media.url} ref={setElement} src={media.url} controls preload="metadata" aria-label="The selected scene's recording" />}
+          </>
+        ) : null}
+      </div>
+      <p className="acct-note timeline__note" role="status" data-testid="timeline-note">
+        {note}
+      </p>
+      <p className="acct-note">Drag a scene to move it, or drag its edges to trim. Keyboard: Tab to a scene, Alt with an arrow key moves it; Tab to an edge and use the arrow keys (Shift for 1 second). Trimming never changes the recording.</p>
+    </div>
+  );
+}

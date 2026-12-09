@@ -1,0 +1,147 @@
+// Pure rules for the tour timeline: where each scene sits on it, trimming and splitting a
+// scene, snapping and reordering. No React, so the rules are tested on their own.
+//
+// A scene's recording keeps its own clock (recording time). A trim only chooses which part of
+// it plays; highlights, transcript lines and pointer events keep their recording times. A scene
+// without a recording takes a placeholder width so it can still be seen and moved.
+import { TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
+
+export const PLACEHOLDER_MS = 3000;
+export const MIN_MS = TOUR_LIMITS.minTrimMs;
+
+/** The part of the scene's recording that plays: { start, end, length, raw, recorded }. */
+export function playWindow(scene) {
+  const raw = scene?.recording?.duration_ms ?? 0;
+  if (!scene?.recording) return { start: 0, end: PLACEHOLDER_MS, length: PLACEHOLDER_MS, raw: 0, recorded: false };
+  const start = Math.min(scene.trim?.start_ms ?? 0, raw);
+  const end = Math.min(scene.trim?.end_ms ?? raw, raw || Infinity);
+  return { start, end, length: Math.max(end - start, 0), raw, recorded: true };
+}
+
+/** Each scene's place on the timeline: [{ key, index, at, length, window }] and the total length. */
+export function layoutClips(scenes) {
+  let at = 0;
+  const clips = scenes.map((scene, index) => {
+    const window = playWindow(scene);
+    const clip = { key: scene.key, index, at, length: window.length, window };
+    at += window.length;
+    return clip;
+  });
+  return { clips, total: at };
+}
+
+/** Which clip a timeline time falls in, and how far into its playing part. */
+export function clipAt(layout, ms) {
+  const { clips, total } = layout;
+  if (clips.length === 0) return null;
+  const time = Math.min(Math.max(ms, 0), total);
+  for (const clip of clips) if (time < clip.at + clip.length) return { clip, offset: time - clip.at };
+  const last = clips[clips.length - 1];
+  return { clip: last, offset: last.length };
+}
+
+/** Moves `ms` onto the nearest point within `threshold`, or returns it unchanged. */
+export function snapTo(ms, points, threshold) {
+  let best = ms;
+  let distance = threshold + 1;
+  for (const point of points) {
+    const d = Math.abs(point - ms);
+    if (d <= threshold && d < distance) {
+      best = point;
+      distance = d;
+    }
+  }
+  return best;
+}
+
+/** Pixels per second that make `total` fit in `width`, within sensible bounds. */
+export function fitScale(total, width) {
+  if (!total || width <= 0) return 40;
+  return Math.min(Math.max((width / total) * 1000, 4), 120);
+}
+
+function withTrim(scene, start, end) {
+  const { trim: _old, ...rest } = scene;
+  const raw = scene.recording?.duration_ms ?? 0;
+  if (start <= 0 && (end >= raw || raw === 0)) return rest;
+  return { ...rest, trim: { start_ms: Math.round(start), end_ms: Math.round(end) } };
+}
+
+/** Moves the start of the playing part. It stays at least MIN_MS before the end. */
+export function trimStart(scene, ms) {
+  const w = playWindow(scene);
+  if (!w.recorded) return scene;
+  const start = Math.min(Math.max(Math.round(ms), 0), w.end - MIN_MS);
+  return withTrim(scene, Math.max(start, 0), w.end);
+}
+
+/** Moves the end of the playing part. It stays at least MIN_MS after the start. */
+export function trimEnd(scene, ms) {
+  const w = playWindow(scene);
+  if (!w.recorded) return scene;
+  const end = Math.max(Math.min(Math.round(ms), w.raw), w.start + MIN_MS);
+  return withTrim(scene, w.start, end);
+}
+
+export function resetTrim(scene) {
+  const { trim: _old, ...rest } = scene;
+  return rest;
+}
+
+/**
+ * Splits a scene in two at `rawMs` (recording time). The second scene shares the recording, the
+ * diagram and the face layout; each keeps its own part. Highlights go to the part they fall in,
+ * and the highlight in force at the cut is repeated at the start of the second part.
+ * @returns {{ok: true, scenes: object[], newKey: string} | {ok: false, message: string}}
+ */
+export function splitScene(scenes, key, rawMs) {
+  const index = scenes.findIndex((scene) => scene.key === key);
+  const scene = scenes[index];
+  if (!scene?.recording) return { ok: false, message: "Only a recorded scene can be split." };
+  if (scenes.length >= TOUR_LIMITS.maxScenes) return { ok: false, message: `A tour can have up to ${TOUR_LIMITS.maxScenes} scenes.` };
+  const w = playWindow(scene);
+  const at = Math.round(rawMs);
+  if (at - w.start < MIN_MS || w.end - at < MIN_MS) return { ok: false, message: `Move the playhead at least ${MIN_MS / 1000} seconds from both ends of the scene to split it.` };
+  const highlights = scene.highlights ?? [];
+  const before = highlights.filter((item) => item.at_ms < at);
+  const after = highlights.filter((item) => item.at_ms >= at);
+  const inForce = before[before.length - 1];
+  const carried = inForce && !after.some((item) => item.at_ms === at) ? [{ ...inForce, at_ms: at }, ...after] : after;
+  const newKey = nextKey("scene", scenes.map((item) => item.key));
+  const first = withTrim({ ...scene, highlights: before }, w.start, at);
+  const second = withTrim({ ...scene, key: newKey, title: `${scene.title} (part 2)`.slice(0, TOUR_LIMITS.titleLength), notes: "", highlights: carried }, at, w.end);
+  const next = [...scenes];
+  next.splice(index, 1, first, second);
+  return { ok: true, scenes: next, newKey };
+}
+
+/** Moves the scene at `from` so it ends up at `to` (clamped). */
+export function moveClip(scenes, from, to) {
+  if (from < 0 || from >= scenes.length) return scenes;
+  const target = Math.min(Math.max(to, 0), scenes.length - 1);
+  if (target === from) return scenes;
+  const next = [...scenes];
+  const [moved] = next.splice(from, 1);
+  next.splice(target, 0, moved);
+  return next;
+}
+
+/** The index a dragged clip should drop at, given where its middle is on the timeline. */
+export function dropIndex(layout, draggedKey, middleMs) {
+  const others = layout.clips.filter((clip) => clip.key !== draggedKey);
+  let index = 0;
+  for (const clip of others) if (middleMs > clip.at + clip.length / 2) index += 1;
+  return index;
+}
+
+/** Marks to snap to: the timeline's start, every clip edge, and (inside a clip) its highlights. */
+export function snapPoints(layout, scenes) {
+  const points = [0];
+  layout.clips.forEach((clip) => {
+    points.push(clip.at, clip.at + clip.length);
+    for (const highlight of scenes[clip.index]?.highlights ?? []) {
+      if (highlight.at_ms >= clip.window.start && highlight.at_ms <= clip.window.end) points.push(clip.at + highlight.at_ms - clip.window.start);
+    }
+  });
+  return points;
+}

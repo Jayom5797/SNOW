@@ -2,12 +2,12 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 // Chrome writes a recording made by MediaRecorder without a length, so seeking does not work
 // until the browser has learned it. Asking for a time far past the end makes it find out.
-function learnDuration(element) {
+function learnDuration(element, startMs = 0) {
   if (element.duration !== Infinity) return;
   const done = () => {
     if (!Number.isFinite(element.duration)) return;
     element.removeEventListener("durationchange", done);
-    element.currentTime = 0;
+    element.currentTime = startMs / 1000;
   };
   element.addEventListener("durationchange", done);
   element.currentTime = 1e101;
@@ -17,14 +17,27 @@ function learnDuration(element) {
  * Follows an <audio> or <video> element: where it is (ms), whether it is playing, and how long
  * it is. Pass the element itself (kept in state with a callback ref), so the listeners are
  * attached when it appears and removed when it goes away.
+ *
+ * `trim` ({start_ms, end_ms}) limits playback to a part of the recording. `ms` stays in
+ * recording time (so highlights, transcript lines and pointer events line up unchanged); play
+ * starts at the trim start, stops at the trim end (an "ended" event is sent so the player can
+ * move on), and seeking stays inside. `startMs` and `endMs` tell the player what to draw.
  */
-export default function useMediaClock(element, fallbackDurationMs = 0) {
-  const [clock, setClock] = useState({ ms: 0, playing: false, durationMs: fallbackDurationMs, failed: false });
+export default function useMediaClock(element, fallbackDurationMs = 0, trim = null) {
+  const trimStart = trim?.start_ms ?? 0;
+  const trimEnd = trim?.end_ms ?? null;
+  const [clock, setClock] = useState({ ms: trimStart, playing: false, durationMs: fallbackDurationMs, failed: false });
 
   useEffect(() => {
-    setClock({ ms: 0, playing: false, durationMs: fallbackDurationMs, failed: false });
+    setClock({ ms: trimStart, playing: false, durationMs: fallbackDurationMs, failed: false });
     if (!element) return undefined;
-    const read = () =>
+    if (trimStart > 0) element.currentTime = trimStart / 1000;
+    const read = () => {
+      if (trimEnd !== null && !element.paused && Number.isFinite(element.currentTime) && element.currentTime * 1000 >= trimEnd) {
+        element.pause();
+        element.currentTime = trimEnd / 1000;
+        element.dispatchEvent(new Event("ended"));
+      }
       setClock((current) => ({
         ...current,
         // While the browser is learning the length (see learnDuration) the position can read as
@@ -33,11 +46,12 @@ export default function useMediaClock(element, fallbackDurationMs = 0) {
         playing: !element.paused && !element.ended,
         durationMs: Number.isFinite(element.duration) && element.duration > 0 ? Math.round(element.duration * 1000) : fallbackDurationMs,
       }));
+    };
     const onError = () => setClock((current) => ({ ...current, playing: false, failed: true }));
     const events = ["play", "pause", "ended", "seeked", "timeupdate", "durationchange", "loadedmetadata"];
     events.forEach((name) => element.addEventListener(name, read));
     element.addEventListener("error", onError);
-    element.addEventListener("loadedmetadata", () => learnDuration(element), { once: true });
+    element.addEventListener("loadedmetadata", () => learnDuration(element, trimStart), { once: true });
     // timeupdate only fires about four times a second, which is too coarse for highlights.
     const timer = setInterval(() => {
       if (!element.paused && !element.ended) read();
@@ -48,20 +62,27 @@ export default function useMediaClock(element, fallbackDurationMs = 0) {
       element.removeEventListener("error", onError);
       clearInterval(timer);
     };
-  }, [element, fallbackDurationMs]);
+  }, [element, fallbackDurationMs, trimStart, trimEnd]);
 
   const seek = useCallback(
     (ms) => {
       if (!element) return;
-      element.currentTime = Math.max(0, ms) / 1000;
-      setClock((current) => ({ ...current, ms: Math.max(0, ms) }));
+      const upper = trimEnd ?? Infinity;
+      const target = Math.min(Math.max(ms, trimStart), upper);
+      element.currentTime = target / 1000;
+      setClock((current) => ({ ...current, ms: target }));
     },
-    [element],
+    [element, trimStart, trimEnd],
   );
   const toggle = useCallback(() => {
     if (!element) return;
-    if (element.paused || element.ended) element.play().catch(() => {});
-    else element.pause();
-  }, [element]);
-  return { ...clock, seek, toggle };
+    if (element.paused || element.ended) {
+      // At the end of the playing part (or before its start), play from its start.
+      const at = element.currentTime * 1000;
+      if (trim && (at < trimStart || at >= (trimEnd ?? Infinity) - 50)) element.currentTime = trimStart / 1000;
+      element.play().catch(() => {});
+    } else element.pause();
+  }, [element, trimStart, trimEnd]);
+  const endMs = trimEnd === null ? clock.durationMs : Math.min(trimEnd, clock.durationMs || trimEnd);
+  return { ...clock, startMs: trimStart, endMs, seek, toggle };
 }

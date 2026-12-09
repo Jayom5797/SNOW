@@ -532,6 +532,43 @@ try {
     await beat(page, 3000);
     await beat(page, 2500);
   });
+  await feature("13-timeline-and-undo", "Trim, split and reorder scenes on the timeline, and undo", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    const timeline = page.getByTestId("timeline");
+    await timeline.waitFor();
+    await timeline.scrollIntoViewIfNeeded();
+    await beat(page, 1800);
+    const clip = page.locator("[data-testid^=clip-][data-empty=false]").first();
+    if ((await clip.count()) === 0) throw new Error("The pointer feature must be recorded first (it records a scene).");
+    await clip.click();
+    await page.getByTestId("raw-time").waitFor();
+    await beat(page, 1200);
+    const key = (await clip.getAttribute("data-testid")).replace("clip-", "");
+    const handle = await page.getByTestId(`handle-end-${key}`).boundingBox();
+    await page.mouse.move(handle.x + 5, handle.y + handle.height / 2, { steps: 8 });
+    await page.mouse.down();
+    await page.mouse.move(handle.x - 60, handle.y + handle.height / 2, { steps: 25 });
+    await page.mouse.up();
+    await beat(page, 1800);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await beat(page, 1500);
+    await page.evaluate(() => {
+      const media = document.querySelector(".timeline__monitor audio, .timeline__monitor video");
+      media.currentTime = 1.5;
+    });
+    await beat(page, 1200);
+    await page.getByRole("button", { name: "Split at playhead" }).click();
+    await beat(page, 2200);
+    await clip.focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    await beat(page, 2200);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await beat(page, 1200);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await beat(page, 2500);
+  });
 } catch (error) {
   failures.push(`setup: ${String(error.message).split("\n")[0]}`);
 } finally {

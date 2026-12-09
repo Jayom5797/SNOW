@@ -64,7 +64,7 @@ function LayoutControls({ layout, onChange, onApplyToTour }) {
  * `onSaved(recording)` and `onRemoved()` update the scene. A new take replaces the old recording
  * only after it has been saved, so a failed upload never loses the one you had.
  */
-export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, onApplyLayoutToTour, onSaved, onRemoved, highlight = null, onTime = null }) {
+export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, onApplyLayoutToTour, onSaved, onRemoved, highlight = null, onTime = null, sharedWith = 0 }) {
   const recorder = useRecorder();
   const { state, stream, take, level } = recorder;
   const [wantCamera, setWantCamera] = useState(false);
@@ -134,7 +134,8 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
     }
     const previous = recording?.id;
     onSaved(result.recording);
-    if (previous) deleteRecording(previous);
+    // A recording another scene still plays (after a split) stays in storage.
+    if (previous && sharedWith === 0) deleteRecording(previous);
     recorder.close();
   }
 
@@ -142,7 +143,7 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
     setConfirmingDelete(false);
     const previous = recording?.id;
     onRemoved();
-    if (previous) await deleteRecording(previous);
+    if (previous && sharedWith === 0) await deleteRecording(previous);
   }
 
   const busy = state.phase === "asking" || state.phase === "recording" || state.phase === "uploading";
@@ -157,6 +158,11 @@ export default function RecordPanel({ tourId, scene, diagram, layout, onLayout, 
             Recorded {formatClock(recording.duration_ms ?? 0)}
             {recording.kind === "video" ? " with your camera" : recording.kind === "ai" ? " (AI narration)" : ", audio only"}.
           </p>
+          {sharedWith > 0 ? (
+            <p className="acct-note" role="status" data-testid="shared-note">
+              {sharedWith === 1 ? "One other scene plays" : `${sharedWith} other scenes play`} parts of this recording (from a split). Recording again or deleting it here changes only this scene.
+            </p>
+          ) : null}
           {saved.status === "loading" ? <p role="status">Loading the recording...</p> : null}
           {saved.status === "error" ? <p role="alert">{saved.message}</p> : null}
           {saved.status === "ready" ? <RecordingPlayer url={saved.url} kind={saved.kind} layout={layout} diagram={diagram?.content} durationMs={recording.duration_ms} highlight={highlight} onTime={onTime} annotations={savedAnnotations} /> : null}

@@ -6,6 +6,7 @@ import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDraft from "../hooks/useDraft.js";
 import { backend } from "../lib/backend.js";
 import RecordPanel from "../components/tours/RecordPanel.jsx";
+import UndoRedo from "../components/tours/UndoRedo.jsx";
 import HighlightEditor from "../components/tours/HighlightEditor.jsx";
 import TranscriptPanel from "../components/tours/TranscriptPanel.jsx";
 import { activeHighlight } from "../lib/playback.js";
@@ -259,6 +260,7 @@ function SceneEditor({ tourId, sceneKey }) {
         <Link to={`/tours/${tourId}`}>Back to the tour</Link>
         <h2>{scene.title}</h2>
         <SaveLine save={draft.save} problems={draft.problems} />
+        <UndoRedo history={draft} />
       </header>
       <section className="acct-panel" aria-labelledby="scene-diagram-title">
         <header className="acct-panel__head">
@@ -288,11 +290,12 @@ function SceneEditor({ tourId, sceneKey }) {
             }
             onSaved={(recording) => {
               setJustSaved(recording.id);
-              changeScene((candidate) => ({ ...candidate, recording }));
+              changeScene(({ trim: _old, ...candidate }) => ({ ...candidate, recording }));
             }}
+            sharedWith={draft.content.scenes.filter((other) => other.key !== scene.key && scene.recording && other.recording?.id === scene.recording.id).length}
             highlight={activeHighlight(scene.highlights, position)}
             onTime={setPosition}
-            onRemoved={() => changeScene((candidate) => ({ ...candidate, recording: null, highlights: [] }))}
+            onRemoved={() => changeScene(({ trim: _old, ...candidate }) => ({ ...candidate, recording: null, highlights: [] }))}
           />
         ) : (
           <p className="acct-note">Recording opens after you confirm the diagram.</p>

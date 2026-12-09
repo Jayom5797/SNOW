@@ -10,6 +10,8 @@
 //                 diagram_id: null | uuid,   // a row of the diagram library (table diagrams)
 //                 confirmed_revision?: null | int,  // the diagram revision the creator confirmed
 //                 presenter?: {shape, corner, size, mirror},   // overrides the tour default
+//                 trim?: {start_ms, end_ms},   // the part of the recording that plays; times of
+//                                              // highlights, transcript and pointer stay in recording time
 //                 highlights: [ {at_ms, nodes: [key], edges: [key]} ] } ] }
 //
 // "presenter" is only styling for a camera recording: the player draws the face with it, so it
@@ -32,6 +34,7 @@ export const TOUR_LIMITS = {
   maxReferencesPerNode: 10,
   maxHighlightsPerScene: 200,
   maxSceneMs: 5 * 60 * 1000, // a scene recording is at most 5 minutes
+  minTrimMs: 500, // a trimmed scene is at least this long
   titleLength: 120,
   labelLength: 80,
   notesLength: 2000,
@@ -184,11 +187,23 @@ function checkScene(scene, index, sceneKeys, errors, options) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "highlights"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "highlights"], path, errors);
   if (scene.confirmed_revision !== undefined && scene.confirmed_revision !== null && (!isInt(scene.confirmed_revision) || scene.confirmed_revision < 1)) {
     errors.push({ path: `${path}.confirmed_revision`, message: "The confirmed revision must be null or a whole number, 1 or more." });
   }
   if (scene.presenter !== undefined) checkPresenter(scene.presenter, `${path}.presenter`, errors);
+  if (scene.trim !== undefined) {
+    const here = `${path}.trim`;
+    if (!isObject(scene.trim)) errors.push({ path: here, message: "The trim must be an object with a start and an end." });
+    else {
+      checkKeys(scene.trim, ["start_ms", "end_ms"], here, errors);
+      const { start_ms: start, end_ms: end } = scene.trim;
+      if (!isInt(start) || start < 0 || start > TOUR_LIMITS.maxSceneMs) errors.push({ path: `${here}.start_ms`, message: `The trim start must be a whole number of milliseconds from 0 to ${TOUR_LIMITS.maxSceneMs}.` });
+      if (!isInt(end) || end < 0 || end > TOUR_LIMITS.maxSceneMs) errors.push({ path: `${here}.end_ms`, message: `The trim end must be a whole number of milliseconds from 0 to ${TOUR_LIMITS.maxSceneMs}.` });
+      if (isInt(start) && isInt(end) && end - start < TOUR_LIMITS.minTrimMs) errors.push({ path: here, message: `A trimmed scene must be at least ${TOUR_LIMITS.minTrimMs} milliseconds long.` });
+      if (!scene.recording) errors.push({ path: here, message: "Only a scene with a recording can be trimmed." });
+    }
+  }
   checkKey(scene.key, `${path}.key`, "A scene key", sceneKeys, errors);
   checkText(scene.title, `${path}.title`, "A scene title", { min: 1, max: TOUR_LIMITS.titleLength }, errors);
   if (scene.notes !== undefined) checkText(scene.notes, `${path}.notes`, "Scene notes", { max: TOUR_LIMITS.notesLength }, errors);

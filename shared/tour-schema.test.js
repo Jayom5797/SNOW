@@ -206,3 +206,25 @@ describe("nextKey", () => {
     expect(nextKey("scene", ["scene-1", "scene-3"])).toBe("scene-2");
   });
 });
+
+describe("trim", () => {
+  const rec = { id: ID, duration_ms: 10000 };
+  it("accepts a trim on a recorded scene", () => {
+    expect(messages(tourWith({ recording: rec, trim: { start_ms: 500, end_ms: 9000 } }))).toEqual([]);
+  });
+  it("rejects a trim on a scene with no recording", () => {
+    expect(messages(tourWith({ trim: { start_ms: 0, end_ms: 2000 } })).join("\n")).toMatch(/Only a scene with a recording can be trimmed/);
+  });
+  it.each([
+    [{ start_ms: 2000, end_ms: 2200 }, /at least 500/],
+    [{ start_ms: 3000, end_ms: 1000 }, /at least 500/],
+    [{ start_ms: -1, end_ms: 1000 }, /trim start/],
+    [{ start_ms: 0, end_ms: 400000 }, /trim end/],
+    [{ start_ms: 0.5, end_ms: 1000 }, /trim start/],
+    [{ start_ms: 0 }, /trim end/],
+    [{ start_ms: 0, end_ms: 1000, extra: 1 }, /not part of the tour format/],
+    ["soon", /must be an object/],
+  ])("rejects the trim %j", (trim, pattern) => {
+    expect(messages(tourWith({ recording: rec, trim })).join("\n")).toMatch(pattern);
+  });
+});

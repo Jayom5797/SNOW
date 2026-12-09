@@ -94,6 +94,7 @@ export default function useTourPlayback(tourId) {
       snapshotId: scene.diagram_id ? (state.diagrams.get(scene.diagram_id)?.snapshotId ?? null) : null,
       layout: presenterFor(state.content, scene),
       highlights: scene.highlights ?? [],
+      trim: scene.trim ?? null,
       segments: scene.recording ? (state.transcripts.get(scene.recording.id) ?? []) : [],
       annotations: scene.recording ? (state.annotations.get(scene.recording.id) ?? []) : [],
       media: scene.recording ? (media[scene.recording.id] ?? { status: "loading" }) : { status: "none" },
