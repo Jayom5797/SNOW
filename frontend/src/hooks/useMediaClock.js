@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import { cutAt, cutWithin } from "../lib/pauses.js";
 
 // Chrome writes a recording made by MediaRecorder without a length, so seeking does not work
 // until the browser has learned it. Asking for a time far past the end makes it find out.
@@ -23,16 +24,33 @@ function learnDuration(element, startMs = 0) {
  * starts at the trim start, stops at the trim end (an "ended" event is sent so the player can
  * move on), and seeking stays inside. `startMs` and `endMs` tell the player what to draw.
  */
-export default function useMediaClock(element, fallbackDurationMs = 0, trim = null) {
+export default function useMediaClock(element, fallbackDurationMs = 0, trim = null, cuts = null) {
   const trimStart = trim?.start_ms ?? 0;
   const trimEnd = trim?.end_ms ?? null;
+  // `cuts` are stretches the player jumps over (pauses and filler words). Compared by value so a
+  // new array with the same cuts does not restart the clock.
+  const cutsKey = JSON.stringify(cuts ?? []);
   const [clock, setClock] = useState({ ms: trimStart, playing: false, durationMs: fallbackDurationMs, failed: false });
 
   useEffect(() => {
     setClock({ ms: trimStart, playing: false, durationMs: fallbackDurationMs, failed: false });
     if (!element) return undefined;
     if (trimStart > 0) element.currentTime = trimStart / 1000;
+    const cutList = JSON.parse(cutsKey);
     const read = () => {
+      if (cutList.length > 0 && !element.paused && Number.isFinite(element.currentTime)) {
+        const cut = cutAt(cutList, element.currentTime * 1000);
+        if (cut) {
+          // A jump to the very end of the file can leave the browser neither playing nor ended, so
+          // a cut that reaches the end (of the file or of the trim) ends the scene here.
+          const limit = trimEnd !== null ? trimEnd / 1000 : Number.isFinite(element.duration) ? element.duration : Infinity;
+          if (cut.end_ms / 1000 >= limit - 0.05) {
+            element.pause();
+            element.currentTime = Math.min(cut.end_ms / 1000, limit);
+            element.dispatchEvent(new Event("ended"));
+          } else element.currentTime = cut.end_ms / 1000;
+        }
+      }
       if (trimEnd !== null && !element.paused && Number.isFinite(element.currentTime) && element.currentTime * 1000 >= trimEnd) {
         element.pause();
         element.currentTime = trimEnd / 1000;
@@ -55,14 +73,14 @@ export default function useMediaClock(element, fallbackDurationMs = 0, trim = nu
     // timeupdate only fires about four times a second, which is too coarse for highlights.
     const timer = setInterval(() => {
       if (!element.paused && !element.ended) read();
-    }, 100);
+    }, cutList.length > 0 ? 30 : 100);
     read();
     return () => {
       events.forEach((name) => element.removeEventListener(name, read));
       element.removeEventListener("error", onError);
       clearInterval(timer);
     };
-  }, [element, fallbackDurationMs, trimStart, trimEnd]);
+  }, [element, fallbackDurationMs, trimStart, trimEnd, cutsKey]);
 
   const seek = useCallback(
     (ms) => {
@@ -80,9 +98,15 @@ export default function useMediaClock(element, fallbackDurationMs = 0, trim = nu
       // At the end of the playing part (or before its start), play from its start.
       const at = element.currentTime * 1000;
       if (trim && (at < trimStart || at >= (trimEnd ?? Infinity) - 50)) element.currentTime = trimStart / 1000;
+      const inside = cutAt(JSON.parse(cutsKey), element.currentTime * 1000);
+      if (inside) element.currentTime = inside.end_ms / 1000;
       element.play().catch(() => {});
     } else element.pause();
-  }, [element, trimStart, trimEnd]);
+  }, [element, trimStart, trimEnd, cutsKey]);
   const endMs = trimEnd === null ? clock.durationMs : Math.min(trimEnd, clock.durationMs || trimEnd);
-  return { ...clock, startMs: trimStart, endMs, seek, toggle };
+  const list = JSON.parse(cutsKey);
+  // Time that is skipped before the position, and in the whole playing part, so a display can show the time that is actually heard.
+  const skipped = cutWithin(list, trimStart, clock.ms);
+  const cutTotal = cutWithin(list, trimStart, endMs || clock.durationMs || 0);
+  return { ...clock, startMs: trimStart, endMs, skipped, cutTotal, seek, toggle };
 }

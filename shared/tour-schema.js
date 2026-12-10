@@ -10,6 +10,7 @@
 //                 diagram_id: null | uuid,   // a row of the diagram library (table diagrams)
 //                 confirmed_revision?: null | int,  // the diagram revision the creator confirmed
 //                 presenter?: {shape, corner, size, mirror},   // overrides the tour default
+//                 cuts?: [ {start_ms, end_ms} ],   // stretches of the recording the player skips (pauses, filler words)
 //                 trim?: {start_ms, end_ms},   // the part of the recording that plays; times of
 //                                              // highlights, transcript and pointer stay in recording time
 //                 highlights: [ {at_ms, nodes: [key], edges: [key]} ] } ] }
@@ -35,6 +36,8 @@ export const TOUR_LIMITS = {
   maxHighlightsPerScene: 200,
   maxSceneMs: 5 * 60 * 1000, // a scene recording is at most 5 minutes
   minTrimMs: 500, // a trimmed scene is at least this long
+  maxCuts: 300,
+  minCutMs: 100,
   titleLength: 120,
   labelLength: 80,
   notesLength: 2000,
@@ -187,11 +190,30 @@ function checkScene(scene, index, sceneKeys, errors, options) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "highlights"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "highlights"], path, errors);
   if (scene.confirmed_revision !== undefined && scene.confirmed_revision !== null && (!isInt(scene.confirmed_revision) || scene.confirmed_revision < 1)) {
     errors.push({ path: `${path}.confirmed_revision`, message: "The confirmed revision must be null or a whole number, 1 or more." });
   }
   if (scene.presenter !== undefined) checkPresenter(scene.presenter, `${path}.presenter`, errors);
+  if (scene.cuts !== undefined) {
+    const here = `${path}.cuts`;
+    if (!Array.isArray(scene.cuts)) errors.push({ path: here, message: "The cuts must be a list." });
+    else {
+      if (!scene.recording && scene.cuts.length > 0) errors.push({ path: here, message: "Only a scene with a recording can have cuts." });
+      if (scene.cuts.length > TOUR_LIMITS.maxCuts) errors.push({ path: here, message: `A scene can have at most ${TOUR_LIMITS.maxCuts} cuts.` });
+      let previousEnd = 0;
+      scene.cuts.forEach((cut, cIndex) => {
+        const at = `${here}[${cIndex}]`;
+        if (!isObject(cut)) return errors.push({ path: at, message: "A cut must be an object with a start and an end." });
+        checkKeys(cut, ["start_ms", "end_ms"], at, errors);
+        const { start_ms: start, end_ms: end } = cut;
+        if (!isInt(start) || start < 0 || start > TOUR_LIMITS.maxSceneMs || !isInt(end) || end < 0 || end > TOUR_LIMITS.maxSceneMs) return errors.push({ path: at, message: `A cut's start and end must be whole numbers of milliseconds from 0 to ${TOUR_LIMITS.maxSceneMs}.` });
+        if (end - start < TOUR_LIMITS.minCutMs) errors.push({ path: at, message: `A cut must be at least ${TOUR_LIMITS.minCutMs} milliseconds long.` });
+        if (start < previousEnd) errors.push({ path: at, message: "Cuts must be in time order and must not overlap." });
+        previousEnd = Math.max(previousEnd, end);
+      });
+    }
+  }
   if (scene.trim !== undefined) {
     const here = `${path}.trim`;
     if (!isObject(scene.trim)) errors.push({ path: here, message: "The trim must be an object with a start and an end." });

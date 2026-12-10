@@ -9,6 +9,9 @@ import RecordPanel from "../components/tours/RecordPanel.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import HighlightEditor from "../components/tours/HighlightEditor.jsx";
 import TranscriptPanel from "../components/tours/TranscriptPanel.jsx";
+import CutsPanel from "../components/tours/CutsPanel.jsx";
+import useTranscriptWords from "../hooks/useTranscriptWords.js";
+import { playWindow } from "../lib/timeline.js";
 import { activeHighlight } from "../lib/playback.js";
 import { presenterFor } from "../../../shared/tour-schema.js";
 import { createDiagram, duplicateDiagram } from "../lib/diagramLibrary.js";
@@ -223,6 +226,8 @@ function SceneEditor({ tourId, sceneKey }) {
   // The recording saved on this visit gets its transcript written automatically.
   const [justSaved, setJustSaved] = useState(null);
   const [position, setPosition] = useState(0);
+  // The words are read again when a transcript finishes (the key changes with the draft's recording).
+  const words = useTranscriptWords(scene?.recording?.id ?? null, justSaved);
 
   if (draft.status === "loading") return <p className="acct-notice" role="status">Loading the scene...</p>;
   if (draft.status === "missing" || draft.status === "error") {
@@ -290,12 +295,12 @@ function SceneEditor({ tourId, sceneKey }) {
             }
             onSaved={(recording) => {
               setJustSaved(recording.id);
-              changeScene(({ trim: _old, ...candidate }) => ({ ...candidate, recording }));
+              changeScene(({ trim: _old, cuts: _cuts, ...candidate }) => ({ ...candidate, recording }));
             }}
             sharedWith={draft.content.scenes.filter((other) => other.key !== scene.key && scene.recording && other.recording?.id === scene.recording.id).length}
             highlight={activeHighlight(scene.highlights, position)}
             onTime={setPosition}
-            onRemoved={() => changeScene(({ trim: _old, ...candidate }) => ({ ...candidate, recording: null, highlights: [] }))}
+            onRemoved={() => changeScene(({ trim: _old, cuts: _cuts, ...candidate }) => ({ ...candidate, recording: null, highlights: [] }))}
           />
         ) : (
           <p className="acct-note">Recording opens after you confirm the diagram.</p>
@@ -306,7 +311,21 @@ function SceneEditor({ tourId, sceneKey }) {
           <header className="acct-panel__head">
             <h2 id="scene-highlights-title">Highlights</h2>
           </header>
-          <HighlightEditor diagram={diagram?.content} highlights={scene.highlights ?? []} positionMs={position} durationMs={scene.recording.duration_ms ?? 0} onChange={(highlights) => changeScene((candidate) => ({ ...candidate, highlights }))} />
+          <HighlightEditor diagram={diagram?.content} highlights={scene.highlights ?? []} positionMs={position} durationMs={scene.recording.duration_ms ?? 0} onChange={(highlights) => changeScene((candidate) => ({ ...candidate, highlights }))} words={words.words} window={{ startMs: playWindow(scene).start, endMs: playWindow(scene).end }} />
+        </section>
+      ) : null}
+      {confirmed && scene.recording ? (
+        <section className="acct-panel" aria-labelledby="scene-cuts-title">
+          <header className="acct-panel__head">
+            <h2 id="scene-cuts-title">Tighten the narration</h2>
+          </header>
+          <CutsPanel
+            scene={scene}
+            words={words.words}
+            wordsStatus={words.status}
+            onApply={(cuts) => changeScene((candidate) => ({ ...candidate, cuts }))}
+            onClear={() => changeScene(({ cuts: _cuts, ...candidate }) => candidate)}
+          />
         </section>
       ) : null}
       <section className="acct-panel" aria-labelledby="scene-transcript-title">

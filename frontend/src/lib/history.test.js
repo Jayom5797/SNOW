@@ -110,3 +110,18 @@ describe("isTextTarget", () => {
     expect(isTextTarget(null)).toBe(false);
   });
 });
+describe("restoreTour with cuts", () => {
+  const r1 = { id: "r1", duration_ms: 5000 };
+  const r2 = { id: "r2", duration_ms: 7000 };
+  const s = (recording, extra = {}) => ({ key: "a", title: "a", notes: "", recording, diagram_id: null, highlights: [], ...extra });
+  it("keeps the current cuts when the recording is not the one the earlier version had", () => {
+    const result = restoreTour({ schema: 2, scenes: [s(r1, { cuts: [{ start_ms: 0, end_ms: 500 }] })] }, { schema: 2, scenes: [s(r2, { cuts: [{ start_ms: 100, end_ms: 400 }] })] });
+    expect(result.scenes[0].cuts).toEqual([{ start_ms: 100, end_ms: 400 }]);
+    const none = restoreTour({ schema: 2, scenes: [s(r1, { cuts: [{ start_ms: 0, end_ms: 500 }] })] }, { schema: 2, scenes: [s(r2)] });
+    expect(none.scenes[0]).not.toHaveProperty("cuts");
+  });
+  it("brings back earlier cuts of the same recording", () => {
+    const earlier = { schema: 2, scenes: [s(r1, { cuts: [{ start_ms: 0, end_ms: 500 }] })] };
+    expect(restoreTour(earlier, { schema: 2, scenes: [s(r1)] })).toEqual(earlier);
+  });
+});

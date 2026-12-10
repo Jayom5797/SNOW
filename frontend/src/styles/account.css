@@ -1538,3 +1538,11 @@
 .agent-steps li[data-error="true"] strong { color: var(--color-flame); }
 .agent-steps code { color: var(--color-muted); font-size: 13px; }
 .agent-steps span { color: var(--color-text); font-size: 14px; }
+/* Word-by-word captions, cuts on the timeline, transcript tools */
+.cap-word { opacity: 0.72; transition: opacity 80ms; }
+.cap-word[data-active="true"] { opacity: 1; color: var(--color-flame); font-weight: 600; }
+.timeline__cut { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(135deg, #00000099 0 4px, #ffffff1f 4px 8px); border-left: 1px solid #ffffff55; border-right: 1px solid #ffffff55; pointer-events: none; }
+.tools-list { margin: 8px 0; padding: 0; list-style: none; display: grid; gap: 6px; }
+.tools-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 44px; }
+.tools-list label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
+.tools-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin: 8px 0; }

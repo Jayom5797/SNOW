@@ -56,8 +56,8 @@ export function restoreTour(target, current) {
     scenes: target.scenes.map((scene) => {
       const existing = now.get(scene.key);
       if (!existing || (existing.recording?.id ?? null) === (scene.recording?.id ?? null)) return scene;
-      const { trim: _drop, ...rest } = scene;
-      return { ...rest, recording: existing.recording, ...(existing.trim ? { trim: existing.trim } : {}), highlights: existing.highlights ?? [] };
+      const { trim: _drop, cuts: _cuts, ...rest } = scene;
+      return { ...rest, recording: existing.recording, ...(existing.trim ? { trim: existing.trim } : {}), ...(existing.cuts ? { cuts: existing.cuts } : {}), highlights: existing.highlights ?? [] };
     }),
   };
 }

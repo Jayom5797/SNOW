@@ -126,3 +126,19 @@ describe("moving, dropping and snapping", () => {
     expect(fitScale(0, 500)).toBe(40);
   });
 });
+describe("splitting a scene with cuts", () => {
+  const withCuts = scene("a", 10000, { cuts: [{ start_ms: 1000, end_ms: 1500 }, { start_ms: 4000, end_ms: 6000 }, { start_ms: 9000, end_ms: 9400 }] });
+  it("gives each part the cuts that fall in it, and cuts a spanning cut in two", () => {
+    const [first, second] = splitScene([withCuts], "a", 5000).scenes;
+    expect(first.cuts).toEqual([{ start_ms: 1000, end_ms: 1500 }, { start_ms: 4000, end_ms: 5000 }]);
+    expect(second.cuts).toEqual([{ start_ms: 5000, end_ms: 6000 }, { start_ms: 9000, end_ms: 9400 }]);
+  });
+  it("drops a piece that would be too short, and leaves no empty list", () => {
+    const [first, second] = splitScene([scene("a", 10000, { cuts: [{ start_ms: 4000, end_ms: 5050 }] })], "a", 5000).scenes;
+    expect(first.cuts).toEqual([{ start_ms: 4000, end_ms: 5000 }]);
+    expect(second).not.toHaveProperty("cuts");
+  });
+  it("always produces a valid tour", () => {
+    expect(validateTour({ schema: 2, scenes: splitScene([withCuts], "a", 5000).scenes }).ok).toBe(true);
+  });
+});

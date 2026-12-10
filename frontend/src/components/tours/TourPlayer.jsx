@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useMediaClock from "../../hooks/useMediaClock.js";
 import { loadInspectorState, defaultRect, clampRect, nodesWithCode, referencesFor, saveInspectorState } from "../../lib/inspector.js";
+import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
 import { SPEEDS, activeHighlight, activeSegmentIndex, neighbour } from "../../lib/playback.js";
 import { formatClock } from "../../lib/recorder.js";
 import AnnotationLayer from "./AnnotationLayer.jsx";
@@ -53,7 +54,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const transcriptBox = useRef(null);
   const scene = scenes[index];
   const media = scene?.media ?? { status: "none" };
-  const clock = useMediaClock(media.status === "ready" ? element : null, media.durationMs ?? 0, scene?.trim ?? null);
+  const clock = useMediaClock(media.status === "ready" ? element : null, media.durationMs ?? 0, scene?.trim ?? null, scene?.cuts ?? null);
 
   useEffect(() => {
     onSceneShown?.(index);
@@ -146,7 +147,9 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const lines = useMemo(() => (scene?.segments ?? []).filter((segment) => !scene.trim || (segment.end_ms ?? segment.start_ms) > scene.trim.start_ms && segment.start_ms < scene.trim.end_ms), [scene]);
   const segmentIndex = activeSegmentIndex(lines, clock.ms);
   const highlight = activeHighlight(scene?.highlights, clock.ms);
-  const caption = segmentIndex >= 0 ? lines[segmentIndex].text : "";
+  const captionWords = useMemo(() => (segmentIndex >= 0 ? wordsOfSegment(lines[segmentIndex]) : []), [lines, segmentIndex]);
+  const wordIndex = activeWordIndex(captionWords, clock.ms);
+  const caption = captionWords.length > 0;
 
   // Keep the spoken line in view inside the transcript box, without moving the page.
   useEffect(() => {
@@ -181,7 +184,8 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const face = media.status === "ready" && media.kind === "video" ? <video key={`${scene.key}-${media.url}`} ref={setElement} src={media.url} playsInline preload="auto" aria-label="The presenter's camera" /> : null;
   const from = clock.startMs ?? 0;
   const to = Math.max(clock.endMs || clock.durationMs || media.durationMs || 0, from + 1);
-  const total = to - from;
+  const total = Math.max(to - from - (clock.cutTotal ?? 0), 1);
+  const heard = Math.max(clock.ms - from - (clock.skipped ?? 0), 0);
   const hasMedia = media.status === "ready";
 
   const inspectorPanel = inspector.open ? (
@@ -220,7 +224,11 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
             </PresenterFrame>
             {captions && caption && hasMedia ? (
               <p className="player__caption" data-testid="caption" aria-hidden="true">
-                {caption}
+                {captionWords.map((word, i) => (
+                  <span key={`${word.start}-${i}`} className="cap-word" data-active={i === wordIndex ? "true" : "false"}>
+                    {word.text}{" "}
+                  </span>
+                ))}
               </p>
             ) : null}
           </div>
@@ -252,7 +260,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
             </label>
             <input id="player-seek" type="range" min={from} max={to} value={Math.min(Math.max(clock.ms, from), to)} onChange={(event) => clock.seek(Number(event.target.value))} disabled={!hasMedia} />
             <span className="player__time" data-testid="time">
-              {formatClock(Math.max(clock.ms - from, 0))} / {formatClock(total)}
+              {formatClock(heard)} / {formatClock(total)}
             </span>
           </div>
           <div className="player__options">

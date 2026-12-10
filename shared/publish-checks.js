@@ -66,6 +66,7 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
       if (!recording || recording.status !== "ready") errors.push({ scene: name, message: `The recording of "${name}" is missing or hasn't finished uploading. Record it again.` });
       else if (!transcripts.has(scene.recording.id)) warnings.push({ scene: name, message: `The recording of "${name}" has no transcript, so viewers get no captions.` });
       if (scene.trim && scene.recording.duration_ms && scene.trim.end_ms > scene.recording.duration_ms + 500) warnings.push({ scene: name, message: `"${name}" is trimmed to end after its recording does. Trim it again.` });
+      if (scene.cuts?.length && scene.recording.duration_ms && scene.cuts.some((cut) => cut.start_ms > scene.recording.duration_ms + 500)) warnings.push({ scene: name, message: `"${name}" has a cut after the end of its recording. Check the cuts again.` });
       if (scene.trim) {
         const hidden = (scene.highlights ?? []).filter((highlight) => highlight.at_ms < scene.trim.start_ms || highlight.at_ms >= scene.trim.end_ms).length;
         if (hidden > 0) warnings.push({ scene: name, message: `${hidden === 1 ? "A highlight" : `${hidden} highlights`} in "${name}" ${hidden === 1 ? "falls" : "fall"} outside the trimmed part, so viewers never see ${hidden === 1 ? "it" : "them"}.` });

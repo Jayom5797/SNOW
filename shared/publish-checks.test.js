@@ -115,3 +115,14 @@ describe("trimmed scenes", () => {
     expect(messages(checkBeforePublishing(trimmed({ start_ms: 1000, end_ms: 9000 }, { highlights })).warnings)).toEqual(['A highlight in "Upload" falls outside the trimmed part, so viewers never see it.']);
   });
 });
+
+describe("cuts", () => {
+  it("warns about a cut after the end of the recording", () => {
+    const content = { scenes: [scene({ recording: { id: "r1", duration_ms: 5000 }, cuts: [{ start_ms: 9000, end_ms: 9500 }] })] };
+    expect(messages(checkBeforePublishing(base({ content })).warnings)).toEqual(['"Upload" has a cut after the end of its recording. Check the cuts again.']);
+  });
+  it("passes cuts inside the recording", () => {
+    const content = { scenes: [scene({ recording: { id: "r1", duration_ms: 5000 }, cuts: [{ start_ms: 1000, end_ms: 1500 }] })] };
+    expect(checkBeforePublishing(base({ content }))).toEqual({ errors: [], warnings: [] });
+  });
+});

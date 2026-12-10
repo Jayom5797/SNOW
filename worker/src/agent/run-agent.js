@@ -18,6 +18,12 @@ const STOP_SENTENCE = {
 };
 const clip = (text, length) => String(text ?? "").slice(0, length);
 
+// The data service sits behind a firewall that refuses requests which look like attacks. Code is
+// full of such text (SQL examples, paths like /etc/passwd), and a repository can contain it on
+// purpose. The agent must not die of it, so a refused write is retried without the text.
+const isBlocked = (error) => /REQUEST_BLOCKED|firewall|\bWAF\b/i.test(String(error?.message ?? error));
+const NOT_SAVED = "[This text was not saved: the data service's firewall refused it because it looks like an attack. The agent still received it.]";
+
 export async function runAgent({ client, storage, job, report, bedrock, limits = {} }) {
   const { agent, repository_id: repositoryId, goal: rawGoal } = job.input ?? {};
   if (agent !== "tour_builder") throw new UserError("That kind of agent isn't available yet.");
@@ -49,7 +55,10 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     storage,
     snapshotId: snapshot.id,
     onProposal: async ({ target, title, proposal }) => {
-      must(await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target, title, proposal }), "save the suggestion");
+      const saved = await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target, title, proposal });
+      // A refusal goes back to the agent as a tool error, so it can propose again in plainer words.
+      if (saved.error && isBlocked(saved.error)) throw new Error("That proposal could not be saved because some of its text looks unsafe to the data service. Use plain names and labels, without code or commands in them.");
+      must(saved, "save the suggestion");
       suggestions += 1;
     },
   });
@@ -69,22 +78,32 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     },
     onStep: async (step) => {
       stepNumber += 1;
-      must(
-        await client.from("agent_steps").insert({
-          run_id: run.id,
-          owner_id: job.owner_id,
-          step_no: step.step,
-          kind: step.kind,
-          tool: step.tool ?? null,
-          input: step.input === undefined ? null : clip(step.input, 4000),
-          output: step.output === undefined ? null : clip(step.output, 4000),
-          is_error: Boolean(step.isError),
-          input_tokens: step.inputTokens ?? null,
-          output_tokens: step.outputTokens ?? null,
-          latency_ms: step.latencyMs ?? null,
-        }),
-        "record a step",
-      );
+      const row = {
+        run_id: run.id,
+        owner_id: job.owner_id,
+        step_no: step.step,
+        kind: step.kind,
+        tool: step.tool ?? null,
+        input: step.input === undefined ? null : clip(step.input, 4000),
+        output: step.output === undefined ? null : clip(step.output, 4000),
+        is_error: Boolean(step.isError),
+        input_tokens: step.inputTokens ?? null,
+        output_tokens: step.outputTokens ?? null,
+        latency_ms: step.latencyMs ?? null,
+      };
+      let stored = await client.from("agent_steps").insert(row);
+      // Replace the text a field at a time (the output, then the input, then both), so what the
+      // firewall did not object to is still kept.
+      if (stored.error && isBlocked(stored.error)) {
+        const variants = [{ output: NOT_SAVED }, { input: NOT_SAVED }, { input: NOT_SAVED, output: NOT_SAVED }];
+        for (const change of variants) {
+          const attempt = { ...row };
+          for (const [field, value] of Object.entries(change)) if (row[field] !== null) attempt[field] = value;
+          stored = await client.from("agent_steps").insert(attempt);
+          if (!stored.error || !isBlocked(stored.error)) break;
+        }
+      }
+      must(stored, "record a step");
       if (step.kind === "model") {
         try {
           await report(Math.min(90, 5 + step.step * 4), step.tool ? `Reading: ${step.tool}` : "The Tour Builder is working");
@@ -97,23 +116,20 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
 
   const status = STATUS_FOR[result.stopReason] ?? "failed";
   const note = result.stopReason === "finished" && suggestions === 0 ? "The agent finished without proposing anything." : (STOP_SENTENCE[result.stopReason] ?? null);
-  must(
-    await client
-      .from("agent_runs")
-      .update({
-        status,
-        stop_reason: result.stopReason,
-        step_count: result.steps,
-        input_tokens: result.inputTokens,
-        output_tokens: result.outputTokens,
-        cost_estimate: estimateCost(MODEL_ID, result.inputTokens, result.outputTokens),
-        summary: clip(result.text, 4000) || null,
-        error: result.error ? clip(result.error, 500) : note,
-        finished_at: new Date().toISOString(),
-      })
-      .eq("id", run.id),
-    "finish the run",
-  );
+  const finishing = {
+    status,
+    stop_reason: result.stopReason,
+    step_count: result.steps,
+    input_tokens: result.inputTokens,
+    output_tokens: result.outputTokens,
+    cost_estimate: estimateCost(MODEL_ID, result.inputTokens, result.outputTokens),
+    summary: clip(result.text, 4000) || null,
+    error: result.error ? clip(result.error, 500) : note,
+    finished_at: new Date().toISOString(),
+      };
+  let finished = await client.from("agent_runs").update(finishing).eq("id", run.id);
+  if (finished.error && isBlocked(finished.error)) finished = await client.from("agent_runs").update({ ...finishing, summary: finishing.summary ? NOT_SAVED : null, error: finishing.error ? NOT_SAVED : null }).eq("id", run.id);
+  must(finished, "finish the run");
   if (result.stopReason === "cancelled") throw new JobCancelled();
   if (result.stopReason === "error") throw new UserError("The AI service didn't answer. Try again in a minute.");
   return { run_id: run.id, suggestions, stop_reason: result.stopReason, steps: result.steps, input_tokens: result.inputTokens, output_tokens: result.outputTokens, note };
