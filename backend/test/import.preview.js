@@ -225,7 +225,7 @@ try {
   await page.getByRole("button", { name: "Add a node" }).waitFor();
   await page.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Upload endpoint/ }).click();
   check("A diagram with a code reference is saved to the real backend and survives a reload", (await page.getByText(/lines 1 to 1/).count()) === 1);
-  await page.getByRole("link", { name: "Back to your tours" }).click();
+  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
   await page.getByRole("link", { name: "How an uploaded CSV becomes a report" }).click();
   await page.getByRole("link", { name: "Choose the diagram of Clean the rows" }).click();
   await page.getByLabel("Use a diagram from your library").selectOption({ index: 1 });
