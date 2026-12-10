@@ -197,6 +197,7 @@ try {
   try {
     await page.waitForFunction(() => /Scene 2 of/.test(document.querySelector("[data-testid=scene-announce]")?.textContent ?? ""), null, { timeout: 15000 });
   } catch (error) {
+  if (consoleErrors.length) console.log("  console errors:", consoleErrors.slice(0, 3).join(" | ").slice(0, 600));
     const state = await page.evaluate(() => {
       const media = document.querySelector("audio, video");
       return { currentTime: media.currentTime, duration: media.duration, paused: media.paused, ended: media.ended, tail: window.__samples.slice(-12), shown: document.querySelector("[data-testid=time]")?.textContent };
@@ -237,6 +238,53 @@ try {
   await settle();
   check("Undo brings the cuts back", Boolean((await sceneInDb("scene-1")).cuts?.length));
 
+  // The studio: timeline tracks and the next-steps panel ---------------------------------------------------------------------------------------
+  await page.goto(`${APP}/tours/${tour.id}`);
+  await page.getByTestId("timeline").waitFor();
+  await page.getByTestId("lane-captions").waitFor();
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=word-chip]").length > 0, null, { timeout: 15000 });
+  const highlightChips = await page.getByTestId("highlight-chip").allInnerTexts();
+  check("The Highlights track shows each highlight with the name of what it points at", highlightChips.length === 2 && /Upload endpoint/.test(highlightChips[0]) && /Cleaner/.test(highlightChips[1]), highlightChips.join(" | "));
+  check("The Captions track has a chip for every word of the transcript", (await page.getByTestId("word-chip").count()) === 12, String(await page.getByTestId("word-chip").count()));
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=lane-narration] rect").length > 8, null, { timeout: 20000 });
+  const bars = await page.locator("[data-testid=lane-narration] rect").evaluateAll((els) => els.map((el) => Number(el.getAttribute("height"))));
+  check("The Narration track draws the sound of the recording", bars.length > 8 && Math.max(...bars) > 0.3 && Math.min(...bars) < Math.max(...bars), `${bars.length} bars`);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/studio-tracks.png`, fullPage: true });
+  await page.getByRole("button", { name: "Hide the captions track" }).click();
+  check("Hiding a track empties its lane and the button says how to bring it back", (await page.getByTestId("word-chip").count()) === 0 && (await page.getByRole("button", { name: "Show the captions track" }).getAttribute("aria-pressed")) === "false");
+  await page.getByRole("button", { name: "Show the captions track" }).click();
+  check("Showing it again brings the chips back", (await page.getByTestId("word-chip").count()) === 12);
+  await page.getByRole("button", { name: "Mute the narration" }).click();
+  check("Mute silences the narration player", await page.evaluate(() => document.querySelector(".timeline__monitor audio, .timeline__monitor video")?.muted === true));
+  await page.getByRole("button", { name: "Unmute the narration" }).click();
+  check("The panel offers the Tour Builder too", (await page.getByTestId("next-steps").getByTestId("agent-panel").count()) === 1);
+
+  // Next steps apply what they say, and Undo takes it back. The scene starts with nothing applied.
+  const bare = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content;
+  must(await service.from("tour_drafts").update({ content: { ...bare, scenes: bare.scenes.map(({ cuts: _c, ...scene }) => (scene.key === "scene-1" ? { ...scene, highlights: [] } : scene)) } }).eq("id", draft.id), "clear");
+  await page.goto(`${APP}/tours/${tour.id}`);
+  const highlightCard = page.getByTestId("next-highlights");
+  await highlightCard.waitFor({ timeout: 20000 });
+  check("The Highlights card counts the places you name a part", /2 places/.test(await highlightCard.innerText()) && /upload endpoint/.test(await highlightCard.innerText()), (await highlightCard.innerText()).replace(/\n/g, " | "));
+  await highlightCard.getByRole("button", { name: "Add 2 highlights" }).click();
+  await settle();
+  const afterHighlights = await sceneInDb("scene-1");
+  check("Add highlights stores them at the right moments", afterHighlights.highlights.length === 2 && Math.abs(afterHighlights.highlights[0].at_ms - 950) < 5, JSON.stringify(afterHighlights.highlights.map((h) => h.at_ms)));
+  check("Then the card says there is nothing left to add", /already has a highlight/.test(await highlightCard.innerText()));
+  const cutsCard = page.getByTestId("next-cuts");
+  check("The Cuts card says what it would skip", /2 silences and 1 filler word/.test(await cutsCard.innerText()), (await cutsCard.innerText()).replace(/\n/g, " | "));
+  await cutsCard.getByRole("button", { name: "Skip these parts" }).click();
+  await settle();
+  check("Skip these parts stores the cuts", (await sceneInDb("scene-1")).cuts?.length === 3);
+  await cutsCard.getByRole("button", { name: "Put the parts back" }).click();
+  await settle();
+  check("Put the parts back removes them", (await sceneInDb("scene-1")).cuts === undefined);
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await settle();
+  check("Undo brings the cuts back", (await sceneInDb("scene-1")).cuts?.length === 3);
+  await page.getByTestId("clip-scene-3").click();
+  check("Selecting a scene with no diagram changes the cards", /Choose a diagram/.test(await page.getByTestId("next-steps").innerText()));
+
   // A phone ----------------------------------------------------------------------------------------------------------------------------------------------------------
   const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, permissions: ["microphone", "camera"] });
   const mobile = await phone.newPage();
@@ -245,11 +293,15 @@ try {
   await mobile.goto(`${APP}/tours/${tour.id}/scenes/scene-1`);
   await mobile.getByTestId("cuts-panel").waitFor({ timeout: 20000 });
   check("No sideways scrolling on a 360px phone", (await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0);
+  await mobile.goto(`${APP}/tours/${tour.id}`);
+  await mobile.getByTestId("timeline").waitFor();
+  check("The studio has no sideways scrolling on a 360px phone", (await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 0);
   const small = await mobile.evaluate(() => [...document.querySelectorAll("[data-testid=cuts-panel] button, [data-testid=suggest-highlights] button, [data-testid=cuts-panel] select")].filter((el) => el.offsetParent !== null).map((el) => ({ name: (el.textContent || el.id).trim().slice(0, 24), h: Math.round(el.getBoundingClientRect().height) })).filter((item) => item.h < 44));
   check("Buttons are at least 44px tall on a phone", small.length === 0, small.map((x) => `${x.name}:${x.h}`).join(", "));
   await phone.close();
   check("The browser console showed no errors", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | "));
 } catch (error) {
+  if (consoleErrors.length) console.log("  console errors:", consoleErrors.slice(0, 3).join(" | ").slice(0, 600));
   check("Transcript tools test completed", false, String(error.message).split("\n").slice(0, 3).join(" ").slice(0, 300));
   if (globalThis.__page && process.env.SHOTS_DIR) await globalThis.__page.screenshot({ path: `${process.env.SHOTS_DIR}/tools-failure.png`, fullPage: true }).catch(() => {});
 } finally {

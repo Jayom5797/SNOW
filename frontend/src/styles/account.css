@@ -1594,3 +1594,47 @@
 .studio__bar .editor__name input { flex: 1 1 200px; min-width: 0; }
 .studio__panel { max-height: min(70vh, 720px); padding-bottom: 0; }
 .studio__panel .acct-submit { position: sticky; bottom: 0; margin: 8px 0 0; box-shadow: 0 -12px 12px -8px var(--color-panel); }
+/* Timeline tracks: Scenes, Highlights, Captions, Narration */
+.timeline__scroll { padding: 0 12px 12px 0; }
+.timeline__grid { display: flex; width: max-content; min-width: 100%; }
+.timeline__gutter { position: sticky; left: 0; z-index: 6; flex: none; padding-top: 0; background: var(--color-ink); border-right: 1px solid var(--color-line); }
+.timeline__gutter-ruler { height: 29px; border-bottom: 1px solid var(--color-line); }
+.timeline__gutter-row { display: flex; align-items: center; gap: 2px; box-sizing: border-box; height: 30px; margin-top: 6px; padding: 0 4px 0 12px; color: var(--color-muted); font-size: 12px; }
+.timeline__gutter-row span { margin-right: auto; }
+.timeline__gutter-row--scenes { height: 84px; margin-top: 10px; }
+.timeline__gutter-row[data-track="narration"] { height: 40px; }
+.timeline__gutter-row[data-hidden="true"] { height: 22px; opacity: 0.7; }
+.timeline__gutter-row button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.timeline__gutter-row button:hover { background: #ece4d414; color: var(--color-text); }
+.timeline__gutter-row button[aria-pressed="true"][aria-label^="Mute"], .timeline__gutter-row button[aria-pressed="true"][aria-label^="Hide"] { color: var(--color-text); }
+.timeline__gutter-row button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.timeline__lane { position: relative; height: 30px; margin-top: 6px; }
+.timeline__lane--narration { height: 40px; }
+.timeline__lane[data-hidden="true"] { height: 22px; }
+.timeline__lane-clip { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 4px; background: #ece4d409; }
+.timeline__chip { position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; overflow: hidden; padding: 0 5px; border-radius: 4px; font-size: 11px; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
+.timeline__chip--highlight { background: #ff9a3d33; border: 1px solid var(--color-flame); color: var(--color-text); }
+.timeline__chip--word { background: #7c6cf033; border: 1px solid #7c6cf099; color: #d9d4ff; padding: 0 3px; }
+.timeline__wave { display: block; width: 100%; height: 100%; }
+.timeline__wave rect { fill: #5fb98a; }
+
+/* The assistant panel: next steps for the selected scene */
+.studio__assistant { min-width: 0; padding: 12px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.next-steps h2 { margin: 0 0 4px; font-size: 16px; }
+.next-steps__cards { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.next-card { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; background: #ece4d40a; }
+.next-card strong { font-size: 15px; }
+.next-card span { color: var(--color-muted); font-size: 14px; line-height: 1.5; }
+.next-card .auth-button { justify-self: start; }
+.studio__assistant .agent-panel { margin: 12px 0 0; padding: 12px; }
+@media (min-width: 1000px) and (max-width: 1359px) { .studio__assistant { grid-column: 3; } }
+@media (min-width: 1360px) { .studio__main { grid-template-columns: 72px minmax(260px, 320px) minmax(0, 1fr) minmax(280px, 340px); } }
+/* On a phone or a touch screen the track buttons are 44px, and the rows grow to hold them */
+@media (max-width: 700px), (pointer: coarse) {
+  .timeline__gutter-row button { width: 44px; height: 44px; }
+  .timeline__gutter-row { height: 46px; padding-left: 8px; }
+  .timeline__gutter-row[data-track="narration"] { height: 46px; }
+  .timeline__gutter-row[data-hidden="true"] { height: 46px; }
+  .timeline__lane, .timeline__lane--narration, .timeline__lane[data-hidden="true"] { height: 46px; }
+  .timeline__chip { top: 8px; bottom: 8px; }
+}

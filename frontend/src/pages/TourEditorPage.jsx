@@ -4,6 +4,8 @@ import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import DiagramPreview from "../components/tours/DiagramPreview.jsx";
+import NextSteps from "../components/tours/NextSteps.jsx";
+import useTranscriptWords from "../hooks/useTranscriptWords.js";
 import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
@@ -134,6 +136,8 @@ function Editor({ tourId }) {
   const inputs = useRef(new Map());
   const addButton = useRef(null);
   const [selectedKey, setSelectedKey] = useState(null);
+  const chosen = draft.content?.scenes.find((scene) => scene.key === selectedKey) ?? draft.content?.scenes[0] ?? null;
+  const words = useTranscriptWords(chosen?.recording?.id ?? null);
 
   useEffect(() => {
     if (draft.tour) setName(draft.tour.title);
@@ -296,12 +300,15 @@ function Editor({ tourId }) {
         <section className="studio__stage" aria-label="The selected scene">
           <StageCard tourId={tourId} scene={selected} index={selected ? scenes.indexOf(selected) : -1} diagram={selectedDiagram} />
         </section>
+        <aside className="studio__assistant" aria-label="Suggestions">
+          <NextSteps tourId={tourId} repositoryId={tour.repository_id} scene={selected} diagram={selectedDiagram} words={words.words} wordsStatus={words.status} edit={draft.edit} disabled={draft.save === "conflict"} />
+        </aside>
       </div>
 
       {scenes.length > 0 ? (
         <section className="editor__timeline studio__timeline" aria-labelledby="timeline-title">
           <h2 id="timeline-title">Timeline</h2>
-          <TourTimeline scenes={scenes} edit={draft.edit} disabled={draft.save === "conflict"} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} />
+          <TourTimeline scenes={scenes} edit={draft.edit} disabled={draft.save === "conflict"} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} />
         </section>
       ) : null}
 
