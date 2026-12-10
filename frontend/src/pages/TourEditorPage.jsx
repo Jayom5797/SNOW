@@ -3,6 +3,7 @@ import { Link, useParams } from "react-router-dom";
 import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
+import DiagramPreview from "../components/tours/DiagramPreview.jsx";
 import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
@@ -49,12 +50,12 @@ function SaveStatus({ save, problems, onRetry, onReload }) {
   );
 }
 
-function SceneRow({ tourId, scene, diagram, index, count, onRename, onMove, onDelete, inputRef }) {
+function SceneRow({ tourId, scene, diagram, index, count, selected, onSelect, onRename, onMove, onDelete, inputRef }) {
   const [confirming, setConfirming] = useState(false);
   const label = scene.title || `Scene ${index + 1}`;
 
   return (
-    <li className="scene-row">
+    <li className="scene-row" data-selected={selected ? "true" : "false"} aria-current={selected ? "true" : undefined} onFocusCapture={onSelect} onClick={onSelect}>
       <span className="scene-row__number" aria-hidden="true">
         {index + 1}
       </span>
@@ -96,6 +97,34 @@ function SceneRow({ tourId, scene, diagram, index, count, onRename, onMove, onDe
   );
 }
 
+// What the selected scene looks like: its diagram, and where to go to change it or record it.
+function StageCard({ tourId, scene, index, diagram }) {
+  if (!scene) {
+    return (
+      <div className="stage-card stage-card--empty">
+        <p>Add a scene to see it here.</p>
+      </div>
+    );
+  }
+  const drawn = diagram && diagram.content.nodes.length > 0;
+  return (
+    <div className="stage-card" data-testid="studio-stage">
+      <div className="stage-card__canvas">
+        {drawn ? <DiagramPreview key={`${scene.key}-${diagram.id}`} diagram={diagram.content} label={scene.title || `Scene ${index + 1}`} /> : <p className="stage-card__empty">{scene.diagram_id ? "This diagram has no nodes yet." : "This scene has no diagram yet."}</p>}
+      </div>
+      <div className="stage-card__bar">
+        <strong>
+          {index + 1}. {scene.title || "Untitled scene"}
+        </strong>
+        <span>{scene.recording ? "Recorded" : "Not recorded yet"}</span>
+        <Link to={`/tours/${tourId}/scenes/${scene.key}`} className="auth-button auth-button--ghost">
+          Open this scene
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 function Editor({ tourId }) {
   const draft = useDraft(tourId);
   const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
@@ -104,6 +133,7 @@ function Editor({ tourId }) {
   const focusKey = useRef(null);
   const inputs = useRef(new Map());
   const addButton = useRef(null);
+  const [selectedKey, setSelectedKey] = useState(null);
 
   useEffect(() => {
     if (draft.tour) setName(draft.tour.title);
@@ -177,9 +207,12 @@ function Editor({ tourId }) {
 
   const full = scenes.length >= TOUR_LIMITS.maxScenes;
 
+  const selected = scenes.find((scene) => scene.key === selectedKey) ?? scenes[0] ?? null;
+  const selectedDiagram = selected ? (library.diagrams.find((item) => item.id === selected.diagram_id) ?? null) : null;
+
   return (
-    <div className="editor">
-      <header className="editor__head">
+    <div className="editor studio">
+      <header className="editor__head studio__bar">
         <form className="editor__name" onSubmit={saveName}>
           <label htmlFor="tour-name">Tour name</label>
           <div>
@@ -208,14 +241,26 @@ function Editor({ tourId }) {
         <UndoRedo history={draft} />
       </header>
 
-      {scenes.length > 0 ? (
-        <section className="editor__timeline" aria-labelledby="timeline-title">
-          <h2 id="timeline-title">Timeline</h2>
-          <TourTimeline scenes={scenes} edit={draft.edit} disabled={draft.save === "conflict"} />
-        </section>
-      ) : null}
-
-      <section className="editor__scenes" aria-labelledby="scenes-title">
+      <div className="studio__main">
+        <nav className="studio__rail" aria-label="Editor sections">
+          <a href="#scenes-title" className="studio__rail-item" data-current="true">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="5" rx="1.5" /><rect x="3" y="14" width="18" height="5" rx="1.5" /></svg>
+            <span>Scene list</span>
+          </a>
+          <Link to="/diagrams" className="studio__rail-item">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="6" rx="1.5" /><rect x="14" y="15" width="7" height="6" rx="1.5" /><path d="M10 6h4v12" /></svg>
+            <span>Diagram library</span>
+          </Link>
+          <a href="#timeline-title" className="studio__rail-item">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8h18M3 16h18" /><rect x="6" y="6" width="8" height="4" rx="1" /><rect x="10" y="14" width="9" height="4" rx="1" /></svg>
+            <span>Timeline</span>
+          </a>
+          <a href="#publish-title" className="studio__rail-item">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 16V4M7 9l5-5 5 5" /><path d="M4 16v3h16v-3" /></svg>
+            <span>Publishing</span>
+          </a>
+        </nav>
+      <section className="editor__scenes studio__panel" aria-labelledby="scenes-title">
         <h2 id="scenes-title">Scenes</h2>
         {scenes.length === 0 ? (
           <div className="acct-empty">
@@ -232,6 +277,8 @@ function Editor({ tourId }) {
                 diagram={library.diagrams.find((item) => item.id === scene.diagram_id)}
                 index={index}
                 count={scenes.length}
+                selected={selected?.key === scene.key}
+                onSelect={() => setSelectedKey(scene.key)}
                 inputRef={(element) => (element ? inputs.current.set(scene.key, element) : inputs.current.delete(scene.key))}
                 onRename={(title) => changeScene(scene.key, (current) => ({ ...current, title }), `title:${scene.key}`)}
                 onMove={(direction) => move(scene.key, direction)}
@@ -245,6 +292,19 @@ function Editor({ tourId }) {
         </button>
         {full ? <p className="acct-note">A tour can have up to {TOUR_LIMITS.maxScenes} scenes.</p> : null}
       </section>
+
+        <section className="studio__stage" aria-label="The selected scene">
+          <StageCard tourId={tourId} scene={selected} index={selected ? scenes.indexOf(selected) : -1} diagram={selectedDiagram} />
+        </section>
+      </div>
+
+      {scenes.length > 0 ? (
+        <section className="editor__timeline studio__timeline" aria-labelledby="timeline-title">
+          <h2 id="timeline-title">Timeline</h2>
+          <TourTimeline scenes={scenes} edit={draft.edit} disabled={draft.save === "conflict"} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} />
+        </section>
+      ) : null}
+
       <section className="editor__publish" aria-labelledby="publish-title">
         <h2 id="publish-title">Publish</h2>
         <PublishPanel tourId={tourId} content={content} pinnedSnapshotId={draft.draft.snapshot_id} saveState={draft.save} />
@@ -265,7 +325,7 @@ function FormLine({ message }) {
 export default function TourEditorPage() {
   const { id } = useParams();
   return (
-    <AccountLayout title="Tour" intro="Scenes are saved as you type.">
+    <AccountLayout title="Tour" intro="Scenes are saved as you type." wide>
       {() => <Editor tourId={id} />}
     </AccountLayout>
   );

@@ -24,12 +24,15 @@ const asSeconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
  *
  * `edit(change, group)` is the draft's edit function. `change` gets the tour content.
  */
-export default function TourTimeline({ scenes, edit, disabled = false }) {
+export default function TourTimeline({ scenes, edit, disabled = false, selectedKey: chosenKey, onSelect }) {
   const box = useRef(null);
   const [scale, setScale] = useState(40);
   const [fitted, setFitted] = useState(false);
   const [snap, setSnap] = useState(true);
-  const [selectedKey, setSelectedKey] = useState(scenes[0]?.key ?? null);
+  // The page may own the selection (so the scene list and the stage follow it); alone, the timeline keeps its own.
+  const [ownKey, setOwnKey] = useState(scenes[0]?.key ?? null);
+  const selectedKey = onSelect ? (chosenKey ?? scenes[0]?.key ?? null) : ownKey;
+  const setSelectedKey = onSelect ?? setOwnKey;
   const [cursor, setCursor] = useState(0);
   const [pendingSeek, setPendingSeek] = useState(null);
   const [drag, setDrag] = useState(null);
