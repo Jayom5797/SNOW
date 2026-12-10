@@ -1,7 +1,8 @@
 import { Link } from "react-router-dom";
 import BrandMark from "../BrandMark.jsx";
+import AuthShowcase from "./AuthShowcase.jsx";
 
-export default function AuthLayout({ title, intro, children, footer }) {
+export default function AuthLayout({ title, intro, children, footer, showcase = true }) {
   return (
     <main className="auth-page">
       <div className="auth-page__glow" aria-hidden="true" />
@@ -9,12 +10,15 @@ export default function AuthLayout({ title, intro, children, footer }) {
         <BrandMark />
         CodeTrail
       </Link>
-      <section className="auth-card" aria-labelledby="auth-title">
-        <h1 id="auth-title">{title}</h1>
-        {intro ? <p className="auth-card__intro">{intro}</p> : null}
-        {children}
-      </section>
-      {footer ? <p className="auth-page__footer">{footer}</p> : null}
+      <div className="auth-page__side">
+        <section className="auth-card" aria-labelledby="auth-title">
+          <h1 id="auth-title">{title}</h1>
+          {intro ? <p className="auth-card__intro">{intro}</p> : null}
+          {children}
+        </section>
+        {footer ? <p className="auth-page__footer">{footer}</p> : null}
+      </div>
+      {showcase ? <AuthShowcase /> : null}
     </main>
   );
 }
