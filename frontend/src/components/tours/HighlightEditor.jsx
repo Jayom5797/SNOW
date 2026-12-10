@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { suggestHighlights } from "../../lib/autohighlights.js";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
 import { addHighlight, parseClock, removeHighlight } from "../../lib/playback.js";
 import { formatClock } from "../../lib/recorder.js";
@@ -8,7 +9,9 @@ import { formatClock } from "../../lib/recorder.js";
  * stand out and the rest dims, until the next highlight. The creator plays the recording, and
  * adds a highlight at the current time (or types a time).
  */
-export default function HighlightEditor({ diagram, highlights, positionMs, durationMs, onChange }) {
+export default function HighlightEditor({ diagram, highlights, positionMs, durationMs, onChange, words = [], window = {} }) {
+  const [ideas, setIdeas] = useState(null);
+  const [picked, setPicked] = useState([]);
   const [time, setTime] = useState("");
   const [nodes, setNodes] = useState([]);
   const [edges, setEdges] = useState([]);
@@ -31,6 +34,22 @@ export default function HighlightEditor({ diagram, highlights, positionMs, durat
     setProblem("");
   }
 
+  function suggest() {
+    const found = suggestHighlights(words, diagram.nodes, window).filter((idea) => !highlights.some((item) => Math.abs(item.at_ms - idea.at_ms) < 400));
+    setIdeas(found);
+    setPicked(found.map((_, index) => index));
+  }
+  function addPicked() {
+    let next = highlights;
+    for (const index of picked) {
+      if (next.length >= TOUR_LIMITS.maxHighlightsPerScene) break;
+      const idea = ideas[index];
+      next = addHighlight(next, { at_ms: idea.at_ms, nodes: idea.nodes, edges: idea.edges });
+    }
+    onChange(next);
+    setIdeas(null);
+    setPicked([]);
+  }
   if (!diagram || diagram.nodes.length === 0) return <p className="acct-note">Add nodes to the diagram first, then you can point at them while the narration plays.</p>;
 
   return (
@@ -38,6 +57,39 @@ export default function HighlightEditor({ diagram, highlights, positionMs, durat
       <p className="acct-note">
         Play the recording above. When you start talking about part of the diagram, choose it here and add a highlight. It stays on until the next one.
       </p>
+      {words.length > 0 ? (
+        <div className="highlights__suggest" data-testid="suggest-highlights">
+          <button type="button" className="auth-button auth-button--ghost" onClick={suggest}>
+            Suggest highlights from what you said
+          </button>
+          {ideas !== null && ideas.length === 0 ? <p className="acct-note" role="status">No node names were found in the narration that aren't highlighted already. The names in the diagram need to be words you say.</p> : null}
+          {ideas !== null && ideas.length > 0 ? (
+            <>
+              <p className="acct-note">These are guesses from the words in the transcript. Untick any that are wrong.</p>
+              <ul className="tools-list" data-testid="highlight-ideas">
+                {ideas.map((idea, index) => (
+                  <li key={idea.at_ms}>
+                    <label>
+                      <input type="checkbox" checked={picked.includes(index)} onChange={() => setPicked(picked.includes(index) ? picked.filter((item) => item !== index) : [...picked, index])} />
+                      <span>
+                        {formatClock(idea.at_ms)}: {idea.nodes.map(labelOf).join(", ")} <span className="acct-note">(you said "{idea.heard}")</span>
+                      </span>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+              <div className="scene-row__actions">
+                <button type="button" className="auth-button auth-button--primary" onClick={addPicked} disabled={picked.length === 0}>
+                  Add {picked.length} {picked.length === 1 ? "highlight" : "highlights"}
+                </button>
+                <button type="button" className="auth-button auth-button--ghost" onClick={() => setIdeas(null)}>
+                  Cancel
+                </button>
+              </div>
+            </>
+          ) : null}
+        </div>
+      ) : null}
       <form className="highlights__form" onSubmit={submit} noValidate>
         <div className="auth-field">
           <label htmlFor="highlight-time">At (minutes:seconds)</label>

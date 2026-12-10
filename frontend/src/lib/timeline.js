@@ -107,9 +107,18 @@ export function splitScene(scenes, key, rawMs) {
   const after = highlights.filter((item) => item.at_ms >= at);
   const inForce = before[before.length - 1];
   const carried = inForce && !after.some((item) => item.at_ms === at) ? [{ ...inForce, at_ms: at }, ...after] : after;
+  // A cut that spans the split point is cut in two, and pieces that become too short are dropped.
+  const longEnough = (cut) => cut.end_ms - cut.start_ms >= TOUR_LIMITS.minCutMs;
+  const cuts = scene.cuts ?? [];
+  const cutsBefore = cuts.filter((cut) => cut.start_ms < at).map((cut) => ({ start_ms: cut.start_ms, end_ms: Math.min(cut.end_ms, at) })).filter(longEnough);
+  const cutsAfter = cuts.filter((cut) => cut.end_ms > at).map((cut) => ({ start_ms: Math.max(cut.start_ms, at), end_ms: cut.end_ms })).filter(longEnough);
+  const withCuts = (value, list) => {
+    const { cuts: _old, ...rest } = value;
+    return list.length > 0 ? { ...rest, cuts: list } : rest;
+  };
   const newKey = nextKey("scene", scenes.map((item) => item.key));
-  const first = withTrim({ ...scene, highlights: before }, w.start, at);
-  const second = withTrim({ ...scene, key: newKey, title: `${scene.title} (part 2)`.slice(0, TOUR_LIMITS.titleLength), notes: "", highlights: carried }, at, w.end);
+  const first = withTrim(withCuts({ ...scene, highlights: before }, cutsBefore), w.start, at);
+  const second = withTrim(withCuts({ ...scene, key: newKey, title: `${scene.title} (part 2)`.slice(0, TOUR_LIMITS.titleLength), notes: "", highlights: carried }, cutsAfter), at, w.end);
   const next = [...scenes];
   next.splice(index, 1, first, second);
   return { ok: true, scenes: next, newKey };

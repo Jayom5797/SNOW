@@ -122,6 +122,10 @@ export default function DocsSection() {
                   </li>
                   <li>Undo and redo (Ctrl+Z and Ctrl+Shift+Z) in the tour, scene and diagram editors</li>
                   <li>
+                    Tools that read your narration: suggested highlights (when you say a node's name, the diagram points at it), skipping long
+                    silences and filler words like "um" without changing the recording, and captions that mark the word being spoken
+                  </li>
+                  <li>
                     The Tour Builder: an AI helper that reads an imported repository, shows every step it took, and proposes diagrams whose
                     nodes cite exact lines of code. It can only read and propose. A diagram is added to your library only when you accept it
                   </li>

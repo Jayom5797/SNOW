@@ -228,3 +228,32 @@ describe("trim", () => {
     expect(messages(tourWith({ recording: rec, trim })).join("\n")).toMatch(pattern);
   });
 });
+
+describe("cuts", () => {
+  const rec = { id: ID, duration_ms: 10000 };
+  it("accepts ordered cuts on a recorded scene, and none", () => {
+    expect(messages(tourWith({ recording: rec, cuts: [{ start_ms: 500, end_ms: 900 }, { start_ms: 900, end_ms: 2000 }] }))).toEqual([]);
+    expect(messages(tourWith({ recording: rec, cuts: [] }))).toEqual([]);
+  });
+  it("needs a recording", () => {
+    expect(messages(tourWith({ cuts: [{ start_ms: 0, end_ms: 500 }] })).join("\n")).toMatch(/Only a scene with a recording can have cuts/);
+    expect(messages(tourWith({ cuts: [] }))).toEqual([]);
+  });
+  it.each([
+    [[{ start_ms: 0, end_ms: 50 }], /at least 100/],
+    [[{ start_ms: 500, end_ms: 900 }, { start_ms: 800, end_ms: 1500 }], /time order and must not overlap/],
+    [[{ start_ms: 2000, end_ms: 3000 }, { start_ms: 100, end_ms: 900 }], /time order/],
+    [[{ start_ms: -1, end_ms: 500 }], /whole numbers of milliseconds/],
+    [[{ start_ms: 0, end_ms: 400000 }], /whole numbers of milliseconds/],
+    [[{ start_ms: 0.5, end_ms: 900 }], /whole numbers of milliseconds/],
+    [[{ start_ms: 0, end_ms: 900, why: "x" }], /not part of the tour format/],
+    ["all", /must be a list/],
+    [["x"], /must be an object/],
+  ])("rejects the cuts %j", (cuts, pattern) => {
+    expect(messages(tourWith({ recording: rec, cuts })).join("\n")).toMatch(pattern);
+  });
+  it("allows at most 300", () => {
+    const cuts = Array.from({ length: 301 }, (_, i) => ({ start_ms: i * 200, end_ms: i * 200 + 150 }));
+    expect(messages(tourWith({ recording: rec, cuts })).join("\n")).toMatch(/at most 300/);
+  });
+});

@@ -72,6 +72,7 @@ export default function usePublishedTour(slug) {
         layout: presenterFor(content.tour, scene),
         highlights: scene.highlights ?? [],
         trim: scene.trim ?? null,
+        cuts: scene.cuts ?? null,
         segments: scene.recording ? (content.transcripts[scene.recording.id] ?? []) : [],
         annotations: scene.recording ? sanitizeAnnotations(content.annotations?.[scene.recording.id]) : [],
         media: scene.recording ? (media[scene.recording.id] ?? { status: "loading" }) : { status: "none" },

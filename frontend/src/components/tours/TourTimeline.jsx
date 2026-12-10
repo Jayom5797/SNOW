@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import useMediaClock from "../../hooks/useMediaClock.js";
+import { cutWithin } from "../../lib/pauses.js";
 import { clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitScene, trimEnd, trimStart } from "../../lib/timeline.js";
 import { formatClock } from "../../lib/recorder.js";
 import { playableRecording } from "../../lib/recordings.js";
@@ -283,7 +284,7 @@ export default function TourTimeline({ scenes, edit, disabled = false }) {
                   style={{ left: left + (moving ? live.dx : 0), width: clipWidth }}
                   tabIndex={0}
                   role="group"
-                  aria-label={`Scene ${clip.index + 1}: ${label}, ${asSeconds(shown.length)}${scene.trim ? ", trimmed" : ""}${clip.window.recorded ? "" : ", no recording"}. Enter selects it. Alt with the arrow keys moves it.`}
+                  aria-label={`Scene ${clip.index + 1}: ${label}, ${asSeconds(shown.length)}${scene.trim ? ", trimmed" : ""}${scene.cuts?.length ? `, ${scene.cuts.length} ${scene.cuts.length === 1 ? "part" : "parts"} cut` : ""}${clip.window.recorded ? "" : ", no recording"}. Enter selects it. Alt with the arrow keys moves it.`}
                   aria-current={isSelected ? "true" : undefined}
                   onPointerDown={(event) => startClipDrag(event, clip)}
                   onPointerMove={onPointerMove}
@@ -294,7 +295,14 @@ export default function TourTimeline({ scenes, edit, disabled = false }) {
                   <span className="timeline__clip-title">
                     <span className="timeline__clip-number">{clip.index + 1}</span> {label}
                   </span>
-                  <span className="timeline__clip-meta">{clip.window.recorded ? asSeconds(shown.length) : "No recording"}</span>
+                  <span className="timeline__clip-meta">
+                    {clip.window.recorded ? (scene.cuts?.length ? `${asSeconds(shown.length - cutWithin(scene.cuts, shown.start, shown.end))} played, ${asSeconds(cutWithin(scene.cuts, shown.start, shown.end))} cut` : asSeconds(shown.length)) : "No recording"}
+                  </span>
+                  {(scene.cuts ?? []).map((cut) =>
+                    cut.end_ms > shown.start && cut.start_ms < shown.end ? (
+                      <span key={`cut-${cut.start_ms}`} className="timeline__cut" data-testid="timeline-cut" style={{ left: px(Math.max(cut.start_ms, shown.start) - shown.start), width: Math.max(px(Math.min(cut.end_ms, shown.end) - Math.max(cut.start_ms, shown.start)), 1) }} title={`Skipped: ${formatClock(cut.start_ms)} to ${formatClock(cut.end_ms)}`} aria-hidden="true" />
+                    ) : null,
+                  )}
                   {(scene.highlights ?? []).map((highlight, i) =>
                     highlight.at_ms >= shown.start && highlight.at_ms <= shown.end ? <span key={`${highlight.at_ms}-${i}`} className="timeline__mark" style={{ left: px(highlight.at_ms - shown.start) }} title={`Highlight at ${formatClock(highlight.at_ms)}`} aria-hidden="true" /> : null,
                   )}
