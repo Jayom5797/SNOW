@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { validateTour } from "../../../shared/tour-schema.js";
 import { backend } from "../lib/backend.js";
+import { createHistory, restoreTour } from "../lib/history.js";
 
 const SAVE_DELAY_MS = 800;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -14,13 +15,14 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // somewhere else in the meantime (another tab), the database applies nothing and the save is
 // reported as a "conflict" instead of overwriting the newer work.
 export default function useDraft(tourId) {
-  const [state, setState] = useState({ status: "loading", tour: null, draft: null, content: null, save: "saved", problems: [] });
+  const [state, setState] = useState({ status: "loading", tour: null, draft: null, content: null, save: "saved", problems: [], canUndo: false, canRedo: false });
   const latest = useRef(state);
   latest.current = state;
   const revision = useRef(0);
   const inFlight = useRef(false);
   const timer = useRef(null);
   const pending = useRef(false);
+  const history = useRef(createHistory());
 
   const load = useCallback(async () => {
     if (!UUID.test(tourId)) {
@@ -43,7 +45,8 @@ export default function useDraft(tourId) {
       return;
     }
     revision.current = draft.data.revision;
-    setState({ status: "ready", tour: tour.data, draft: draft.data, content: draft.data.content, save: "saved", problems: [] });
+    history.current.clear();
+    setState({ status: "ready", tour: tour.data, draft: draft.data, content: draft.data.content, save: "saved", problems: [], canUndo: false, canRedo: false });
   }, [tourId]);
 
   useEffect(() => {
@@ -84,18 +87,43 @@ export default function useDraft(tourId) {
     if (changedSince) flush();
   }, []);
 
-  // Applies an edit: `change` receives the current content and returns the new content.
-  const edit = useCallback(
-    (change) => {
-      setState((current) => {
-        if (!current.content || current.save === "conflict") return current;
-        return { ...current, content: change(current.content), save: "dirty" };
-      });
+  // Applies new content: remembered for undo by `record`, saved shortly after.
+  const commit = useCallback(
+    (next) => {
+      latest.current = { ...latest.current, content: next, save: "dirty" };
+      setState((current) => ({ ...current, content: next, save: "dirty", canUndo: history.current.canUndo(), canRedo: history.current.canRedo() }));
       clearTimeout(timer.current);
       timer.current = setTimeout(flush, SAVE_DELAY_MS);
     },
     [flush],
   );
+
+  // Applies an edit: `change` receives the current content and returns the new content. Edits
+  // with the same `group` made in quick succession (typing in one box) undo as one step.
+  const edit = useCallback(
+    (change, group = null) => {
+      const current = latest.current;
+      if (!current.content || current.save === "conflict") return;
+      const next = change(current.content);
+      if (next === current.content) return;
+      history.current.record(current.content, group);
+      commit(next);
+    },
+    [commit],
+  );
+
+  const undo = useCallback(() => {
+    const current = latest.current;
+    if (!current.content || current.save === "conflict") return;
+    const previous = history.current.undo(current.content);
+    if (previous) commit(restoreTour(previous, current.content));
+  }, [commit]);
+  const redo = useCallback(() => {
+    const current = latest.current;
+    if (!current.content || current.save === "conflict") return;
+    const next = history.current.redo(current.content);
+    if (next) commit(restoreTour(next, current.content));
+  }, [commit]);
 
   const rename = useCallback(
     async (title) => {
@@ -126,5 +154,5 @@ export default function useDraft(tourId) {
     };
   }, [flush]);
 
-  return { ...state, edit, rename, retry: flush, reload: load };
+  return { ...state, edit, undo, redo, rename, retry: flush, reload: load };
 }

@@ -117,6 +117,15 @@ export default function DocsSection() {
                     replayed in step with your voice. Viewers can hide them
                   </li>
                   <li>
+                    A timeline for the whole tour: scenes as clips as wide as their recordings. Drag a clip to reorder it, drag its edges to trim
+                    the start or end, or split a scene at the playhead. Trimming never changes the recording, so you can undo it
+                  </li>
+                  <li>Undo and redo (Ctrl+Z and Ctrl+Shift+Z) in the tour, scene and diagram editors</li>
+                  <li>
+                    The Tour Builder: an AI helper that reads an imported repository, shows every step it took, and proposes diagrams whose
+                    nodes cite exact lines of code. It can only read and propose. A diagram is added to your library only when you accept it
+                  </li>
+                  <li>
                     The tour player: narration, captions, the line being spoken, highlights, a scene list, speed control and keyboard shortcuts
                   </li>
                   <li>

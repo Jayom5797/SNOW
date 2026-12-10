@@ -4,6 +4,8 @@ import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import PublishPanel from "../components/tours/PublishPanel.jsx";
+import TourTimeline from "../components/tours/TourTimeline.jsx";
+import UndoRedo from "../components/tours/UndoRedo.jsx";
 import useDraft from "../hooks/useDraft.js";
 
 function SaveStatus({ save, problems, onRetry, onReload }) {
@@ -155,7 +157,7 @@ function Editor({ tourId }) {
     });
   }
 
-  const changeScene = (key, change) => draft.edit((current) => ({ ...current, scenes: current.scenes.map((scene) => (scene.key === key ? change(scene) : scene)) }));
+  const changeScene = (key, change, group = null) => draft.edit((current) => ({ ...current, scenes: current.scenes.map((scene) => (scene.key === key ? change(scene) : scene)) }), group);
 
   function move(key, direction) {
     draft.edit((current) => {
@@ -203,7 +205,15 @@ function Editor({ tourId }) {
           </Link>
         </p>
         <SaveStatus save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
+        <UndoRedo history={draft} />
       </header>
+
+      {scenes.length > 0 ? (
+        <section className="editor__timeline" aria-labelledby="timeline-title">
+          <h2 id="timeline-title">Timeline</h2>
+          <TourTimeline scenes={scenes} edit={draft.edit} disabled={draft.save === "conflict"} />
+        </section>
+      ) : null}
 
       <section className="editor__scenes" aria-labelledby="scenes-title">
         <h2 id="scenes-title">Scenes</h2>
@@ -223,7 +233,7 @@ function Editor({ tourId }) {
                 index={index}
                 count={scenes.length}
                 inputRef={(element) => (element ? inputs.current.set(scene.key, element) : inputs.current.delete(scene.key))}
-                onRename={(title) => changeScene(scene.key, (current) => ({ ...current, title }))}
+                onRename={(title) => changeScene(scene.key, (current) => ({ ...current, title }), `title:${scene.key}`)}
                 onMove={(direction) => move(scene.key, direction)}
                 onDelete={() => remove(scene.key)}
               />

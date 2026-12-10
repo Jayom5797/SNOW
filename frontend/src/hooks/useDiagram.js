@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { validateDiagram } from "../../../shared/tour-schema.js";
 import { backend } from "../lib/backend.js";
+import { createHistory } from "../lib/history.js";
 
 const SAVE_DELAY_MS = 800;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-const BLANK = { status: "loading", diagram: null, content: null, usage: 0, save: "saved", problems: [] };
+const BLANK = { status: "loading", diagram: null, content: null, usage: 0, save: "saved", problems: [], canUndo: false, canRedo: false };
 
 // Loads one library diagram and saves edits automatically, the same way useDraft does for a
 // tour: one save at a time, each saying which revision it started from, so a second tab can
@@ -21,6 +22,7 @@ export default function useDiagram(diagramId) {
   const inFlight = useRef(false);
   const timer = useRef(null);
   const pending = useRef(false);
+  const history = useRef(createHistory());
 
   const load = useCallback(async () => {
     if (!UUID.test(diagramId)) {
@@ -39,7 +41,8 @@ export default function useDiagram(diagramId) {
     }
     const usage = await backend.rpc("diagram_usage", { p_diagram_id: diagramId });
     revision.current = row.data.revision;
-    setState({ status: "ready", diagram: row.data, content: row.data.content, usage: usage.error ? 0 : (usage.data ?? 0), save: "saved", problems: [] });
+    history.current.clear();
+    setState({ status: "ready", diagram: row.data, content: row.data.content, usage: usage.error ? 0 : (usage.data ?? 0), save: "saved", problems: [], canUndo: false, canRedo: false });
   }, [diagramId]);
 
   useEffect(() => {
@@ -79,18 +82,43 @@ export default function useDiagram(diagramId) {
     if (changedSince) flush();
   }, []);
 
-  // `change` receives the current content ({nodes, edges}) and returns the new content.
-  const edit = useCallback(
-    (change) => {
-      setState((current) => {
-        if (!current.content || current.save === "conflict") return current;
-        return { ...current, content: change(current.content), save: "dirty" };
-      });
+  // Applies new content: remembered for undo by `record`, saved shortly after.
+  const commit = useCallback(
+    (next) => {
+      latest.current = { ...latest.current, content: next, save: "dirty" };
+      setState((current) => ({ ...current, content: next, save: "dirty", canUndo: history.current.canUndo(), canRedo: history.current.canRedo() }));
       clearTimeout(timer.current);
       timer.current = setTimeout(flush, SAVE_DELAY_MS);
     },
     [flush],
   );
+
+  // Applies an edit: `change` receives the current content and returns the new content. Edits
+  // with the same `group` made in quick succession (typing in one box) undo as one step.
+  const edit = useCallback(
+    (change, group = null) => {
+      const current = latest.current;
+      if (!current.content || current.save === "conflict") return;
+      const next = change(current.content);
+      if (next === current.content) return;
+      history.current.record(current.content, group);
+      commit(next);
+    },
+    [commit],
+  );
+
+  const undo = useCallback(() => {
+    const current = latest.current;
+    if (!current.content || current.save === "conflict") return;
+    const previous = history.current.undo(current.content);
+    if (previous) commit(previous);
+  }, [commit]);
+  const redo = useCallback(() => {
+    const current = latest.current;
+    if (!current.content || current.save === "conflict") return;
+    const next = history.current.redo(current.content);
+    if (next) commit(next);
+  }, [commit]);
 
   const rename = useCallback(
     async (name) => {
@@ -120,5 +148,5 @@ export default function useDiagram(diagramId) {
     };
   }, [flush]);
 
-  return { ...state, edit, rename, retry: flush, reload: load };
+  return { ...state, edit, undo, redo, rename, retry: flush, reload: load };
 }

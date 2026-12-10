@@ -41,10 +41,10 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 
 ## Week 3 (Dec 22 to 28): Tour Builder Agent
 
-- [ ] 15. Agent loop: Bedrock Converse with tools, limits, cancellation, audit records (R16)
+- [x] 15. (done 2026-12-10, real Bedrock verified) Agent loop: Bedrock Converse with tools, limits, cancellation, audit records (R16)
 - [ ] 16. Read tools over snapshot data and the `propose_scene` write tool with validation (R13, R16)
 - [ ] 16a. (added 2026-12-09) AI diagram generation: `propose_diagram` tool; every node must reference code that exists; result lands in the library as a draft, edited with the normal editor and accepted by the user; per-user daily cap on generations
-- [ ] 17. Agent run review page: accept, edit, or reject each proposed item (R13)
+- [x] 17. (done locally 2026-12-10; accept or reject, then edit in the diagram editor) Agent run review page (R13)
 - [ ] 18. Prompt-injection test: a fixture file with hostile instructions must not change agent behavior (R16)
 - [ ] 19. Symbols-level languages: fixture repositories and tests, added one language at a time (R3)
 - [ ] 20. Milestone: the agent drafts the demo tour with valid evidence for every node, and the draft is approved into a tour
@@ -78,6 +78,8 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 - [ ] 33b. DASHBOARD REDESIGN (requested 2026-12-09: "messy, congested, no clear instructions"). Make the dashboard a home with one next step: a "Start here" checklist (import a repository, draw a diagram, record a scene, publish), a Continue row for the last tour, tours and repositories as cards with status, account details moved to Profile. DESIGN DECISION (user, 2026-12-09): follow the Descript dashboard layout, https://www.saasui.design/pattern/dashboard/descript , with CodeTrail's current color theme (warm near-black, cream text, flame accent). Other references: Loom screens https://www.saasui.design/application/loom , empty states https://www.saasframe.io/blog/saas-empty-state-design-examples . Do it after the main features, before the demo video, since the demo shows this screen.
 - [ ] 33c. (resources given 2026-12-09, see section 23 of .kiro/steering/codetrail-state.md) Write design.md from the anti-slop repository, then apply it with the Descript-style dashboard (33b), orbs for the avatar, loaders and voice indicator, and a logo font only after its license is confirmed.
 - [ ] 33d. TOUR BOARD (requested 2026-12-09, after the core features): replace the linear scene list with a board like Floto's room canvas (screenshot given by the user): scenes are cards on a zoomable canvas (React Flow, already installed), each showing its diagram thumbnail, a recording badge and its transcript start, connected by lines that show the order. Playback order follows the connected chain. Include a Fit all control, zoom, a side panel for the selected scene (diagram, record, transcript, highlights) and a "what is new" or tips card. Keep keyboard and phone paths (the scene list stays as the accessible alternative).
+- [x] 33g. (done locally 2026-12-10, from the user's Vibe Movie editor example) Tour timeline (clips, trim, split, reorder, snap, zoom) and undo/redo in the tour, scene and diagram editors. Not copied: multi-track layers, export to video, AI button. See state notes section 30.
+- [x] 15a. Bedrock permission (preview deployed, production pending), agent access tests, try-agent script.
 - [ ] 33e. TIMESTAMPED FEEDBACK (idea from the BeatCanvas brief the user shared, adapted to CodeTrail): viewers and guests can pin a comment to a scene at a moment ("this explanation is confusing at 0:42"), shown as markers on the player timeline. This is the confusion-marker work of task 21 plus guest links from task 13. Real-time pins (appearing in another window within about 3 seconds) are possible by polling; true push needs a different service and is not planned.
 - [ ] 34. Feature freeze; fix bugs from the pilot
 - [ ] 35. Demo video under 3 minutes

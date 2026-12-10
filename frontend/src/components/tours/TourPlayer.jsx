@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import useMediaClock from "../../hooks/useMediaClock.js";
 import { loadInspectorState, defaultRect, clampRect, nodesWithCode, referencesFor, saveInspectorState } from "../../lib/inspector.js";
 import { SPEEDS, activeHighlight, activeSegmentIndex, neighbour } from "../../lib/playback.js";
@@ -53,7 +53,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const transcriptBox = useRef(null);
   const scene = scenes[index];
   const media = scene?.media ?? { status: "none" };
-  const clock = useMediaClock(media.status === "ready" ? element : null, media.durationMs ?? 0);
+  const clock = useMediaClock(media.status === "ready" ? element : null, media.durationMs ?? 0, scene?.trim ?? null);
 
   useEffect(() => {
     onSceneShown?.(index);
@@ -142,9 +142,11 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
     return () => window.removeEventListener("resize", onResize);
   }, []);
 
-  const segmentIndex = activeSegmentIndex(scene?.segments, clock.ms);
+  // Transcript lines that fall inside the part of the recording that plays.
+  const lines = useMemo(() => (scene?.segments ?? []).filter((segment) => !scene.trim || (segment.end_ms ?? segment.start_ms) > scene.trim.start_ms && segment.start_ms < scene.trim.end_ms), [scene]);
+  const segmentIndex = activeSegmentIndex(lines, clock.ms);
   const highlight = activeHighlight(scene?.highlights, clock.ms);
-  const caption = segmentIndex >= 0 ? scene.segments[segmentIndex].text : "";
+  const caption = segmentIndex >= 0 ? lines[segmentIndex].text : "";
 
   // Keep the spoken line in view inside the transcript box, without moving the page.
   useEffect(() => {
@@ -176,8 +178,10 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
     );
   }
 
-  const face = media.status === "ready" && media.kind === "video" ? <video key={media.url} ref={setElement} src={media.url} playsInline preload="auto" aria-label="The presenter's camera" /> : null;
-  const total = Math.max(clock.durationMs || media.durationMs || 0, 1);
+  const face = media.status === "ready" && media.kind === "video" ? <video key={`${scene.key}-${media.url}`} ref={setElement} src={media.url} playsInline preload="auto" aria-label="The presenter's camera" /> : null;
+  const from = clock.startMs ?? 0;
+  const to = Math.max(clock.endMs || clock.durationMs || media.durationMs || 0, from + 1);
+  const total = to - from;
   const hasMedia = media.status === "ready";
 
   const inspectorPanel = inspector.open ? (
@@ -220,7 +224,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
               </p>
             ) : null}
           </div>
-          {hasMedia && media.kind === "audio" ? <audio key={media.url} ref={setElement} src={media.url} preload="auto" /> : null}
+          {hasMedia && media.kind === "audio" ? <audio key={`${scene.key}-${media.url}`} ref={setElement} src={media.url} preload="auto" /> : null}
           {media.status === "loading" ? <p role="status">Loading the narration...</p> : null}
           {media.status === "error" ? (
             <p className="auth-message auth-message--error" role="alert">
@@ -246,9 +250,9 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
             <label className="visually-hidden" htmlFor="player-seek">
               Position in this scene
             </label>
-            <input id="player-seek" type="range" min="0" max={total} value={Math.min(clock.ms, total)} onChange={(event) => clock.seek(Number(event.target.value))} disabled={!hasMedia} />
+            <input id="player-seek" type="range" min={from} max={to} value={Math.min(Math.max(clock.ms, from), to)} onChange={(event) => clock.seek(Number(event.target.value))} disabled={!hasMedia} />
             <span className="player__time" data-testid="time">
-              {formatClock(clock.ms)} / {formatClock(total)}
+              {formatClock(Math.max(clock.ms - from, 0))} / {formatClock(total)}
             </span>
           </div>
           <div className="player__options">
@@ -308,12 +312,12 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
           </nav>
           <section aria-label="Transcript">
             <h3>Transcript</h3>
-            {scene.segments?.length ? (
+            {lines.length ? (
               <ol className="player__transcript" ref={transcriptBox}>
-                {scene.segments.map((segment, i) => (
+                {lines.map((segment, i) => (
                   <li key={`${segment.start_ms}-${i}`}>
                     <button type="button" onClick={() => clock.seek(segment.start_ms)} aria-current={i === segmentIndex ? "true" : undefined} disabled={!hasMedia}>
-                      <span className="player__line-time">{formatClock(segment.start_ms)}</span>
+                      <span className="player__line-time">{formatClock(Math.max(segment.start_ms - from, 0))}</span>
                       {segment.text}
                     </button>
                   </li>

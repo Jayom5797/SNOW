@@ -5,6 +5,7 @@ import { Link, useParams } from "react-router-dom";
 import { TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import ReferencePicker from "../components/tours/ReferencePicker.jsx";
+import UndoRedo from "../components/tours/UndoRedo.jsx";
 import useDiagram from "../hooks/useDiagram.js";
 import { addEdge, addNode, addReference, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode } from "../lib/diagram.js";
 import { loadAllFiles } from "./RepositoryPage.jsx";
@@ -93,7 +94,7 @@ function NodePanel({ scene, node, files, snapshotId, onChange, onSelect }) {
     <section className="node-panel" aria-label={`Node ${node.label}`}>
       <div className="auth-field">
         <label htmlFor="node-label">Node name</label>
-        <input id="node-label" type="text" value={node.label} maxLength={TOUR_LIMITS.labelLength} onChange={(event) => onChange((current) => renameNode(current, node.key, event.target.value))} autoComplete="off" />
+        <input id="node-label" type="text" value={node.label} maxLength={TOUR_LIMITS.labelLength} onChange={(event) => onChange((current) => renameNode(current, node.key, event.target.value), `node-label:${node.key}`)} autoComplete="off" />
       </div>
 
       <h3>Connections</h3>
@@ -104,7 +105,7 @@ function NodePanel({ scene, node, files, snapshotId, onChange, onSelect }) {
             <label className="visually-hidden" htmlFor={`edge-${edge.key}`}>
               Label of the connection to {labelOf(edge.to)}
             </label>
-            <input id={`edge-${edge.key}`} type="text" value={edge.label ?? ""} maxLength={TOUR_LIMITS.labelLength} placeholder="Label (optional)" onChange={(event) => onChange((current) => renameEdge(current, edge.key, event.target.value))} autoComplete="off" />
+            <input id={`edge-${edge.key}`} type="text" value={edge.label ?? ""} maxLength={TOUR_LIMITS.labelLength} placeholder="Label (optional)" onChange={(event) => onChange((current) => renameEdge(current, edge.key, event.target.value), `edge-label:${edge.key}`)} autoComplete="off" />
             <button type="button" className="auth-button auth-button--ghost" onClick={() => onChange((current) => removeEdge(current, edge.key))} aria-label={`Remove the connection to ${labelOf(edge.to)}`}>
               Remove
             </button>
@@ -235,7 +236,7 @@ function DiagramEditor({ diagramId }) {
 
   // The editing helpers work on a scene-shaped object; a library diagram is wrapped in one.
   const wrap = (diagram) => ({ diagram, highlights: [] });
-  const change = (apply) => diagramState.edit((current) => apply(wrap(current)).diagram);
+  const change = (apply, group = null) => diagramState.edit((current) => apply(wrap(current)).diagram, group);
   const scene = wrap(content);
   const node = content.nodes.find((candidate) => candidate.key === selected) ?? null;
   const full = content.nodes.length >= TOUR_LIMITS.maxNodesPerScene;
@@ -264,6 +265,7 @@ function DiagramEditor({ diagramId }) {
       <header className="scene-editor__head">
         <Link to="/diagrams">Back to your diagrams</Link>
         <SaveLine save={diagramState.save} problems={diagramState.problems} />
+        <UndoRedo history={diagramState} />
       </header>
       <form className="editor__name" onSubmit={saveName}>
         <label htmlFor="diagram-name">Diagram name</label>

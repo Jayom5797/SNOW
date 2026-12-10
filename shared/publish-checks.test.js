@@ -96,3 +96,22 @@ describe("checkBeforePublishing", () => {
     expect(messages(other.warnings)[0]).toMatch(/different import/);
   });
 });
+
+describe("trimmed scenes", () => {
+  const trimmed = (trim, extra = {}) => base({ content: { scenes: [scene({ recording: { id: "r1", duration_ms: 10000 }, trim, ...extra })] } });
+  it("passes a trim inside the recording", () => {
+    expect(checkBeforePublishing(trimmed({ start_ms: 1000, end_ms: 9000 }))).toEqual({ errors: [], warnings: [] });
+  });
+  it("warns when the trim ends after the recording does", () => {
+    expect(messages(checkBeforePublishing(trimmed({ start_ms: 0, end_ms: 12000 })).warnings)).toEqual(['"Upload" is trimmed to end after its recording does. Trim it again.']);
+  });
+  it("warns about highlights the trim hides, and counts them", () => {
+    const highlights = [{ at_ms: 100, nodes: ["n1"], edges: [] }, { at_ms: 200, nodes: ["n2"], edges: [] }, { at_ms: 5000, nodes: ["n1"], edges: [] }];
+    const result = checkBeforePublishing(trimmed({ start_ms: 1000, end_ms: 9000 }, { highlights }));
+    expect(messages(result.warnings)).toEqual(['2 highlights in "Upload" fall outside the trimmed part, so viewers never see them.']);
+  });
+  it("uses the singular for one hidden highlight", () => {
+    const highlights = [{ at_ms: 9500, nodes: ["n1"], edges: [] }];
+    expect(messages(checkBeforePublishing(trimmed({ start_ms: 1000, end_ms: 9000 }, { highlights })).warnings)).toEqual(['A highlight in "Upload" falls outside the trimmed part, so viewers never see it.']);
+  });
+});

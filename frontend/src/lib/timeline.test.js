@@ -1,0 +1,128 @@
+import { describe, expect, it } from "vitest";
+import { validateTour } from "../../../shared/tour-schema.js";
+import { PLACEHOLDER_MS, clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitScene, trimEnd, trimStart } from "./timeline.js";
+
+const REC = "5b1f0d6e-0000-4000-8000-000000000001";
+const scene = (key, ms, extra = {}) => ({ key, title: key.toUpperCase(), notes: "", recording: ms === null ? null : { id: REC, duration_ms: ms }, diagram_id: null, highlights: [], ...extra });
+
+describe("playWindow", () => {
+  it("is the whole recording without a trim", () => expect(playWindow(scene("a", 10000))).toMatchObject({ start: 0, end: 10000, length: 10000, recorded: true }));
+  it("follows the trim", () => expect(playWindow(scene("a", 10000, { trim: { start_ms: 2000, end_ms: 7000 } }))).toMatchObject({ start: 2000, end: 7000, length: 5000 }));
+  it("never runs past the recording", () => expect(playWindow(scene("a", 10000, { trim: { start_ms: 0, end_ms: 20000 } })).end).toBe(10000));
+  it("gives an unrecorded scene a placeholder width", () => expect(playWindow(scene("a", null))).toMatchObject({ length: PLACEHOLDER_MS, recorded: false }));
+});
+
+describe("layoutClips and clipAt", () => {
+  const layout = layoutClips([scene("a", 10000, { trim: { start_ms: 0, end_ms: 4000 } }), scene("b", null), scene("c", 6000)]);
+  it("places clips one after another", () => {
+    expect(layout.clips.map((clip) => [clip.at, clip.length])).toEqual([[0, 4000], [4000, 3000], [7000, 6000]]);
+    expect(layout.total).toBe(13000);
+  });
+  it("finds the clip and the offset", () => {
+    expect(clipAt(layout, 4500)).toMatchObject({ clip: { key: "b" }, offset: 500 });
+    expect(clipAt(layout, 7000).clip.key).toBe("c");
+  });
+  it("clamps before the start and after the end", () => {
+    expect(clipAt(layout, -50)).toMatchObject({ clip: { key: "a" }, offset: 0 });
+    expect(clipAt(layout, 99999)).toMatchObject({ clip: { key: "c" }, offset: 6000 });
+  });
+  it("answers null for an empty tour", () => expect(clipAt(layoutClips([]), 0)).toBeNull());
+});
+
+describe("trimming", () => {
+  const s = scene("a", 10000);
+  it("moves the start and keeps the end", () => expect(trimStart(s, 2000).trim).toEqual({ start_ms: 2000, end_ms: 10000 }));
+  it("moves the end and keeps the start", () => expect(trimEnd(s, 6000).trim).toEqual({ start_ms: 0, end_ms: 6000 }));
+  it("keeps at least half a second", () => {
+    expect(trimStart(trimEnd(s, 3000), 9999).trim.start_ms).toBe(2500);
+    expect(trimEnd(trimStart(s, 3000), 3100).trim.end_ms).toBe(3500);
+  });
+  it("cannot go outside the recording", () => {
+    expect(trimEnd(s, 50000).trim).toBeUndefined();
+    expect(trimStart(s, -500).trim).toBeUndefined();
+  });
+  it("drops the trim when it covers everything again", () => expect(trimStart(trimStart(s, 1000), 0)).not.toHaveProperty("trim"));
+  it("leaves an unrecorded scene alone", () => expect(trimEnd(scene("a", null), 100)).toEqual(scene("a", null)));
+  it("rounds to whole milliseconds, as the format needs", () => expect(trimEnd(s, 5000.7).trim.end_ms).toBe(5001));
+  it("resets", () => expect(resetTrim(trimEnd(s, 4000))).not.toHaveProperty("trim"));
+  it("always produces a valid tour", () => {
+    const tour = { schema: 2, scenes: [trimStart(trimEnd(s, 8000), 1500)] };
+    expect(validateTour(tour).ok).toBe(true);
+  });
+});
+
+describe("splitScene", () => {
+  const h = (at_ms, node) => ({ at_ms, nodes: [node], edges: [] });
+  const base = scene("a", 10000, { highlights: [h(1000, "n1"), h(4000, "n2"), h(8000, "n3")], notes: "mine", confirmed_revision: 2 });
+  it("makes a second scene that shares the recording", () => {
+    const r = splitScene([base, scene("z", null)], "a", 5000);
+    expect(r.ok).toBe(true);
+    expect(r.scenes.map((x) => x.key)).toEqual(["a", r.newKey, "z"]);
+    const [first, second] = r.scenes;
+    expect(first.trim).toEqual({ start_ms: 0, end_ms: 5000 });
+    expect(second.trim).toEqual({ start_ms: 5000, end_ms: 10000 });
+    expect(second.recording).toEqual(first.recording);
+    expect(second.title).toBe("A (part 2)");
+    expect(second.notes).toBe("");
+    expect(second.confirmed_revision).toBe(2);
+  });
+  it("sends each highlight to its own part and carries the one in force", () => {
+    const [first, second] = splitScene([base], "a", 5000).scenes;
+    expect(first.highlights.map((x) => x.at_ms)).toEqual([1000, 4000]);
+    expect(second.highlights).toEqual([h(5000, "n2"), h(8000, "n3")]);
+  });
+  it("does not carry a highlight when one starts exactly at the cut", () => {
+    const [, second] = splitScene([base], "a", 4000).scenes;
+    expect(second.highlights.map((x) => x.at_ms)).toEqual([4000, 8000]);
+  });
+  it("splits a trimmed scene inside its playing part", () => {
+    const r = splitScene([trimEnd(trimStart(base, 2000), 9000)], "a", 6000);
+    expect(r.scenes[0].trim).toEqual({ start_ms: 2000, end_ms: 6000 });
+    expect(r.scenes[1].trim).toEqual({ start_ms: 6000, end_ms: 9000 });
+  });
+  it("refuses to cut too near either end", () => {
+    expect(splitScene([base], "a", 200).ok).toBe(false);
+    expect(splitScene([base], "a", 9800).ok).toBe(false);
+  });
+  it("refuses a scene with no recording and a full tour", () => {
+    expect(splitScene([scene("a", null)], "a", 1000).message).toMatch(/recorded/);
+    const full = Array.from({ length: 30 }, (_, i) => scene(`s${i}`, 5000));
+    expect(splitScene(full, "s0", 2000).message).toMatch(/up to 30/);
+  });
+  it("gives a valid tour with a unique key and a title within the limit", () => {
+    const long = scene("scene-1", 10000, { title: "x".repeat(120) });
+    const r = splitScene([long, scene("scene-2", 4000)], "scene-1", 5000);
+    expect(r.newKey).toBe("scene-3");
+    expect(validateTour({ schema: 2, scenes: r.scenes }).ok).toBe(true);
+  });
+});
+
+describe("moving, dropping and snapping", () => {
+  const scenes = [scene("a", 4000), scene("b", 4000), scene("c", 4000)];
+  it("moves a clip", () => expect(moveClip(scenes, 0, 2).map((x) => x.key)).toEqual(["b", "c", "a"]));
+  it("clamps and ignores no-ops", () => {
+    expect(moveClip(scenes, 2, 9).map((x) => x.key)).toEqual(["a", "b", "c"]);
+    expect(moveClip(scenes, 5, 0)).toBe(scenes);
+  });
+  it("finds the drop place from the middle of the dragged clip", () => {
+    const layout = layoutClips(scenes);
+    expect(dropIndex(layout, "a", 1000)).toBe(0);
+    expect(dropIndex(layout, "a", 7000)).toBe(1);
+    expect(dropIndex(layout, "a", 11500)).toBe(2);
+  });
+  it("snaps within the threshold only", () => {
+    expect(snapTo(4080, [0, 4000, 8000], 100)).toBe(4000);
+    expect(snapTo(4200, [0, 4000, 8000], 100)).toBe(4200);
+    expect(snapTo(3990, [4000, 3985], 100)).toBe(3985);
+  });
+  it("offers clip edges and visible highlights as snap points", () => {
+    const withHighlight = [scene("a", 10000, { trim: { start_ms: 2000, end_ms: 8000 }, highlights: [{ at_ms: 1000, nodes: [], edges: [] }, { at_ms: 5000, nodes: [], edges: [] }] })];
+    expect(snapPoints(layoutClips(withHighlight), withHighlight)).toEqual([0, 0, 6000, 3000]);
+  });
+  it("fits the scale to the width within bounds", () => {
+    expect(fitScale(10000, 1000)).toBe(100);
+    expect(fitScale(1000, 100000)).toBe(120);
+    expect(fitScale(1000000, 100)).toBe(4);
+    expect(fitScale(0, 500)).toBe(40);
+  });
+});

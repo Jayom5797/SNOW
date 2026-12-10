@@ -24,7 +24,9 @@ const admin = createServerAdmin({ baseUrl: `${url}/auth` });
 const service = createClient(url, undefined, { awsCredentialsProvider: async () => ({ accessKeyId: "local", secretAccessKey: "local" }) });
 const run = Date.now();
 const SAMPLE_DIR = resolve(import.meta.dirname, "../../sample");
-const wanted = process.argv.slice(2);
+// --one records every feature in ONE continuous video (sample/00-everything.webm) instead of one video each.
+const single = process.argv.includes("--one");
+const wanted = process.argv.slice(2).filter((word) => word !== "--one");
 const emails = [];
 const made = [];
 const failures = [];
@@ -68,6 +70,11 @@ const CURSOR = `
   });`;
 
 async function signIn(page, user) {
+  if (single) {
+    await page.goto(`${APP}/dashboard`);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    if (/\/dashboard/.test(page.url())) return;
+  }
   await page.goto(`${APP}/signin`);
   await typeInto(page.getByLabel("Email"), user.email);
   await typeInto(page.getByLabel("Password", { exact: true }), user.password);
@@ -82,10 +89,65 @@ async function typeInto(locator, text) {
 }
 const beat = (page, ms = 900) => page.waitForTimeout(ms);
 
+// In one-video mode every feature runs in the same window, one after another.
+let shared = null;
+const banner = (page, text) =>
+  page
+    .evaluate((label) => {
+      document.getElementById("sample-banner")?.remove();
+      const el = document.createElement("div");
+      el.id = "sample-banner";
+      el.textContent = label;
+      el.style.cssText = "position:fixed;z-index:2147483646;left:50%;bottom:16px;transform:translateX(-50%);max-width:90%;padding:8px 16px;border-radius:8px;background:#000c;color:#fff;font:600 18px system-ui,sans-serif;pointer-events:none";
+      document.documentElement.appendChild(el);
+      setTimeout(() => el.remove(), 4000);
+    }, text)
+    .catch(() => {});
+async function openShared() {
+  const tmp = resolve(SAMPLE_DIR, ".tmp-everything");
+  rmSync(tmp, { recursive: true, force: true });
+  const browser = await chromium.launch({ executablePath: chromePath, headless: true, slowMo: 250, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, permissions: ["microphone", "camera"], recordVideo: { dir: tmp, size: { width: 1280, height: 720 } } });
+  await context.addInitScript(CURSOR);
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  shared = { tmp, browser, context, page, problems };
+}
+async function closeShared() {
+  if (!shared) return;
+  const { tmp, browser, context, page, problems } = shared;
+  shared = null;
+  const video = page.video();
+  await context.close();
+  await browser.close();
+  const file = resolve(SAMPLE_DIR, "00-everything.webm");
+  rmSync(file, { force: true });
+  renameSync(await video.path(), file);
+  rmSync(tmp, { recursive: true, force: true });
+  if (problems.length) failures.push(`00-everything: ${problems.join(" | ")}`);
+  console.log("  saved: sample/00-everything.webm");
+}
 // Records one feature in its own browser window and saves it as sample/<name>.webm.
 async function feature(name, title, steps) {
   if (wanted.length && !wanted.some((word) => name.includes(word))) return;
   console.log(`Recording ${name} ...`);
+  if (single) {
+    if (!shared) await openShared();
+    await banner(shared.page, title);
+    await beat(shared.page, 2500);
+    try {
+      await steps(shared.page, shared.context);
+      await beat(shared.page, 1500);
+      made.push({ name, title, ok: true });
+    } catch (error) {
+      shared.problems.push(`${name}: ${String(error.message).split("\n")[0]}`);
+      await shared.page.screenshot({ path: resolve(SAMPLE_DIR, `FAILED-${name}.png`) }).catch(() => {});
+      made.push({ name, title, ok: false });
+      console.log(`  FAILED: ${name}`);
+    }
+    return;
+  }
   const tmp = resolve(SAMPLE_DIR, `.tmp-${name}`);
   rmSync(tmp, { recursive: true, force: true });
   const browser = await chromium.launch({ executablePath: chromePath, headless: true, slowMo: 250, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
@@ -443,6 +505,12 @@ try {
     await page.goto(`${APP}/tours/${tourId}`);
     await beat(page, 1200);
     await page.getByRole("link", { name: /Choose the diagram of The report/ }).click();
+    // This scene may not have a diagram yet: pick one from the library.
+    const choose = page.getByLabel("Use a diagram from your library");
+    if (await choose.isVisible().catch(() => false)) {
+      await choose.selectOption({ index: 1 });
+      await page.getByRole("button", { name: "Use this diagram" }).click();
+    }
     await page.getByRole("button", { name: /^Confirm the diagram/ }).waitFor();
     await page.getByRole("button", { name: /^Confirm the diagram/ }).click();
     await page.getByTestId("confirmed").waitFor();
@@ -526,9 +594,79 @@ try {
     await beat(page, 3000);
     await beat(page, 2500);
   });
+  await feature("13-timeline-and-undo", "Trim, split and reorder scenes on the timeline, and undo", async (page) => {
+    if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tourId}`);
+    const timeline = page.getByTestId("timeline");
+    await timeline.waitFor();
+    await timeline.scrollIntoViewIfNeeded();
+    await beat(page, 1800);
+    const clip = page.locator("[data-testid^=clip-][data-empty=false]").first();
+    if ((await clip.count()) === 0) throw new Error("The pointer feature must be recorded first (it records a scene).");
+    await clip.click();
+    await page.getByTestId("raw-time").waitFor();
+    await beat(page, 1200);
+    const key = (await clip.getAttribute("data-testid")).replace("clip-", "");
+    const handle = await page.getByTestId(`handle-end-${key}`).boundingBox();
+    await page.mouse.move(handle.x + 5, handle.y + handle.height / 2, { steps: 8 });
+    await page.mouse.down();
+    await page.mouse.move(handle.x - 60, handle.y + handle.height / 2, { steps: 25 });
+    await page.mouse.up();
+    await beat(page, 1800);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await beat(page, 1500);
+    await page.evaluate(() => {
+      const media = document.querySelector(".timeline__monitor audio, .timeline__monitor video");
+      media.currentTime = 1.5;
+    });
+    await beat(page, 1200);
+    await page.getByRole("button", { name: "Split at playhead" }).click();
+    await beat(page, 2200);
+    await clip.focus();
+    await page.keyboard.press("Alt+ArrowRight");
+    await beat(page, 2200);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await beat(page, 1200);
+    await page.getByRole("button", { name: "Undo", exact: true }).click();
+    await beat(page, 2500);
+  });
+  await feature("14-tour-builder-review", "Review what the AI Tour Builder proposed: see its steps, add one diagram, reject another", async (page) => {
+    // The run is written the way the worker writes it. This video does not call a model.
+    const job = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status: "succeeded", input: { agent: "tour_builder" }, finished_at: new Date().toISOString() }).select("id").single(), "agent job");
+    const agentRun = must(await service.from("agent_runs").insert({ owner_id: user.id, job_id: job.id, agent: "tour_builder", repository_id: repo.id, snapshot_id: snap.id, goal: "Explain how an upload is cleaned", model: "us.amazon.nova-pro-v1:0", limits: {}, status: "succeeded", stop_reason: "finished", step_count: 4, input_tokens: 21000, output_tokens: 1500, cost_estimate: 0.021, summary: "I proposed one diagram of the upload and the cleaner.", finished_at: new Date().toISOString() }).select("id").single(), "agent run");
+    must(await service.from("agent_steps").insert([{ run_id: agentRun.id, owner_id: user.id, step_no: 1, kind: "tool", tool: "list_files", input: "{}", output: "app/main.py (python, 12 lines)", is_error: false }, { run_id: agentRun.id, owner_id: user.id, step_no: 2, kind: "tool", tool: "read_file_range", input: '{"path":"app/main.py","start_line":1,"end_line":12}', output: "app/main.py lines 1 to 12 of 12", is_error: false }]), "agent steps");
+    const ref = (start, end) => ({ path: "app/main.py", start_line: start, end_line: end });
+    const idea = (name, nodes) => ({ name, nodes, edges: nodes.slice(1).map((node, i) => ({ from: nodes[i].id, to: node.id, label: i === 0 ? "rows" : "result" })) });
+    must(await service.from("agent_suggestions").insert([
+      { run_id: agentRun.id, owner_id: user.id, target: "diagram", title: "Upload and clean", proposal: idea("Upload and clean", [{ id: "upload", label: "Upload", references: [ref(3, 5)] }, { id: "cleaner", label: "Cleaner", references: [ref(7, 9)] }, { id: "report", label: "Report", references: [ref(11, 11)] }]) },
+      { run_id: agentRun.id, owner_id: user.id, target: "diagram", title: "Only the cleaner", proposal: idea("Only the cleaner", [{ id: "cleaner", label: "Cleaner", references: [ref(7, 9)] }, { id: "report", label: "Report", references: [ref(11, 11)] }]) },
+    ]), "agent suggestions");
+    await signIn(page, user);
+    await page.goto(`${APP}/repositories/${repo.id}`);
+    await page.getByTestId("agent-panel").scrollIntoViewIfNeeded();
+    await typeInto(page.getByLabel("What should the tour explain?"), "Explain how an upload is cleaned");
+    await beat(page, 2000);
+    await page.getByRole("link", { name: /Explain how an upload becomes|Explain how an upload is cleaned/ }).first().click();
+    await page.getByTestId("suggestion").first().waitFor();
+    await beat(page, 2500);
+    await page.getByText(/steps\. Every file it read/).click();
+    await beat(page, 3000);
+    await page.getByTestId("suggestion").first().scrollIntoViewIfNeeded();
+    await page.getByTestId("suggestion").first().getByRole("button", { name: "Add to my diagrams" }).click();
+    await page.getByTestId("suggestion").first().getByTestId("decision").waitFor();
+    await beat(page, 2500);
+    await page.getByTestId("suggestion").nth(1).getByRole("button", { name: "Reject" }).click();
+    await page.getByTestId("suggestion").nth(1).getByTestId("decision").waitFor();
+    await beat(page, 2500);
+    await page.getByRole("link", { name: "Open the diagram to edit it" }).click();
+    await page.getByText("Upload", { exact: true }).first().waitFor();
+    await beat(page, 3000);
+  });
 } catch (error) {
   failures.push(`setup: ${String(error.message).split("\n")[0]}`);
 } finally {
+  await closeShared().catch((error) => failures.push(`closing the video: ${error.message}`));
   if (storedDir) rmSync(storedDir, { recursive: true, force: true });
   let removed = 0;
   for (const address of emails) {
@@ -541,7 +679,7 @@ try {
     }
   }
   const lines = ["# Sample videos", "", "Recorded against the local app by `npm run record-samples -w backend`. Real Chrome driven slowly; the red dot is the mouse.", "", ...made.map((item) => `- \`${item.name}.webm\`: ${item.title}${item.ok ? "" : " (the recording stopped at a failure, see FAILED-*.png)"}`), ""];
-  writeFileSync(resolve(SAMPLE_DIR, "README.md"), lines.join("\n"));
+  if (!single) writeFileSync(resolve(SAMPLE_DIR, "README.md"), lines.join("\n"));
   console.log(`\nRecorded ${made.length} features. Deleted ${removed} test users.`);
   if (failures.length) console.log(`Problems:\n- ${failures.join("\n- ")}`);
   process.exitCode = failures.length ? 1 : 0;
