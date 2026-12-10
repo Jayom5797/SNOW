@@ -119,3 +119,22 @@ export function checkRange(file, start, end) {
   if (end > file.line_count) return `This file has ${file.line_count} lines, so line ${end} doesn't exist.`;
   return null;
 }
+
+/** A new node centred near (x, y), moved aside if another node already sits there. */
+export function addNodeAt(scene, x, y, label = "New node") {
+  if (scene.diagram.nodes.length >= TOUR_LIMITS.maxNodesPerScene) return { scene, key: null };
+  const key = nextKey("node", scene.diagram.nodes.map((node) => node.key));
+  let at = { x: Math.round(x), y: Math.round(y) };
+  while (scene.diagram.nodes.some((node) => Math.abs(node.x - at.x) < 90 && Math.abs(node.y - at.y) < 50)) at = { x: at.x + 40, y: at.y + 40 };
+  const clamp = (value) => Math.max(-TOUR_LIMITS.coordinate, Math.min(TOUR_LIMITS.coordinate, value));
+  const node = { key, label, x: clamp(at.x), y: clamp(at.y), references: [] };
+  return { scene: mapDiagram(scene, (diagram) => ({ ...diagram, nodes: [...diagram.nodes, node] })), key };
+}
+
+/** A new node at (x, y), already connected from `fromKey`: what dragging out of a node onto empty space makes. */
+export function addNodeFrom(scene, fromKey, x, y, label = "New node") {
+  const made = addNodeAt(scene, x, y, label);
+  if (!made.key) return { scene, key: null, edgeKey: null };
+  const linked = addEdge(made.scene, fromKey, made.key);
+  return linked.key ? { scene: linked.scene, key: made.key, edgeKey: linked.key } : { scene: made.scene, key: made.key, edgeKey: null };
+}

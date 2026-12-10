@@ -3,7 +3,7 @@ import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } 
 import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js";
 import BrandMark from "../components/BrandMark.jsx";
 import { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
-import DiagramPreview from "../components/tours/DiagramPreview.jsx";
+import StageWorkspace from "../components/studio/StageWorkspace.jsx";
 import NextSteps from "../components/tours/NextSteps.jsx";
 import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
@@ -15,8 +15,7 @@ import useSession from "../hooks/useSession.js";
 import useTimelineData from "../hooks/useTimelineData.js";
 import useTranscriptWords from "../hooks/useTranscriptWords.js";
 import { backend } from "../lib/backend.js";
-import { activeWordIndex, wordsOfSegment } from "../lib/captions.js";
-import { activeHighlight } from "../lib/playback.js";
+import { activeHighlight, addHighlight } from "../lib/playback.js";
 import { SceneWorkflow } from "./SceneEditorPage.jsx";
 import "../styles/studio.css";
 
@@ -110,57 +109,6 @@ function SceneRow({ tourId, scene, diagram, index, count, selected, active, onSe
   );
 }
 
-// The selected scene on a stage: its diagram with the highlight that is in force at the playhead, and
-// the caption of the line being spoken.
-function Stage({ tourId, scene, index, diagram, ms, segments }) {
-  if (!scene) {
-    return (
-      <div className="stage stage--empty">
-        <p>Add a scene to see it here.</p>
-      </div>
-    );
-  }
-  const drawn = diagram && diagram.content.nodes.length > 0;
-  const lit = ms !== null && ms !== undefined && ms > 0 ? activeHighlight(scene.highlights, ms) : null;
-  const line = ms ? (segments.get(scene.recording?.id) ?? []).find((item) => item.start_ms <= ms && ms < (item.end_ms ?? item.start_ms) + 400) : null;
-  const words = line ? wordsOfSegment(line) : [];
-  const active = activeWordIndex(words, ms ?? 0);
-  return (
-    <div className="stage" data-testid="studio-stage">
-      <div className="stage__viewport">
-        {drawn ? (
-          <DiagramPreview key={`${scene.key}-${diagram.id}`} diagram={diagram.content} label={scene.title || `Scene ${index + 1}`} highlight={lit} />
-        ) : (
-          <div className="stage__empty">
-            <p>{scene.diagram_id ? "This diagram has no nodes yet." : "This scene has no diagram yet."}</p>
-            <Link to={`/tours/${tourId}/scenes/${scene.key}`} className="studio-btn studio-btn--primary">
-              {scene.diagram_id ? "Add nodes" : "Choose a diagram"}
-            </Link>
-          </div>
-        )}
-        {words.length > 0 ? (
-          <p className="player__caption stage__caption" data-testid="stage-caption" aria-hidden="true">
-            {words.map((word, i) => (
-              <span key={`${word.start}-${i}`} className="cap-word" data-active={i === active ? "true" : "false"}>
-                {word.text}{" "}
-              </span>
-            ))}
-          </p>
-        ) : null}
-      </div>
-      <div className="stage__bar">
-        <strong>
-          {index + 1}. {scene.title || "Untitled scene"}
-        </strong>
-        <span>{scene.recording ? "Recorded" : "Not recorded yet"}</span>
-        <Link to={`/tours/${tourId}/scenes/${scene.key}`} className="studio-btn studio-btn--small">
-          Open this scene
-        </Link>
-      </div>
-    </div>
-  );
-}
-
 function Message({ children }) {
   return (
     <div className="studio-app studio-app--message">
@@ -245,6 +193,8 @@ function Studio({ tourId, sceneKey }) {
   const selected = chosen;
   const selectedDiagram = selected ? (library.diagrams.find((item) => item.id === selected.diagram_id) ?? null) : null;
   const inScene = Boolean(sceneKey);
+  // Where the playhead is in the selected scene's recording, once it is playable.
+  const heard = playback.sceneKey === selected?.key ? playback.ms : null;
   const full = scenes.length >= TOUR_LIMITS.maxScenes;
   const conflict = draft.save === "conflict";
 
@@ -475,7 +425,20 @@ function Studio({ tourId, sceneKey }) {
             </div>
           ) : (
             <section className="studio__stage" aria-label="The selected scene">
-              <Stage tourId={tourId} scene={selected} index={selected ? scenes.indexOf(selected) : -1} diagram={selectedDiagram} ms={playback.sceneKey === selected?.key ? playback.ms : null} segments={extra.segments} />
+              <StageWorkspace
+                tourId={tourId}
+                scene={selected}
+                index={selected ? scenes.indexOf(selected) : -1}
+                repositoryId={tour.repository_id}
+                library={library}
+                lit={heard && selected ? activeHighlight(selected.highlights, heard) : null}
+                ms={heard}
+                segments={extra.segments}
+                playheadMs={heard ?? 0}
+                disabled={conflict}
+                onAssign={(diagramId) => selected && changeScene(selected.key, (scene) => ({ ...scene, diagram_id: diagramId, confirmed_revision: null }))}
+                onHighlight={(nodeKey) => selected && changeScene(selected.key, (scene) => ({ ...scene, highlights: addHighlight(scene.highlights ?? [], { at_ms: Math.round(heard ?? 0), nodes: [nodeKey], edges: [] }) }))}
+              />
             </section>
           )}
         </main>
