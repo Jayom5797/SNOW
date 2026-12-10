@@ -99,7 +99,7 @@ try {
   await page.getByRole("heading", { name: "Scenes" }).waitFor();
   check("Creating a tour opens its editor", true);
   check("The editor shows the trimmed title", (await page.getByLabel("Tour name").inputValue()) === "Upload walkthrough");
-  check("The editor names the repository and pinned commit", (await page.locator(".editor__about").innerText()).includes(`tours-ui/demo-${run}`) && (await page.locator(".editor__about code").innerText()) === "aaaaaaa");
+  check("The editor names the repository and pinned commit", (await page.locator(".studio-top__meta").innerText()).includes(`tours-ui/demo-${run}`) && (await page.locator(".studio-top__meta code").innerText()) === "aaaaaaa");
   await waitSaved(page);
   check("A new tour reports that everything is saved", true);
   await page.getByText("This tour has no scenes yet.").waitFor();
@@ -164,13 +164,13 @@ try {
 
   // Renaming the tour
   const saveName = page.getByRole("button", { name: "Save name" });
-  check("Save name is disabled until the name changes", await saveName.isDisabled());
+  check("Save name only appears once the name has changed", (await saveName.count()) === 0);
   await page.getByLabel("Tour name").fill("Upload walkthrough v2");
   await saveName.click();
   await page.getByText("Name saved.").waitFor();
   check("Renaming the tour saves it", must(await service.from("tours").select("title").eq("id", tourId).single(), "tour").title === "Upload walkthrough v2");
   await page.getByLabel("Tour name").fill("   ");
-  check("A blank tour name cannot be saved", await saveName.isDisabled());
+  check("A blank tour name cannot be saved", (await saveName.count()) === 0);
   await page.getByLabel("Tour name").fill("Upload walkthrough v2");
 
   // Two tabs
@@ -191,7 +191,7 @@ try {
   await second.close();
 
   // The list again
-  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
+  await page.getByRole("link", { name: "Back to your tours" }).click();
   await page.getByRole("link", { name: "Upload walkthrough v2" }).waitFor();
   check("The tour appears in the list with its repository", (await page.locator(".tour-row").first().innerText()).includes(`tours-ui/demo-${run}`));
   check("The list shows it as private", (await page.locator(".tour-row").first().innerText()).includes("Private"));

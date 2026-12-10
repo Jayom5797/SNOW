@@ -196,7 +196,7 @@ try {
   await page.getByRole("button", { name: "Create tour" }).click();
   await page.waitForURL("**/tours/*");
   await page.getByRole("heading", { name: "Scenes" }).waitFor();
-  check("A tour is created on an imported repository and its editor opens", (await page.locator(".editor__about code").innerText()) === "793804a");
+  check("A tour is created on an imported repository and its editor opens", (await page.locator(".studio-top__meta code").innerText()) === "793804a");
   await page.getByRole("button", { name: "Add a scene" }).click();
   await page.keyboard.type("Upload the CSV");
   await page.getByRole("button", { name: "Add a scene" }).click();
@@ -225,7 +225,7 @@ try {
   await page.getByRole("button", { name: "Add a node" }).waitFor();
   await page.getByRole("list", { name: "Nodes in this diagram" }).getByRole("button", { name: /Upload endpoint/ }).click();
   check("A diagram with a code reference is saved to the real backend and survives a reload", (await page.getByText(/lines 1 to 1/).count()) === 1);
-  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
+  await page.getByRole("link", { name: "Back to your tours" }).click();
   await page.getByRole("link", { name: "How an uploaded CSV becomes a report" }).click();
   await page.getByRole("link", { name: "Choose the diagram of Clean the rows" }).click();
   await page.getByLabel("Use a diagram from your library").selectOption({ index: 1 });
@@ -271,6 +271,7 @@ try {
   await page.getByRole("button", { name: "Pause", exact: true }).click({ timeout: 2000 }).catch(() => {});
   // Publishing: share the tour, open it as a signed-out visitor in another browser, then stop sharing.
   await page.getByRole("link", { name: "Back to editing" }).click();
+  await page.getByRole("button", { name: "Publish", exact: true }).click();
   await page.getByRole("button", { name: "Publish version 1" }).waitFor({ timeout: 30000 });
   await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
   await page.getByRole("button", { name: "Publish version 1" }).click();
@@ -305,7 +306,7 @@ try {
   await page.getByRole("button", { name: "Turn on microphone", exact: true }).waitFor({ timeout: 20000 });
   await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
   check("A recording can be deleted", (await page.getByTestId("existing-recording").count()) === 0);
-  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Tours" }).click();
+  await page.getByRole("link", { name: "Back to your tours" }).click();
   await page.getByRole("link", { name: "How an uploaded CSV becomes a report" }).waitFor();
   await page.getByRole("button", { name: "Delete How an uploaded CSV becomes a report" }).click();
   await page.getByRole("button", { name: "Delete tour" }).click();

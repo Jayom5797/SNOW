@@ -1,0 +1,537 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
+import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js";
+import BrandMark from "../components/BrandMark.jsx";
+import { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
+import DiagramPreview from "../components/tours/DiagramPreview.jsx";
+import NextSteps from "../components/tours/NextSteps.jsx";
+import PublishPanel from "../components/tours/PublishPanel.jsx";
+import TourTimeline from "../components/tours/TourTimeline.jsx";
+import UndoRedo from "../components/tours/UndoRedo.jsx";
+import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
+import useDocumentTitle from "../hooks/useDocumentTitle.js";
+import useDraft from "../hooks/useDraft.js";
+import useSession from "../hooks/useSession.js";
+import useTimelineData from "../hooks/useTimelineData.js";
+import useTranscriptWords from "../hooks/useTranscriptWords.js";
+import { backend } from "../lib/backend.js";
+import { activeWordIndex, wordsOfSegment } from "../lib/captions.js";
+import { activeHighlight } from "../lib/playback.js";
+import { SceneWorkflow } from "./SceneEditorPage.jsx";
+import "../styles/studio.css";
+
+const TIMELINE_KEY = "codetrail.studio.timeline";
+const MIN_TIMELINE = 190;
+const clampTimeline = (height) => Math.min(Math.max(height, MIN_TIMELINE), Math.max(MIN_TIMELINE, Math.round(window.innerHeight * 0.5)));
+
+const Icon = ({ children }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    {children}
+  </svg>
+);
+
+function SaveBanner({ save, problems, onRetry, onReload }) {
+  if (save === "conflict") {
+    return (
+      <div className="studio-banner save-status--bad" role="alert">
+        <p>This tour was changed in another tab or window, so these edits can't be saved. Reload to see the latest version.</p>
+        <button type="button" className="studio-btn" onClick={onReload}>
+          Reload the tour
+        </button>
+      </div>
+    );
+  }
+  if (save === "failed") {
+    return (
+      <div className="studio-banner save-status--bad" role="alert">
+        <p>Your last change couldn't be saved. It is still on this page.</p>
+        <button type="button" className="studio-btn" onClick={onRetry}>
+          Try saving again
+        </button>
+      </div>
+    );
+  }
+  if (save === "invalid") {
+    return (
+      <div className="studio-banner save-status--bad" role="alert">
+        <p>This tour has a problem, so it isn't being saved: {problems.slice(0, 3).map((problem) => problem.message).join(" ")}</p>
+      </div>
+    );
+  }
+  return null;
+}
+
+const saveText = (save) => ({ saving: "Saving…", dirty: "Unsaved changes", failed: "Not saved", conflict: "Not saved", invalid: "Not saved" })[save] ?? "All changes saved";
+
+function SceneRow({ tourId, scene, diagram, index, count, selected, active, onSelect, onRename, onMove, onDelete, inputRef }) {
+  const [confirming, setConfirming] = useState(false);
+  const label = scene.title || `Scene ${index + 1}`;
+  return (
+    <li className="scene-row" data-selected={selected ? "true" : "false"} aria-current={selected ? "true" : undefined} data-active={active ? "true" : "false"} onFocusCapture={onSelect} onClick={onSelect}>
+      <span className="scene-row__number" aria-hidden="true">
+        {index + 1}
+      </span>
+      <div className="scene-row__main">
+        <label className="visually-hidden" htmlFor={`scene-title-${scene.key}`}>
+          Title of scene {index + 1}
+        </label>
+        <input id={`scene-title-${scene.key}`} ref={inputRef} type="text" value={scene.title} maxLength={TOUR_LIMITS.titleLength} onChange={(event) => onRename(event.target.value)} autoComplete="off" />
+        <span className="scene-row__meta">
+          <span data-ok={scene.diagram_id && diagram ? "true" : "false"}>{scene.diagram_id ? (diagram ? `Diagram: ${diagram.name} (${describeDiagram(diagram.content)})` : "Diagram not found") : "No diagram yet"}</span>
+          <span data-ok={scene.recording ? "true" : "false"}>{scene.recording ? "recorded" : "no recording"}</span>
+        </span>
+      </div>
+      <div className="scene-row__actions">
+        <Link to={`/tours/${tourId}/scenes/${scene.key}`} className="studio-btn studio-btn--small" aria-label={`Choose the diagram of ${label}`}>
+          Diagram
+        </Link>
+        <button type="button" className="studio-btn studio-btn--small" onClick={() => onMove(-1)} disabled={index === 0} aria-label={`Move ${label} up`}>
+          Up
+        </button>
+        <button type="button" className="studio-btn studio-btn--small" onClick={() => onMove(1)} disabled={index === count - 1} aria-label={`Move ${label} down`}>
+          Down
+        </button>
+        {confirming ? (
+          <span className="scene-row__confirm" role="group" aria-label={`Delete ${label}`}>
+            <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={onDelete}>
+              Delete scene
+            </button>
+            <button type="button" className="studio-btn studio-btn--small" onClick={() => setConfirming(false)}>
+              Keep it
+            </button>
+          </span>
+        ) : (
+          <button type="button" className="studio-btn studio-btn--small" onClick={() => setConfirming(true)} aria-label={`Delete ${label}`}>
+            Delete
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}
+
+// The selected scene on a stage: its diagram with the highlight that is in force at the playhead, and
+// the caption of the line being spoken.
+function Stage({ tourId, scene, index, diagram, ms, segments }) {
+  if (!scene) {
+    return (
+      <div className="stage stage--empty">
+        <p>Add a scene to see it here.</p>
+      </div>
+    );
+  }
+  const drawn = diagram && diagram.content.nodes.length > 0;
+  const lit = ms !== null && ms !== undefined && ms > 0 ? activeHighlight(scene.highlights, ms) : null;
+  const line = ms ? (segments.get(scene.recording?.id) ?? []).find((item) => item.start_ms <= ms && ms < (item.end_ms ?? item.start_ms) + 400) : null;
+  const words = line ? wordsOfSegment(line) : [];
+  const active = activeWordIndex(words, ms ?? 0);
+  return (
+    <div className="stage" data-testid="studio-stage">
+      <div className="stage__viewport">
+        {drawn ? (
+          <DiagramPreview key={`${scene.key}-${diagram.id}`} diagram={diagram.content} label={scene.title || `Scene ${index + 1}`} highlight={lit} />
+        ) : (
+          <div className="stage__empty">
+            <p>{scene.diagram_id ? "This diagram has no nodes yet." : "This scene has no diagram yet."}</p>
+            <Link to={`/tours/${tourId}/scenes/${scene.key}`} className="studio-btn studio-btn--primary">
+              {scene.diagram_id ? "Add nodes" : "Choose a diagram"}
+            </Link>
+          </div>
+        )}
+        {words.length > 0 ? (
+          <p className="player__caption stage__caption" data-testid="stage-caption" aria-hidden="true">
+            {words.map((word, i) => (
+              <span key={`${word.start}-${i}`} className="cap-word" data-active={i === active ? "true" : "false"}>
+                {word.text}{" "}
+              </span>
+            ))}
+          </p>
+        ) : null}
+      </div>
+      <div className="stage__bar">
+        <strong>
+          {index + 1}. {scene.title || "Untitled scene"}
+        </strong>
+        <span>{scene.recording ? "Recorded" : "Not recorded yet"}</span>
+        <Link to={`/tours/${tourId}/scenes/${scene.key}`} className="studio-btn studio-btn--small">
+          Open this scene
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function Message({ children }) {
+  return (
+    <div className="studio-app studio-app--message">
+      <div className="studio-message">{children}</div>
+    </div>
+  );
+}
+
+function Studio({ tourId, sceneKey }) {
+  const navigate = useNavigate();
+  const draft = useDraft(tourId);
+  const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
+  const [selectedKey, setSelectedKey] = useState(sceneKey);
+  const [leftTab, setLeftTab] = useState("scenes");
+  const [params] = useSearchParams();
+  const [rightTab, setRightTab] = useState(params.get("panel") === "publish" ? "publish" : "steps");
+  const [drawer, setDrawer] = useState(null);
+  const [name, setName] = useState("");
+  const [nameMessage, setNameMessage] = useState("");
+  const [nameSaved, setNameSaved] = useState(false);
+  const [playback, setPlayback] = useState({ sceneKey: null, ms: null, playing: false });
+  const [timelineHeight, setTimelineHeight] = useState(() => {
+    const saved = Number(window.localStorage.getItem(TIMELINE_KEY));
+    // A short window gets a shorter timeline, so the stage stays usable.
+    return clampTimeline(Number.isFinite(saved) && saved > 0 ? saved : Math.min(300, Math.round(window.innerHeight * 0.38)));
+  });
+  const focusKey = useRef(null);
+  const inputs = useRef(new Map());
+  const addButton = useRef(null);
+
+  useEffect(() => {
+    if (sceneKey) setSelectedKey(sceneKey);
+  }, [sceneKey]);
+  useEffect(() => {
+    if (draft.tour) setName(draft.tour.title);
+  }, [draft.tour?.title]);
+  useDocumentTitle(draft.tour ? `${draft.tour.title} | Studio` : "Studio");
+  useEffect(() => {
+    if (focusKey.current && inputs.current.get(focusKey.current)) {
+      inputs.current.get(focusKey.current).focus();
+      inputs.current.get(focusKey.current).select();
+      focusKey.current = null;
+    }
+  });
+  // A smaller window must not leave the timeline taller than half of it.
+  useEffect(() => {
+    const onResize = () => setTimelineHeight((height) => clampTimeline(height));
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  }, []);
+
+  const scenes = draft.content?.scenes ?? [];
+  const chosen = scenes.find((scene) => scene.key === selectedKey) ?? scenes[0] ?? null;
+  const words = useTranscriptWords(chosen?.recording?.id ?? null);
+  const recordingIds = useMemo(() => [...new Set(scenes.map((scene) => scene.recording?.id).filter(Boolean))].sort(), [scenes]);
+  const extra = useTimelineData(recordingIds);
+  const onPlayback = useCallback((state) => setPlayback((current) => (current.sceneKey === state.sceneKey && current.ms === state.ms && current.playing === state.playing ? current : state)), []);
+
+  if (draft.status === "loading") return <Message><p role="status">Loading the tour…</p></Message>;
+  if (draft.status === "missing") {
+    return (
+      <Message>
+        <p role="alert">That tour wasn't found. It may belong to another account, or it was deleted.</p>
+        <Link to="/tours" className="studio-btn">Back to your tours</Link>
+      </Message>
+    );
+  }
+  if (draft.status === "error") {
+    return (
+      <Message>
+        <p role="alert">The tour didn't load. Check your connection and try again.</p>
+        <button type="button" className="studio-btn studio-btn--primary" onClick={draft.reload}>
+          Try again
+        </button>
+      </Message>
+    );
+  }
+
+  const { tour, content } = draft;
+  const repository = tour.repository ? `${tour.repository.github_owner}/${tour.repository.github_name}` : "its repository";
+  const commit = draft.draft.snapshot?.commit_sha?.slice(0, 7);
+  const selected = chosen;
+  const selectedDiagram = selected ? (library.diagrams.find((item) => item.id === selected.diagram_id) ?? null) : null;
+  const inScene = Boolean(sceneKey);
+  const full = scenes.length >= TOUR_LIMITS.maxScenes;
+  const conflict = draft.save === "conflict";
+
+  async function saveName(event) {
+    event.preventDefault();
+    const result = await draft.rename(name);
+    setNameMessage(result.ok ? "" : result.message);
+    if (result.ok) {
+      setNameSaved(true);
+      setTimeout(() => setNameSaved(false), 4000);
+    }
+  }
+  function addScene() {
+    draft.edit((current) => {
+      const key = nextKey("scene", current.scenes.map((scene) => scene.key));
+      focusKey.current = key;
+      setSelectedKey(key);
+      return { ...current, scenes: [...current.scenes, emptyScene(key, `Scene ${current.scenes.length + 1}`)] };
+    });
+  }
+  const changeScene = (key, change, group = null) => draft.edit((current) => ({ ...current, scenes: current.scenes.map((scene) => (scene.key === key ? change(scene) : scene)) }), group);
+  function move(key, direction) {
+    draft.edit((current) => {
+      const index = current.scenes.findIndex((scene) => scene.key === key);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= current.scenes.length) return current;
+      const next = [...current.scenes];
+      [next[index], next[target]] = [next[target], next[index]];
+      return { ...current, scenes: next };
+    });
+  }
+  function remove(key) {
+    draft.edit((current) => ({ ...current, scenes: current.scenes.filter((scene) => scene.key !== key) }));
+    addButton.current?.focus();
+    if (inScene && key === sceneKey) navigate(`/tours/${tourId}`, { replace: true });
+  }
+  // On the scene page, choosing another scene opens that scene.
+  const choose = (key) => {
+    setSelectedKey(key);
+    if (inScene && key !== sceneKey) navigate(`/tours/${tourId}/scenes/${key}`);
+  };
+  const useDiagramHere = (diagramId) => {
+    if (!selected) return;
+    changeScene(selected.key, (scene) => ({ ...scene, diagram_id: diagramId, confirmed_revision: null }));
+  };
+  const openPublish = () => {
+    setRightTab("publish");
+    setDrawer("right");
+  };
+
+  // The timeline's height is set by dragging its top edge, or with the arrow keys.
+  function startResize(event) {
+    event.currentTarget.setPointerCapture(event.pointerId);
+    const startY = event.clientY;
+    const startHeight = timelineHeight;
+    const target = event.currentTarget;
+    const move = (e) => setTimelineHeight(clampTimeline(startHeight + (startY - e.clientY)));
+    const stop = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", stop);
+      target.removeEventListener("pointercancel", stop);
+      setTimelineHeight((height) => {
+        window.localStorage.setItem(TIMELINE_KEY, String(height));
+        return height;
+      });
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", stop);
+    target.addEventListener("pointercancel", stop);
+  }
+  function resizeKey(event) {
+    if (event.key !== "ArrowUp" && event.key !== "ArrowDown") return;
+    event.preventDefault();
+    setTimelineHeight((height) => {
+      const next = clampTimeline(height + (event.key === "ArrowUp" ? 24 : -24));
+      window.localStorage.setItem(TIMELINE_KEY, String(next));
+      return next;
+    });
+  }
+
+  return (
+    <div className="studio-app" data-mode={inScene ? "scene" : "tour"} data-drawer={drawer ?? "none"}>
+      <header className="studio-top">
+        <Link to="/tours" className="studio-icon-btn" aria-label="Back to your tours" title="Your tours">
+          <Icon><path d="M15 5l-7 7 7 7" /></Icon>
+        </Link>
+        <Link to="/" className="studio-brand" aria-label="CodeTrail home">
+          <BrandMark />
+        </Link>
+        <form className="studio-title" onSubmit={saveName}>
+          <label className="visually-hidden" htmlFor="tour-name">Tour name</label>
+          <input id="tour-name" type="text" value={name} onChange={(event) => { setName(event.target.value); setNameMessage(""); }} maxLength={120} autoComplete="off" />
+          {name.trim() && name.trim() !== tour.title ? (
+            <button type="submit" className="studio-btn studio-btn--small">
+              Save name
+            </button>
+          ) : null}
+        </form>
+        {nameSaved ? (
+          <span className="studio-toast" role="status">
+            Name saved.
+          </span>
+        ) : null}
+        <span className="studio-top__meta" title={`On ${repository}${commit ? `, commit ${commit}` : ""}`}>
+          On <strong>{repository}</strong>
+          {commit ? <> · <code>{commit}</code></> : null}
+        </span>
+        <span className="studio-spacer" />
+        <span className="studio-top__undo"><UndoRedo history={draft} /></span>
+        <span className="save-status" role="status" data-state={draft.save}>
+          {saveText(draft.save)}
+        </span>
+        <Link to={`/tours/${tourId}/preview`} className="studio-btn" aria-label="Preview the tour">
+          <Icon><path d="M7 4.5v15l12-7.5z" /></Icon>
+          <span>Preview</span>
+        </Link>
+        <button type="button" className="studio-btn studio-btn--primary" onClick={openPublish}>
+          Publish
+        </button>
+        <button type="button" className="studio-icon-btn studio-only-narrow" aria-label="Show the scene list" aria-pressed={drawer === "left"} onClick={() => setDrawer(drawer === "left" ? null : "left")}>
+          <Icon><rect x="3" y="5" width="18" height="5" rx="1.5" /><rect x="3" y="14" width="18" height="5" rx="1.5" /></Icon>
+        </button>
+        {!inScene ? (
+          <button type="button" className="studio-icon-btn studio-only-small" aria-label="Show suggestions and publishing" aria-pressed={drawer === "right"} onClick={() => setDrawer(drawer === "right" ? null : "right")}>
+            <Icon><path d="M4 6h16M4 12h16M4 18h10" /></Icon>
+          </button>
+        ) : null}
+      </header>
+      {nameMessage ? (
+        <p className="studio-banner" role="alert">
+          {nameMessage}
+        </p>
+      ) : null}
+      <SaveBanner save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
+
+      <div className="studio-body">
+        <nav className="studio-rail" aria-label="Editor sections">
+          <button type="button" className="studio-rail__item" aria-pressed={leftTab === "scenes"} onClick={() => setLeftTab("scenes")}>
+            <Icon><rect x="3" y="5" width="18" height="5" rx="1.5" /><rect x="3" y="14" width="18" height="5" rx="1.5" /></Icon>
+            <span>Scenes</span>
+          </button>
+          <button type="button" className="studio-rail__item" aria-pressed={leftTab === "diagrams"} onClick={() => setLeftTab("diagrams")}>
+            <Icon><rect x="3" y="3" width="7" height="6" rx="1.5" /><rect x="14" y="15" width="7" height="6" rx="1.5" /><path d="M10 6h4v12" /></Icon>
+            <span>Diagrams</span>
+          </button>
+        </nav>
+
+        <aside className="studio-left" aria-label={leftTab === "scenes" ? "Scenes" : "Diagram library"} data-open={drawer === "left"}>
+          {leftTab === "scenes" ? (
+            <section className="editor__scenes" aria-labelledby="scenes-title">
+              <div className="studio-panel__head">
+                <h2 id="scenes-title">Scenes</h2>
+                <span className="studio-only-narrow studio-panel__undo"><UndoRedo history={draft} /></span>
+                <span className="studio-panel__count">{scenes.length}</span>
+              </div>
+              <div className="studio-panel__scroll">
+                {scenes.length === 0 ? (
+                  <div className="studio-empty">
+                    <p>This tour has no scenes yet.</p>
+                    <p>A scene is one spoken explanation of one part of the code. Add the first one to begin.</p>
+                  </div>
+                ) : (
+                  <ol className="scene-list">
+                    {scenes.map((scene, index) => (
+                      <SceneRow
+                        key={scene.key}
+                        tourId={tourId}
+                        scene={scene}
+                        diagram={library.diagrams.find((item) => item.id === scene.diagram_id)}
+                        index={index}
+                        count={scenes.length}
+                        selected={selected?.key === scene.key}
+                        active={inScene && scene.key === sceneKey}
+                        onSelect={() => choose(scene.key)}
+                        inputRef={(element) => (element ? inputs.current.set(scene.key, element) : inputs.current.delete(scene.key))}
+                        onRename={(title) => changeScene(scene.key, (current) => ({ ...current, title }), `title:${scene.key}`)}
+                        onMove={(direction) => move(scene.key, direction)}
+                        onDelete={() => remove(scene.key)}
+                      />
+                    ))}
+                  </ol>
+                )}
+              </div>
+              <div className="studio-panel__foot">
+                <button type="button" ref={addButton} className="studio-btn studio-btn--primary studio-btn--wide" onClick={addScene} disabled={full || conflict}>
+                  <Icon><path d="M12 5v14M5 12h14" /></Icon>
+                  Add a scene
+                </button>
+                {full ? <p className="acct-note">A tour can have up to {TOUR_LIMITS.maxScenes} scenes.</p> : null}
+              </div>
+            </section>
+          ) : (
+            <section aria-labelledby="diagrams-title">
+              <div className="studio-panel__head">
+                <h2 id="diagrams-title">Diagram library</h2>
+                <Link to="/diagrams" className="studio-link">Open</Link>
+              </div>
+              <div className="studio-panel__scroll">
+                {library.diagrams.length === 0 ? (
+                  <div className="studio-empty">
+                    <p>No diagrams for this repository yet.</p>
+                  </div>
+                ) : (
+                  <ul className="diagram-list">
+                    {library.diagrams.map((item) => (
+                      <li key={item.id}>
+                        <div>
+                          <strong>{item.name}</strong>
+                          <span>{describeDiagram(item.content)}</span>
+                        </div>
+                        <Link to={`/diagrams/${item.id}`} className="studio-btn studio-btn--small" aria-label={`Edit the diagram ${item.name}`}>Edit</Link>
+                        <button type="button" className="studio-btn studio-btn--small" disabled={!selected || conflict || selected.diagram_id === item.id} onClick={() => useDiagramHere(item.id)} aria-label={`Use ${item.name} in the selected scene`}>
+                          Use
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </section>
+          )}
+        </aside>
+
+        <main className="studio-center">
+          {inScene ? (
+            <div className="studio-center__scroll">
+              <SceneWorkflow tourId={tourId} sceneKey={sceneKey} draft={draft} library={library} />
+            </div>
+          ) : (
+            <section className="studio__stage" aria-label="The selected scene">
+              <Stage tourId={tourId} scene={selected} index={selected ? scenes.indexOf(selected) : -1} diagram={selectedDiagram} ms={playback.sceneKey === selected?.key ? playback.ms : null} segments={extra.segments} />
+            </section>
+          )}
+        </main>
+
+        {!inScene ? (
+          <aside className="studio-right" aria-label="Suggestions and publishing" data-open={drawer === "right"}>
+            <div className="studio-tabs" role="tablist">
+              <button type="button" role="tab" id="tab-steps" aria-selected={rightTab === "steps"} aria-controls="panel-right" onClick={() => setRightTab("steps")}>
+                Next steps
+              </button>
+              <button type="button" role="tab" id="tab-publish" aria-selected={rightTab === "publish"} aria-controls="panel-right" onClick={() => setRightTab("publish")}>
+                Publish
+              </button>
+            </div>
+            <div className="studio-panel__scroll" role="tabpanel" id="panel-right" aria-labelledby={rightTab === "steps" ? "tab-steps" : "tab-publish"}>
+              {rightTab === "steps" ? (
+                <NextSteps tourId={tourId} repositoryId={tour.repository_id} scene={selected} diagram={selectedDiagram} words={words.words} wordsStatus={words.status} edit={draft.edit} disabled={conflict} />
+              ) : (
+                <section className="editor__publish" aria-labelledby="publish-title">
+                  <h2 id="publish-title">Publish</h2>
+                  <PublishPanel tourId={tourId} content={content} pinnedSnapshotId={draft.draft.snapshot_id} saveState={draft.save} />
+                </section>
+              )}
+            </div>
+          </aside>
+        ) : null}
+        {drawer ? <button type="button" className="studio-scrim" aria-label="Close the panel" onClick={() => setDrawer(null)} /> : null}
+      </div>
+
+      {!inScene && scenes.length > 0 ? (
+        <section className="studio-timeline editor__timeline" aria-label="Timeline" style={{ height: timelineHeight }}>
+          <div className="studio-timeline__resize" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline. Use the up and down arrow keys." tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
+          <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} />
+        </section>
+      ) : null}
+    </div>
+  );
+}
+
+// The studio is the whole screen, so it has no site header or footer. It still needs a signed-in user.
+export default function StudioPage() {
+  const { id, key } = useParams();
+  const session = useSession();
+  const location = useLocation();
+  if (!backend) return <AuthUnavailable />;
+  if (session.status === "signed-out") return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
+  if (session.status === "error") {
+    return (
+      <Message>
+        <p role="alert">{session.error}</p>
+        <button type="button" className="studio-btn studio-btn--primary" onClick={session.retry}>
+          Try again
+        </button>
+      </Message>
+    );
+  }
+  if (session.status !== "signed-in") return <Message><p role="status">Checking your sign-in…</p></Message>;
+  return <Studio key={id} tourId={id} sceneKey={key ?? null} />;
+}

@@ -169,7 +169,7 @@ try {
   check("Stored events can't be edited", Boolean(edit.error) || edit.data.length === 0);
 
   // Publishing carries them to viewers -------------------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}`);
+  await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
   await page.getByRole("button", { name: "Publish version 1" }).waitFor();
   await waitSaved(page);
   await page.getByRole("button", { name: "Publish version 1" }).click();

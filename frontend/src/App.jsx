@@ -12,11 +12,11 @@ import NotFoundPage from "./pages/NotFoundPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
 import RepositoryPage from "./pages/RepositoryPage.jsx";
 import ResetPasswordPage from "./pages/ResetPasswordPage.jsx";
-import SceneEditorPage from "./pages/SceneEditorPage.jsx";
+import StudioPage from "./pages/StudioPage.jsx";
 import SettingsPage from "./pages/SettingsPage.jsx";
 import SignInPage from "./pages/SignInPage.jsx";
 import SignUpPage from "./pages/SignUpPage.jsx";
-import TourEditorPage from "./pages/TourEditorPage.jsx";
+
 import PublicTourPage from "./pages/PublicTourPage.jsx";
 import TourPreviewPage from "./pages/TourPreviewPage.jsx";
 import ToursPage from "./pages/ToursPage.jsx";
@@ -49,9 +49,9 @@ export default function App() {
         <Route path="/diagrams" element={<DiagramsPage />} />
         <Route path="/diagrams/:id" element={<DiagramEditorPage />} />
         <Route path="/tours" element={<ToursPage />} />
-        <Route path="/tours/:id" element={<TourEditorPage />} />
+        <Route path="/tours/:id" element={<StudioPage />} />
         <Route path="/tours/:id/preview" element={<TourPreviewPage />} />
-        <Route path="/tours/:id/scenes/:key" element={<SceneEditorPage />} />
+        <Route path="/tours/:id/scenes/:key" element={<StudioPage />} />
         <Route path="/profile" element={<ProfilePage />} />
         <Route path="/settings" element={<SettingsPage />} />
         <Route path="/help" element={<HelpPage />} />

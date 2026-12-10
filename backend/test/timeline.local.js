@@ -137,7 +137,7 @@ try {
   const stage = page.getByTestId("studio-stage");
   await stage.waitFor();
   check("The stage shows the first scene and its diagram", /1\. Upload/.test(await stage.innerText()) && (await stage.locator(".react-flow__node").count()) === 2);
-  const panelBox = await page.locator(".studio__panel").boundingBox();
+  const panelBox = await page.locator(".studio-left").boundingBox();
   const stageBox = await stage.boundingBox();
   check("The scene list is left of the stage, and the stage is the wide part", panelBox.x + panelBox.width <= stageBox.x && stageBox.width > panelBox.width * 1.5, `${Math.round(panelBox.width)} and ${Math.round(stageBox.width)} px`);
   await page.getByTestId("clip-scene-2").click();
@@ -146,7 +146,7 @@ try {
   await page.getByLabel("Title of scene 1").focus();
   await page.getByText("1. Upload").waitFor();
   check("Focusing a scene in the list selects it on the stage and on the timeline", (await page.getByTestId("clip-scene-1").getAttribute("aria-current")) === "true");
-  check("The editor sections rail has its links", (await page.getByRole("navigation", { name: "Editor sections" }).getByRole("link").count()) === 4);
+  check("The editor sections rail has its links", (await page.getByRole("navigation", { name: "Editor sections" }).getByRole("button").count()) === 2);
   check("Open this scene goes to the scene page", (await stage.getByRole("link", { name: "Open this scene" }).getAttribute("href")) === `/tours/${tour.id}/scenes/scene-1`);
   const clipBox = async (key) => page.getByTestId(`clip-${key}`).boundingBox();
   const b1 = await clipBox("scene-1");
