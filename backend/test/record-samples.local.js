@@ -631,6 +631,38 @@ try {
     await page.getByRole("button", { name: "Undo", exact: true }).click();
     await beat(page, 2500);
   });
+  await feature("14-tour-builder-review", "Review what the AI Tour Builder proposed: see its steps, add one diagram, reject another", async (page) => {
+    // The run is written the way the worker writes it. This video does not call a model.
+    const job = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status: "succeeded", input: { agent: "tour_builder" }, finished_at: new Date().toISOString() }).select("id").single(), "agent job");
+    const agentRun = must(await service.from("agent_runs").insert({ owner_id: user.id, job_id: job.id, agent: "tour_builder", repository_id: repo.id, snapshot_id: snap.id, goal: "Explain how an upload is cleaned", model: "us.amazon.nova-pro-v1:0", limits: {}, status: "succeeded", stop_reason: "finished", step_count: 4, input_tokens: 21000, output_tokens: 1500, cost_estimate: 0.021, summary: "I proposed one diagram of the upload and the cleaner.", finished_at: new Date().toISOString() }).select("id").single(), "agent run");
+    must(await service.from("agent_steps").insert([{ run_id: agentRun.id, owner_id: user.id, step_no: 1, kind: "tool", tool: "list_files", input: "{}", output: "app/main.py (python, 12 lines)", is_error: false }, { run_id: agentRun.id, owner_id: user.id, step_no: 2, kind: "tool", tool: "read_file_range", input: '{"path":"app/main.py","start_line":1,"end_line":12}', output: "app/main.py lines 1 to 12 of 12", is_error: false }]), "agent steps");
+    const ref = (start, end) => ({ path: "app/main.py", start_line: start, end_line: end });
+    const idea = (name, nodes) => ({ name, nodes, edges: nodes.slice(1).map((node, i) => ({ from: nodes[i].id, to: node.id, label: i === 0 ? "rows" : "result" })) });
+    must(await service.from("agent_suggestions").insert([
+      { run_id: agentRun.id, owner_id: user.id, target: "diagram", title: "Upload and clean", proposal: idea("Upload and clean", [{ id: "upload", label: "Upload", references: [ref(3, 5)] }, { id: "cleaner", label: "Cleaner", references: [ref(7, 9)] }, { id: "report", label: "Report", references: [ref(11, 11)] }]) },
+      { run_id: agentRun.id, owner_id: user.id, target: "diagram", title: "Only the cleaner", proposal: idea("Only the cleaner", [{ id: "cleaner", label: "Cleaner", references: [ref(7, 9)] }, { id: "report", label: "Report", references: [ref(11, 11)] }]) },
+    ]), "agent suggestions");
+    await signIn(page, user);
+    await page.goto(`${APP}/repositories/${repo.id}`);
+    await page.getByTestId("agent-panel").scrollIntoViewIfNeeded();
+    await typeInto(page.getByLabel("What should the tour explain?"), "Explain how an upload is cleaned");
+    await beat(page, 2000);
+    await page.getByRole("link", { name: /Explain how an upload becomes|Explain how an upload is cleaned/ }).first().click();
+    await page.getByTestId("suggestion").first().waitFor();
+    await beat(page, 2500);
+    await page.getByText(/steps\. Every file it read/).click();
+    await beat(page, 3000);
+    await page.getByTestId("suggestion").first().scrollIntoViewIfNeeded();
+    await page.getByTestId("suggestion").first().getByRole("button", { name: "Add to my diagrams" }).click();
+    await page.getByTestId("suggestion").first().getByTestId("decision").waitFor();
+    await beat(page, 2500);
+    await page.getByTestId("suggestion").nth(1).getByRole("button", { name: "Reject" }).click();
+    await page.getByTestId("suggestion").nth(1).getByTestId("decision").waitFor();
+    await beat(page, 2500);
+    await page.getByRole("link", { name: "Open the diagram to edit it" }).click();
+    await page.getByText("Upload", { exact: true }).first().waitFor();
+    await beat(page, 3000);
+  });
 } catch (error) {
   failures.push(`setup: ${String(error.message).split("\n")[0]}`);
 } finally {

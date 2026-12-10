@@ -1,3 +1,4 @@
+import AgentPanel from "../components/agents/AgentPanel.jsx";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
@@ -440,6 +441,8 @@ function RepositoryView({ id }) {
           </details>
         ) : null}
       </header>
+
+      <AgentPanel repositoryId={repository.id} />
 
       <div className="repo__layout">
         <FileList files={files} selectedPath={selection.path} onSelect={(path) => setSelection({ path, symbolId: null })} />

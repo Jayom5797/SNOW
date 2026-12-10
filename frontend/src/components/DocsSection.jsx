@@ -122,6 +122,10 @@ export default function DocsSection() {
                   </li>
                   <li>Undo and redo (Ctrl+Z and Ctrl+Shift+Z) in the tour, scene and diagram editors</li>
                   <li>
+                    The Tour Builder: an AI helper that reads an imported repository, shows every step it took, and proposes diagrams whose
+                    nodes cite exact lines of code. It can only read and propose. A diagram is added to your library only when you accept it
+                  </li>
+                  <li>
                     The tour player: narration, captions, the line being spoken, highlights, a scene list, speed control and keyboard shortcuts
                   </li>
                   <li>
