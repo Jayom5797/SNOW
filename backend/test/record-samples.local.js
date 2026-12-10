@@ -24,7 +24,9 @@ const admin = createServerAdmin({ baseUrl: `${url}/auth` });
 const service = createClient(url, undefined, { awsCredentialsProvider: async () => ({ accessKeyId: "local", secretAccessKey: "local" }) });
 const run = Date.now();
 const SAMPLE_DIR = resolve(import.meta.dirname, "../../sample");
-const wanted = process.argv.slice(2);
+// --one records every feature in ONE continuous video (sample/00-everything.webm) instead of one video each.
+const single = process.argv.includes("--one");
+const wanted = process.argv.slice(2).filter((word) => word !== "--one");
 const emails = [];
 const made = [];
 const failures = [];
@@ -68,6 +70,11 @@ const CURSOR = `
   });`;
 
 async function signIn(page, user) {
+  if (single) {
+    await page.goto(`${APP}/dashboard`);
+    await page.waitForLoadState("networkidle").catch(() => {});
+    if (/\/dashboard/.test(page.url())) return;
+  }
   await page.goto(`${APP}/signin`);
   await typeInto(page.getByLabel("Email"), user.email);
   await typeInto(page.getByLabel("Password", { exact: true }), user.password);
@@ -82,10 +89,65 @@ async function typeInto(locator, text) {
 }
 const beat = (page, ms = 900) => page.waitForTimeout(ms);
 
+// In one-video mode every feature runs in the same window, one after another.
+let shared = null;
+const banner = (page, text) =>
+  page
+    .evaluate((label) => {
+      document.getElementById("sample-banner")?.remove();
+      const el = document.createElement("div");
+      el.id = "sample-banner";
+      el.textContent = label;
+      el.style.cssText = "position:fixed;z-index:2147483646;left:50%;bottom:16px;transform:translateX(-50%);max-width:90%;padding:8px 16px;border-radius:8px;background:#000c;color:#fff;font:600 18px system-ui,sans-serif;pointer-events:none";
+      document.documentElement.appendChild(el);
+      setTimeout(() => el.remove(), 4000);
+    }, text)
+    .catch(() => {});
+async function openShared() {
+  const tmp = resolve(SAMPLE_DIR, ".tmp-everything");
+  rmSync(tmp, { recursive: true, force: true });
+  const browser = await chromium.launch({ executablePath: chromePath, headless: true, slowMo: 250, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
+  const context = await browser.newContext({ viewport: { width: 1280, height: 720 }, permissions: ["microphone", "camera"], recordVideo: { dir: tmp, size: { width: 1280, height: 720 } } });
+  await context.addInitScript(CURSOR);
+  const page = await context.newPage();
+  const problems = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  shared = { tmp, browser, context, page, problems };
+}
+async function closeShared() {
+  if (!shared) return;
+  const { tmp, browser, context, page, problems } = shared;
+  shared = null;
+  const video = page.video();
+  await context.close();
+  await browser.close();
+  const file = resolve(SAMPLE_DIR, "00-everything.webm");
+  rmSync(file, { force: true });
+  renameSync(await video.path(), file);
+  rmSync(tmp, { recursive: true, force: true });
+  if (problems.length) failures.push(`00-everything: ${problems.join(" | ")}`);
+  console.log("  saved: sample/00-everything.webm");
+}
 // Records one feature in its own browser window and saves it as sample/<name>.webm.
 async function feature(name, title, steps) {
   if (wanted.length && !wanted.some((word) => name.includes(word))) return;
   console.log(`Recording ${name} ...`);
+  if (single) {
+    if (!shared) await openShared();
+    await banner(shared.page, title);
+    await beat(shared.page, 2500);
+    try {
+      await steps(shared.page, shared.context);
+      await beat(shared.page, 1500);
+      made.push({ name, title, ok: true });
+    } catch (error) {
+      shared.problems.push(`${name}: ${String(error.message).split("\n")[0]}`);
+      await shared.page.screenshot({ path: resolve(SAMPLE_DIR, `FAILED-${name}.png`) }).catch(() => {});
+      made.push({ name, title, ok: false });
+      console.log(`  FAILED: ${name}`);
+    }
+    return;
+  }
   const tmp = resolve(SAMPLE_DIR, `.tmp-${name}`);
   rmSync(tmp, { recursive: true, force: true });
   const browser = await chromium.launch({ executablePath: chromePath, headless: true, slowMo: 250, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
@@ -572,6 +634,7 @@ try {
 } catch (error) {
   failures.push(`setup: ${String(error.message).split("\n")[0]}`);
 } finally {
+  await closeShared().catch((error) => failures.push(`closing the video: ${error.message}`));
   if (storedDir) rmSync(storedDir, { recursive: true, force: true });
   let removed = 0;
   for (const address of emails) {
@@ -584,7 +647,7 @@ try {
     }
   }
   const lines = ["# Sample videos", "", "Recorded against the local app by `npm run record-samples -w backend`. Real Chrome driven slowly; the red dot is the mouse.", "", ...made.map((item) => `- \`${item.name}.webm\`: ${item.title}${item.ok ? "" : " (the recording stopped at a failure, see FAILED-*.png)"}`), ""];
-  writeFileSync(resolve(SAMPLE_DIR, "README.md"), lines.join("\n"));
+  if (!single) writeFileSync(resolve(SAMPLE_DIR, "README.md"), lines.join("\n"));
   console.log(`\nRecorded ${made.length} features. Deleted ${removed} test users.`);
   if (failures.length) console.log(`Problems:\n- ${failures.join("\n- ")}`);
   process.exitCode = failures.length ? 1 : 0;
