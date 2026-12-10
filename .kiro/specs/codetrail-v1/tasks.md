@@ -45,7 +45,7 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 - [ ] 16. Read tools over snapshot data and the `propose_scene` write tool with validation (R13, R16)
 - [ ] 16a. (added 2026-12-09) AI diagram generation: `propose_diagram` tool; every node must reference code that exists; result lands in the library as a draft, edited with the normal editor and accepted by the user; per-user daily cap on generations
 - [x] 17. (done locally 2026-12-10; accept or reject, then edit in the diagram editor) Agent run review page (R13)
-- [ ] 18. Prompt-injection test: a fixture file with hostile instructions must not change agent behavior (R16)
+- [x] 18. (done 2026-12-10) Prompt-injection test: a fixture file with hostile instructions must not change agent behavior (R16). worker/test/agent-injection.test.js (17 tests, a model that obeys) and worker/scripts/try-injection.mjs (real model).
 - [ ] 19. Symbols-level languages: fixture repositories and tests, added one language at a time (R3)
 - [ ] 20. Milestone: the agent drafts the demo tour with valid evidence for every node, and the draft is approved into a tour
 - [ ] 20a. (added 2026-12-09) Chat to tour: the user states requirements in a chat; the agent drafts scenes with diagrams, code references and a narration script per scene; the user reviews and edits before anything is saved

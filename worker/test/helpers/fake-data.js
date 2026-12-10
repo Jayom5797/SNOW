@@ -1,7 +1,8 @@
 // A small in-memory stand-in for the Data API client, enough for the worker's own queries:
 // select, eq, in, ilike, order, limit, maybeSingle, single, insert, update, delete.
 // Rows get an `id` on insert when they have none. Awaiting a query runs it, like the real client.
-export function createFakeData(initial = {}) {
+// `refuse(table, op, payload)` may return a message to make a write fail, like the firewall in front of the real service.
+export function createFakeData(initial = {}, { refuse = null } = {}) {
   const tables = Object.fromEntries(Object.entries(initial).map(([name, rows]) => [name, rows.map((row) => ({ ...row }))]));
   const counters = {};
   const log = [];
@@ -21,6 +22,10 @@ export function createFakeData(initial = {}) {
         return true;
       });
     const run = async (mode) => {
+      if ((op === "insert" || op === "update") && refuse) {
+        const message = refuse(table, op, payload);
+        if (message) return { data: null, error: { message } };
+      }
       if (op === "insert") {
         const rows = (Array.isArray(payload) ? payload : [payload]).map((row) => {
           counters[table] = (counters[table] ?? 0) + 1;
