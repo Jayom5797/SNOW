@@ -219,10 +219,11 @@ function ConfirmSection({ scene, diagram, onConfirm, onUnlock }) {
   );
 }
 
-function SceneEditor({ tourId, sceneKey }) {
-  const draft = useDraft(tourId);
+// Everything a scene needs: its diagram, confirming it, recording, highlights, cuts and the
+// transcript. It does not load the tour itself: the studio passes its own draft and diagram
+// library, so there is one saved copy of the tour on the page.
+export function SceneWorkflow({ tourId, sceneKey, draft, library }) {
   const scene = draft.content?.scenes.find((candidate) => candidate.key === sceneKey) ?? null;
-  const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
   // The recording saved on this visit gets its transcript written automatically.
   const [justSaved, setJustSaved] = useState(null);
   const [position, setPosition] = useState(0);
@@ -264,8 +265,6 @@ function SceneEditor({ tourId, sceneKey }) {
       <header className="scene-editor__head">
         <Link to={`/tours/${tourId}`}>Back to the tour</Link>
         <h2>{scene.title}</h2>
-        <SaveLine save={draft.save} problems={draft.problems} />
-        <UndoRedo history={draft} />
       </header>
       <section className="acct-panel" aria-labelledby="scene-diagram-title">
         <header className="acct-panel__head">
@@ -335,14 +334,5 @@ function SceneEditor({ tourId, sceneKey }) {
         <TranscriptPanel recordingId={scene.recording?.id ?? null} autoStart={justSaved !== null && justSaved === scene.recording?.id} />
       </section>
     </div>
-  );
-}
-
-export default function SceneEditorPage() {
-  const { id, key } = useParams();
-  return (
-    <AccountLayout title="Scene" intro="Choose the diagram this scene explains.">
-      {() => <SceneEditor tourId={id} sceneKey={key} />}
-    </AccountLayout>
   );
 }

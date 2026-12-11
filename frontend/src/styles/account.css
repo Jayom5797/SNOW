@@ -1546,3 +1546,95 @@
 .tools-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; min-height: 44px; }
 .tools-list label { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; }
 .tools-controls { display: flex; flex-wrap: wrap; align-items: end; gap: 16px; margin: 8px 0; }
+
+/* The tour editor as a studio: a thin top bar, a rail, the scene list, the stage, then the timeline */
+.acct--wide { display: block; width: min(1680px, calc(100% - 32px)); padding: 12px 0 96px; }
+.acct--wide .acct-nav { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 8px; }
+.acct--wide .acct__title { font-size: 20px; letter-spacing: -0.01em; }
+.acct--wide .acct__intro { display: none; }
+.studio { display: grid; gap: 12px; }
+.studio__bar { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px 24px; padding: 12px 16px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.studio__bar .editor__about { margin: 0; align-self: center; }
+.studio__bar > p { margin: 0; align-self: center; }
+.studio__main { display: grid; grid-template-columns: 72px minmax(280px, 380px) minmax(0, 1fr); gap: 12px; align-items: start; }
+.studio__rail { position: sticky; top: 8px; display: grid; gap: 6px; padding: 8px 4px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.studio__rail-item { display: grid; justify-items: center; gap: 4px; min-height: 56px; padding: 8px 2px; border-radius: 8px; color: var(--color-muted); font-size: 11px; line-height: 1.2; text-align: center; text-decoration: none; }
+.studio__rail-item svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.studio__rail-item:hover, .studio__rail-item[data-current="true"] { background: #ece4d414; color: var(--color-text); }
+.studio__rail-item:focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
+.studio__panel { padding: 12px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); max-height: 560px; overflow: auto; }
+.studio__panel h2 { margin: 0 0 8px; font-size: 16px; }
+.studio__panel .scene-row { padding: 8px; border: 1px solid transparent; border-radius: 8px; }
+.studio__panel .scene-row[data-selected="true"] { border-color: var(--color-flame); background: #ff9a3d14; }
+.studio__stage { min-width: 0; }
+.stage-card { display: grid; overflow: hidden; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.stage-card--empty { min-height: 200px; place-items: center; color: var(--color-muted); }
+.stage-card__canvas { height: min(52vh, 460px); min-height: 280px; background: var(--color-ink); }
+.stage-card__canvas .diagram-preview { width: 100%; height: 100%; }
+.stage-card__empty { margin: 0; padding: 24px; color: var(--color-muted); }
+.stage-card__bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 10px 14px; border-top: 1px solid var(--color-line); }
+.stage-card__bar strong { margin-right: auto; }
+.stage-card__bar span { color: var(--color-muted); font-size: 14px; }
+.studio__timeline { padding: 12px 14px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.studio__timeline h2 { margin: 0 0 8px; font-size: 16px; }
+.studio__timeline .timeline { margin: 0; }
+@media (max-width: 1000px) {
+  .studio__main { grid-template-columns: minmax(0, 1fr); }
+  .studio__rail { position: static; display: flex; flex-wrap: wrap; padding: 4px; }
+  .studio__rail-item { grid-template-columns: auto auto; min-height: 44px; padding: 8px 12px; font-size: 14px; }
+  .studio__panel { max-height: none; }
+}
+.editor.studio { max-width: none; margin-top: 8px; }
+.acct--wide .acct-nav { position: static; flex-direction: row; }
+.acct--wide .acct-nav__link { width: auto; }
+.studio__bar .editor__name { min-width: min(100%, 360px); }.studio__bar { flex-direction: row; align-items: center; }
+.studio__bar > * { margin: 0; }
+.studio__bar .editor__name { flex: 0 1 460px; min-width: 0; }
+.studio__bar .editor__name > div { display: flex; flex-wrap: wrap; gap: 8px; }
+.studio__bar .editor__name input { flex: 1 1 200px; min-width: 0; }
+.studio__panel { max-height: min(70vh, 720px); padding-bottom: 0; }
+.studio__panel .acct-submit { position: sticky; bottom: 0; margin: 8px 0 0; box-shadow: 0 -12px 12px -8px var(--color-panel); }
+/* Timeline tracks: Scenes, Highlights, Captions, Narration */
+.timeline__scroll { padding: 0 12px 12px 0; }
+.timeline__grid { display: flex; width: max-content; min-width: 100%; }
+.timeline__gutter { position: sticky; left: 0; z-index: 6; flex: none; padding-top: 0; background: var(--color-ink); border-right: 1px solid var(--color-line); }
+.timeline__gutter-ruler { height: 29px; border-bottom: 1px solid var(--color-line); }
+.timeline__gutter-row { display: flex; align-items: center; gap: 2px; box-sizing: border-box; height: 30px; margin-top: 6px; padding: 0 4px 0 12px; color: var(--color-muted); font-size: 12px; }
+.timeline__gutter-row span { margin-right: auto; }
+.timeline__gutter-row--scenes { height: 84px; margin-top: 10px; }
+.timeline__gutter-row[data-track="narration"] { height: 40px; }
+.timeline__gutter-row[data-hidden="true"] { height: 22px; opacity: 0.7; }
+.timeline__gutter-row button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; }
+.timeline__gutter-row button:hover { background: #ece4d414; color: var(--color-text); }
+.timeline__gutter-row button[aria-pressed="true"][aria-label^="Mute"], .timeline__gutter-row button[aria-pressed="true"][aria-label^="Hide"] { color: var(--color-text); }
+.timeline__gutter-row button svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.timeline__lane { position: relative; height: 30px; margin-top: 6px; }
+.timeline__lane--narration { height: 40px; }
+.timeline__lane[data-hidden="true"] { height: 22px; }
+.timeline__lane-clip { position: absolute; top: 0; bottom: 0; overflow: hidden; border-radius: 4px; background: #ece4d409; }
+.timeline__chip { position: absolute; top: 3px; bottom: 3px; box-sizing: border-box; overflow: hidden; padding: 0 5px; border-radius: 4px; font-size: 11px; line-height: 22px; text-overflow: ellipsis; white-space: nowrap; }
+.timeline__chip--highlight { background: #ff9a3d33; border: 1px solid var(--color-flame); color: var(--color-text); }
+.timeline__chip--word { background: #7c6cf033; border: 1px solid #7c6cf099; color: #d9d4ff; padding: 0 3px; }
+.timeline__wave { display: block; width: 100%; height: 100%; }
+.timeline__wave rect { fill: #5fb98a; }
+
+/* The assistant panel: next steps for the selected scene */
+.studio__assistant { min-width: 0; padding: 12px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.next-steps h2 { margin: 0 0 4px; font-size: 16px; }
+.next-steps__cards { display: grid; gap: 8px; margin: 12px 0; padding: 0; list-style: none; }
+.next-card { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; background: #ece4d40a; }
+.next-card strong { font-size: 15px; }
+.next-card span { color: var(--color-muted); font-size: 14px; line-height: 1.5; }
+.next-card .auth-button { justify-self: start; }
+.studio__assistant .agent-panel { margin: 12px 0 0; padding: 12px; }
+@media (min-width: 1000px) and (max-width: 1359px) { .studio__assistant { grid-column: 3; } }
+@media (min-width: 1360px) { .studio__main { grid-template-columns: 72px minmax(260px, 320px) minmax(0, 1fr) minmax(280px, 340px); } }
+/* On a phone or a touch screen the track buttons are 44px, and the rows grow to hold them */
+@media (max-width: 700px), (pointer: coarse) {
+  .timeline__gutter-row button { width: 44px; height: 44px; }
+  .timeline__gutter-row { height: 46px; padding-left: 8px; }
+  .timeline__gutter-row[data-track="narration"] { height: 46px; }
+  .timeline__gutter-row[data-hidden="true"] { height: 46px; }
+  .timeline__lane, .timeline__lane--narration, .timeline__lane[data-hidden="true"] { height: 46px; }
+  .timeline__chip { top: 8px; bottom: 8px; }
+}

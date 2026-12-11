@@ -9,6 +9,7 @@ const PUBLISH_ERRORS = {
   no_scenes: "Add at least one scene before publishing.",
   diagram_missing: "A scene points at a diagram that no longer exists. Choose another diagram for it.",
   recording_not_ready: "A scene has a recording that is missing or hasn't finished uploading.",
+  image_not_ready: "A scene has a picture that is missing or hasn't finished uploading.",
   tour_too_large: "This tour is too large to publish. Remove some scenes or diagrams.",
   tour_not_found: "That tour wasn't found.",
   bad_visibility: "Choose who can watch the tour.",
@@ -27,7 +28,8 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
   const scenes = content?.scenes ?? [];
   const diagramIds = useMemo(() => [...new Set(scenes.map((scene) => scene.diagram_id).filter(Boolean))].sort(), [scenes]);
   const recordingIds = useMemo(() => [...new Set(scenes.map((scene) => scene.recording?.id).filter(Boolean))].sort(), [scenes]);
-  const dependencyKey = `${diagramIds.join(",")}|${recordingIds.join(",")}`;
+  const assetIds = useMemo(() => [...new Set(scenes.flatMap((scene) => (scene.layers ?? []).filter((layer) => layer.kind === "image").map((layer) => layer.asset)))].sort(), [scenes]);
+  const dependencyKey = `${diagramIds.join(",")}|${recordingIds.join(",")}|${assetIds.join(",")}`;
 
   const load = useCallback(async () => {
     const [tour, versions, draft] = await Promise.all([
@@ -41,7 +43,7 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
     }
     const [diagrams, recordings, transcripts] = await Promise.all([
       diagramIds.length ? backend.from("diagrams").select("id,name,snapshot_id,revision,content").in("id", diagramIds) : { data: [], error: null },
-      recordingIds.length ? backend.from("recordings").select("id,status").in("id", recordingIds) : { data: [], error: null },
+      recordingIds.length || assetIds.length ? backend.from("recordings").select("id,status").in("id", [...recordingIds, ...assetIds]) : { data: [], error: null },
       recordingIds.length ? backend.from("transcripts").select("recording_id").in("recording_id", recordingIds) : { data: [], error: null },
     ]);
     if (diagrams.error || recordings.error || transcripts.error) {

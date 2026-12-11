@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyDiagram, TOUR_LIMITS, validateDiagram } from "../../../shared/tour-schema.js";
-import { addEdge, addNode, addReference, checkRange, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode } from "./diagram.js";
+import { addEdge, addNode, addReference, checkRange, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode, addNodeAt, addNodeFrom } from "./diagram.js";
 
 const ref = (start = 1, end = 5) => ({ path: "app/main.py", start_line: start, end_line: end });
 // The helpers work on a scene-shaped object: the diagram plus the scene's highlights.
@@ -119,5 +119,43 @@ describe("checkRange", () => {
     expect(checkRange(file, 0, 2)).toMatch(/1 or more/);
     expect(checkRange(file, 5, 4)).toMatch(/before/);
     expect(checkRange(file, 1, 11)).toMatch(/10 lines/);
+  });
+});
+
+describe("addNodeAt and addNodeFrom", () => {
+  const base = () => ({ diagram: { nodes: [{ key: "node-1", label: "A", x: 100, y: 100, references: [] }], edges: [] }, highlights: [] });
+  it("puts a node where it was asked to", () => {
+    const { scene, key } = addNodeAt(base(), 400, 220);
+    expect(key).toBe("node-2");
+    expect(scene.diagram.nodes[1]).toMatchObject({ x: 400, y: 220, label: "New node", references: [] });
+  });
+  it("moves a node aside when another one is already there", () => {
+    const { scene } = addNodeAt(base(), 110, 105);
+    expect(scene.diagram.nodes[1].x).toBe(190);
+    expect(scene.diagram.nodes[1].y).toBe(185);
+  });
+  it("rounds the position and keeps it inside the allowed range", () => {
+    const { scene } = addNodeAt(base(), 1e9, -1e9);
+    expect(scene.diagram.nodes[1].x).toBe(100000);
+    expect(scene.diagram.nodes[1].y).toBe(-100000);
+  });
+  it("refuses a node past the limit", () => {
+    let scene = base();
+    for (let i = 0; i < 59; i += 1) scene = addNodeAt(scene, 5000 + i * 200, 5000 + i * 200).scene;
+    expect(scene.diagram.nodes).toHaveLength(60);
+    expect(addNodeAt(scene, 0, 0).key).toBeNull();
+  });
+  it("makes the node and its connection in one step", () => {
+    const { scene, key, edgeKey } = addNodeFrom(base(), "node-1", 400, 100);
+    expect(key).toBe("node-2");
+    expect(edgeKey).toBeTruthy();
+    expect(scene.diagram.edges).toEqual([expect.objectContaining({ from: "node-1", to: "node-2" })]);
+    expect(validateDiagram(scene.diagram).ok).toBe(true);
+  });
+  it("still adds the node when the starting node is gone", () => {
+    const { scene, key, edgeKey } = addNodeFrom(base(), "ghost", 400, 100);
+    expect(key).toBe("node-2");
+    expect(edgeKey).toBeNull();
+    expect(scene.diagram.edges).toEqual([]);
   });
 });

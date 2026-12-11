@@ -381,7 +381,7 @@ try {
     await page.getByRole("button", { name: "Make a copy for this scene" }).click();
     await page.waitForFunction(() => document.querySelector("[data-testid=current-diagram]")?.innerText.includes("(The report)"));
     await beat(page, 2500);
-    await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Diagrams" }).click();
+    await page.goto(`${APP}/diagrams`);
     await page.waitForURL("**/diagrams");
     await beat(page, 2500);
     await page.getByRole("button", { name: /^Delete Upload flow$/ }).click();
@@ -551,7 +551,7 @@ try {
   await feature("11-publish-and-share", "Check a tour, publish a version, open the share link, and stop sharing", async (page) => {
     if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
     await signIn(page, user);
-    await page.goto(`${APP}/tours/${tourId}`);
+    await page.goto(`${APP}/tours/${tourId}?panel=publish`);
     await page.getByTestId("publish").waitFor();
     await page.getByTestId("publish").scrollIntoViewIfNeeded();
     await beat(page, 3000);
@@ -568,7 +568,7 @@ try {
     await page.locator(".player__code button").first().click();
     await beat(page, 3500);
     await page.keyboard.press("Escape");
-    await page.goto(`${APP}/tours/${tourId}`);
+    await page.goto(`${APP}/tours/${tourId}?panel=publish`);
     await page.getByTestId("publish-live").waitFor();
     await page.getByTestId("publish").scrollIntoViewIfNeeded();
     await page.getByRole("button", { name: "Stop sharing" }).click();

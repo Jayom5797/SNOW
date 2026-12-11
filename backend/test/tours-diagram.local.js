@@ -296,7 +296,7 @@ try {
   check("Remove from this scene unsets the diagram but keeps it in the library", (await scenesInDb())[1].diagram_id === null && (await libraryInDb()).length === 2);
 
   // The library page -------------------------------------------------------------------------------------
-  await page.getByRole("navigation", { name: "Account" }).getByRole("link", { name: "Diagrams" }).click();
+  await page.goto(`${APP}/diagrams`);
   await page.waitForURL("**/diagrams");
   await page.getByText("2 diagrams").first().waitFor();
   check("The library lists both diagrams", (await page.locator(".tour-row").count()) === 2);

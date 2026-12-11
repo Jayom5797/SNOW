@@ -101,7 +101,7 @@ try {
   await signIn(page, user);
 
   // Checks before publishing -------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}`);
+  await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
   await page.getByTestId("checks-errors").waitFor();
   check("A scene pointing at a missing diagram is listed as something to fix", (await page.getByTestId("checks-errors").innerText()).includes(`"Broken scene" points at a diagram that no longer exists`));
   check("While there is an error, Publish is disabled", await page.getByRole("button", { name: /^Publish version/ }).isDisabled());
@@ -129,7 +129,7 @@ try {
   const firstRecording = (await recordings())[0];
 
   // Publishing ------------------------------------------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}`);
+  await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
   await page.getByRole("button", { name: "Publish version 1" }).waitFor();
   await waitSaved(page);
   const afterRecord = await page.getByTestId("checks-warnings").innerText();
@@ -185,7 +185,7 @@ try {
   check("The recording streams with byte ranges, and the right type", bytes.status === 206 && bytes.headers.get("content-type") === "audio/webm" && bytes.headers.get("x-content-type-options") === "nosniff");
 
   // The draft moves on, the version doesn't --------------------------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}`);
+  await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
   await page.getByLabel("Title of scene 1").fill("Upload, renamed");
   await waitSaved(page);
   await page.reload();
@@ -222,7 +222,7 @@ try {
   check("The draft points at the new one", sceneNow.recording?.id === unused.id);
 
   // Stop sharing ----------------------------------------------------------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}`);
+  await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
   await page.getByRole("button", { name: "Stop sharing" }).click();
   check("Stopping needs a confirmation that says what happens", (await page.getByText("The link will stop working at once.").count()) === 1);
   await page.getByRole("button", { name: "Keep it shared" }).click();
@@ -240,7 +240,7 @@ try {
   check("The public routes refuse a private tour's file and recording", (await get(`/api/public/tours/${slug}/file?path=app/main.py`)).status === 404 && (await get(`/api/public/tours/${slug}/recordings/${firstRecording.id}/url`)).status === 404);
 
   // Phone ---------------------------------------------------------------------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}`);
+  await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
   await page.getByRole("button", { name: "Publish version 3" }).click();
   await page.getByTestId("publish-live").waitFor();
   const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });

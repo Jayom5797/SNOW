@@ -10,6 +10,7 @@
 //                 diagram_id: null | uuid,   // a row of the diagram library (table diagrams)
 //                 confirmed_revision?: null | int,  // the diagram revision the creator confirmed
 //                 presenter?: {shape, corner, size, mirror},   // overrides the tour default
+//                 layers?: [ image or text laid over the diagram, see checkLayers ],
 //                 cuts?: [ {start_ms, end_ms} ],   // stretches of the recording the player skips (pauses, filler words)
 //                 trim?: {start_ms, end_ms},   // the part of the recording that plays; times of
 //                                              // highlights, transcript and pointer stay in recording time
@@ -37,6 +38,9 @@ export const TOUR_LIMITS = {
   maxSceneMs: 5 * 60 * 1000, // a scene recording is at most 5 minutes
   minTrimMs: 500, // a trimmed scene is at least this long
   maxCuts: 300,
+  maxLayers: 30,
+  layerTextLength: 200,
+  layerAltLength: 200,
   minCutMs: 100,
   titleLength: 120,
   labelLength: 80,
@@ -184,17 +188,56 @@ function checkPresenter(value, path, errors) {
   }
   if (typeof value.mirror !== "boolean") errors.push({ path: `${path}.mirror`, message: "Mirror must be true or false." });
 }
+export const LAYER_KINDS = ["image", "text"];
+export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
+export const LAYER_TEXT_STYLES = ["plain", "card", "pill"];
+const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms"];
+
+// Things laid over a scene's diagram: pictures the creator imported, and short pieces of text.
+// Positions and widths are tenths of a percent of the stage (0 to 10000), so they replay at any
+// size, like the pointer. A layer shows for the whole scene unless it has a start and an end,
+// which are times in the recording.
+function checkLayers(scene, path, errors) {
+  const here = `${path}.layers`;
+  if (!Array.isArray(scene.layers)) return errors.push({ path: here, message: "Layers must be a list." });
+  if (scene.layers.length > TOUR_LIMITS.maxLayers) errors.push({ path: here, message: `A scene can have at most ${TOUR_LIMITS.maxLayers} layers.` });
+  const keys = new Set();
+  scene.layers.forEach((layer, index) => {
+    const at = `${here}[${index}]`;
+    if (!isObject(layer)) return errors.push({ path: at, message: "A layer must be an object." });
+    if (!LAYER_KINDS.includes(layer.kind)) return errors.push({ path: `${at}.kind`, message: `A layer is one of: ${LAYER_KINDS.join(", ")}.` });
+    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : [...LAYER_COMMON, "text", "size", "style"], at, errors);
+    checkKey(layer.key, `${at}.key`, "A layer key", keys, errors);
+    for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {
+      if (!isInt(layer[name]) || layer[name] < min || layer[name] > 10000) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "w" ? "width" : name} must be a whole number from ${min} to 10000.` });
+    }
+    if (layer.opacity !== undefined && (!isInt(layer.opacity) || layer.opacity < 5 || layer.opacity > 100)) errors.push({ path: `${at}.opacity`, message: "Opacity must be a whole number from 5 to 100." });
+    for (const name of ["start_ms", "end_ms"]) {
+      if (layer[name] !== undefined && (!isInt(layer[name]) || layer[name] < 0 || layer[name] > TOUR_LIMITS.maxSceneMs)) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "start_ms" ? "start" : "end"} must be a whole number of milliseconds from 0 to ${TOUR_LIMITS.maxSceneMs}.` });
+    }
+    if (isInt(layer.start_ms) && isInt(layer.end_ms) && layer.end_ms <= layer.start_ms) errors.push({ path: at, message: "A layer must end after it starts." });
+    if (layer.kind === "image") {
+      if (typeof layer.asset !== "string" || !UUID.test(layer.asset)) errors.push({ path: `${at}.asset`, message: "An image layer needs the id of an uploaded image." });
+      if (layer.alt !== undefined) checkText(layer.alt, `${at}.alt`, "The picture's description", { max: TOUR_LIMITS.layerAltLength }, errors);
+    } else {
+      checkText(layer.text, `${at}.text`, "The text", { min: 1, max: TOUR_LIMITS.layerTextLength }, errors);
+      if (!LAYER_TEXT_SIZES.includes(layer.size)) errors.push({ path: `${at}.size`, message: `The text size must be one of: ${LAYER_TEXT_SIZES.join(", ")}.` });
+      if (!LAYER_TEXT_STYLES.includes(layer.style)) errors.push({ path: `${at}.style`, message: `The text style must be one of: ${LAYER_TEXT_STYLES.join(", ")}.` });
+    }
+  });
+}
 function checkScene(scene, index, sceneKeys, errors, options) {
   const path = `scenes[${index}]`;
   if (!isObject(scene)) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "highlights"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "highlights"], path, errors);
   if (scene.confirmed_revision !== undefined && scene.confirmed_revision !== null && (!isInt(scene.confirmed_revision) || scene.confirmed_revision < 1)) {
     errors.push({ path: `${path}.confirmed_revision`, message: "The confirmed revision must be null or a whole number, 1 or more." });
   }
   if (scene.presenter !== undefined) checkPresenter(scene.presenter, `${path}.presenter`, errors);
+  if (scene.layers !== undefined) checkLayers(scene, path, errors);
   if (scene.cuts !== undefined) {
     const here = `${path}.cuts`;
     if (!Array.isArray(scene.cuts)) errors.push({ path: here, message: "The cuts must be a list." });

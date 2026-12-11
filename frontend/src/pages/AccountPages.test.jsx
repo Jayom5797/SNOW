@@ -6,7 +6,7 @@ import DashboardPage from "./DashboardPage.jsx";
 import HelpPage from "./HelpPage.jsx";
 import ProfilePage from "./ProfilePage.jsx";
 import SettingsPage from "./SettingsPage.jsx";
-import TourEditorPage from "./TourEditorPage.jsx";
+import StudioPage from "./StudioPage.jsx";
 import ToursPage from "./ToursPage.jsx";
 
 function render(element) {
@@ -19,7 +19,7 @@ describe("account pages without a backend", () => {
     ["profile", <ProfilePage />],
     ["settings", <SettingsPage />],
     ["tours", <ToursPage />],
-    ["tour editor", <TourEditorPage />],
+    ["tour studio", <StudioPage />],
   ])("%s says sign-in is unavailable instead of showing empty data", (_name, page) => {
     const html = render(page);
     expect(html).toContain("Sign-in isn&#x27;t available here");

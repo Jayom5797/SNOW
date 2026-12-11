@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import useMediaClock from "../../hooks/useMediaClock.js";
+import { wordsOfSegment } from "../../lib/captions.js";
+import { barsFor } from "../../lib/waveform.js";
 import { cutWithin } from "../../lib/pauses.js";
 import { clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitScene, trimEnd, trimStart } from "../../lib/timeline.js";
 import { formatClock } from "../../lib/recorder.js";
@@ -12,6 +14,27 @@ const DRAG_PX = 5;
 const STEPS_S = [1, 2, 5, 10, 15, 30, 60, 120];
 
 const asSeconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
+const GUTTER = 108;
+// The extra tracks under the scenes. Each can be hidden, like the layers of a video editor.
+const TRACKS = [
+  { id: "highlights", label: "Highlights" },
+  { id: "captions", label: "Captions" },
+  { id: "media", label: "Media" },
+  { id: "narration", label: "Narration" },
+];
+const EyeIcon = ({ on }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M2 12s3.6-6 10-6 10 6 10 6-3.6 6-10 6S2 12 2 12z" />
+    <circle cx="12" cy="12" r="2.6" />
+    {on ? null : <path d="M4 4l16 16" />}
+  </svg>
+);
+const SpeakerIcon = ({ on }) => (
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M4 9v6h4l5 4V5L8 9H4z" />
+    {on ? <path d="M16 9a4 4 0 010 6M18.5 6.5a8 8 0 010 11" /> : <path d="M16 9l5 6M21 9l-5 6" />}
+  </svg>
+);
 
 /**
  * The tour as clips on a timeline: scenes in order, each as wide as the part of its recording that
@@ -24,20 +47,31 @@ const asSeconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
  *
  * `edit(change, group)` is the draft's edit function. `change` gets the tour content.
  */
-export default function TourTimeline({ scenes, edit, disabled = false }) {
+export default function TourTimeline({ scenes, edit, disabled = false, selectedKey: chosenKey, onSelect, diagrams = [], extra = { segments: new Map(), peaks: new Map() }, onPlayback }) {
   const box = useRef(null);
   const [scale, setScale] = useState(40);
   const [fitted, setFitted] = useState(false);
   const [snap, setSnap] = useState(true);
-  const [selectedKey, setSelectedKey] = useState(scenes[0]?.key ?? null);
+  // The page may own the selection (so the scene list and the stage follow it); alone, the timeline keeps its own.
+  const [ownKey, setOwnKey] = useState(scenes[0]?.key ?? null);
+  const selectedKey = onSelect ? (chosenKey ?? scenes[0]?.key ?? null) : ownKey;
+  const setSelectedKey = onSelect ?? setOwnKey;
   const [cursor, setCursor] = useState(0);
   const [pendingSeek, setPendingSeek] = useState(null);
   const [drag, setDrag] = useState(null);
   const [note, setNote] = useState("");
   const [element, setElement] = useState(null);
   const [media, setMedia] = useState({ status: "none" });
+  const [shownTracks, setShownTracks] = useState({ highlights: true, captions: true, media: true, narration: true });
+  const [muted, setMuted] = useState(false);
 
   const layout = useMemo(() => layoutClips(scenes), [scenes]);
+  const labelsOf = (scene, highlight) => {
+    const diagram = diagrams.find((item) => item.id === scene.diagram_id)?.content;
+    const names = highlight.nodes.map((key) => diagram?.nodes.find((node) => node.key === key)?.label ?? key);
+    const links = highlight.edges.map((key) => diagram?.edges.find((edge) => edge.key === key)?.label ?? "connection");
+    return [...names, ...links].join(", ");
+  };
   const points = useMemo(() => snapPoints(layout, scenes), [layout, scenes]);
   const selected = scenes.find((scene) => scene.key === selectedKey) ?? null;
   const selectedClip = layout.clips.find((clip) => clip.key === selectedKey) ?? null;
@@ -46,7 +80,7 @@ export default function TourTimeline({ scenes, edit, disabled = false }) {
   // Fit the whole tour to the width once, then leave the zoom to the user.
   useEffect(() => {
     if (fitted || !box.current || layout.total === 0) return;
-    setScale(Math.round(fitScale(layout.total, box.current.clientWidth - 24)));
+    setScale(Math.round(fitScale(layout.total, box.current.clientWidth - 24 - GUTTER)));
     setFitted(true);
   }, [layout.total, fitted]);
 
@@ -87,6 +121,9 @@ export default function TourTimeline({ scenes, edit, disabled = false }) {
     }
   }, [pendingSeek, element, media.status]);
 
+  useEffect(() => {
+    onPlayback?.({ sceneKey: selectedKey, ms: media.status === "ready" ? clock.ms : null, playing: clock.playing });
+  }, [selectedKey, media.status, clock.ms, clock.playing]);
   const window_ = selectedClip?.window ?? null;
   const ready = media.status === "ready" && Boolean(element);
   // Where the playhead is drawn: from the playing recording when there is one, else the last click.
@@ -223,38 +260,72 @@ export default function TourTimeline({ scenes, edit, disabled = false }) {
   return (
     <div className="timeline" data-testid="timeline">
       <div className="timeline__bar" role="toolbar" aria-label="Timeline tools">
+        <button type="button" className="tl-btn tl-btn--play" onClick={clock.toggle} disabled={!ready} aria-label={clock.playing ? "Pause" : "Play"} title={clock.playing ? "Pause" : "Play the selected scene"}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">{clock.playing ? <path d="M8 5v14M16 5v14" /> : <path d="M7 4.5v15l12-7.5z" />}</svg>
+        </button>
         <span className="timeline__time" data-testid="timeline-time" aria-label="Playhead">
-          {formatClock(playheadMs)} / {formatClock(layout.total)}
+          {formatClock(playheadMs)} <i>/</i> {formatClock(layout.total)}
         </span>
-        <button type="button" className="auth-button auth-button--ghost" onClick={split} disabled={!markable || !insideWindow}>
+        <span className="timeline__sep" aria-hidden="true" />
+        <button type="button" className="tl-btn" onClick={split} disabled={!markable || !insideWindow} title="Cut the selected scene in two at the playhead">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M7 7l5 4M17 7l-5 4" /></svg>
           Split at playhead
         </button>
-        <button type="button" className="auth-button auth-button--ghost" onClick={markStart} disabled={!markable}>
+        <button type="button" className="tl-btn" onClick={markStart} disabled={!markable} title="Start the selected scene at the playhead">
           Start scene here
         </button>
-        <button type="button" className="auth-button auth-button--ghost" onClick={markEnd} disabled={!markable}>
+        <button type="button" className="tl-btn" onClick={markEnd} disabled={!markable} title="End the selected scene at the playhead">
           End scene here
         </button>
-        <button type="button" className="auth-button auth-button--ghost" onClick={() => changeSelected(resetTrim, null, "Trim removed. The whole recording plays.")} disabled={disabled || !trimmed}>
+        <button type="button" className="tl-btn" onClick={() => changeSelected(resetTrim, null, "Trim removed. The whole recording plays.")} disabled={disabled || !trimmed} title="Play the whole recording again">
           Reset trim
         </button>
+        {ready ? (
+          <span className="timeline__source" title="Where the playhead is in the whole recording of the selected scene">
+            Source <strong data-testid="raw-time">{formatClock(clock.ms)}</strong>
+          </span>
+        ) : null}
+        <span className="timeline__spacer" />
         <label className="timeline__snap">
           <input type="checkbox" checked={snap} onChange={(event) => setSnap(event.target.checked)} /> Snap
         </label>
         <span className="timeline__zoom" role="group" aria-label="Zoom">
-          <button type="button" className="auth-button auth-button--ghost" onClick={() => setScale((value) => Math.max(MIN_SCALE, Math.round(value / 1.5)))} aria-label="Zoom out" disabled={scale <= MIN_SCALE}>
+          <button type="button" className="tl-btn tl-btn--icon" onClick={() => setScale((value) => Math.max(MIN_SCALE, Math.round(value / 1.5)))} aria-label="Zoom out" disabled={scale <= MIN_SCALE}>
             -
           </button>
-          <button type="button" className="auth-button auth-button--ghost" onClick={() => setScale((value) => Math.min(MAX_SCALE, Math.round(value * 1.5)))} aria-label="Zoom in" disabled={scale >= MAX_SCALE}>
+          <button type="button" className="tl-btn tl-btn--icon" onClick={() => setScale((value) => Math.min(MAX_SCALE, Math.round(value * 1.5)))} aria-label="Zoom in" disabled={scale >= MAX_SCALE}>
             +
           </button>
-          <button type="button" className="auth-button auth-button--ghost" onClick={() => box.current && setScale(Math.round(fitScale(layout.total, box.current.clientWidth - 24)))}>
+          <button type="button" className="tl-btn" onClick={() => box.current && setScale(Math.round(fitScale(layout.total, box.current.clientWidth - 24 - GUTTER)))}>
             Fit
           </button>
         </span>
       </div>
+      <p className="timeline__note" role="status" data-testid="timeline-note">
+        {note}
+      </p>
 
       <div className="timeline__scroll" ref={box}>
+        <div className="timeline__grid">
+        <div className="timeline__gutter" style={{ width: GUTTER }}>
+          <div className="timeline__gutter-ruler" />
+          <div className="timeline__gutter-row timeline__gutter-row--scenes">
+            <span>Scenes</span>
+          </div>
+          {TRACKS.map((track) => (
+            <div key={track.id} className="timeline__gutter-row" data-track={track.id} data-hidden={shownTracks[track.id] ? "false" : "true"}>
+              <span>{track.label}</span>
+              <button type="button" aria-pressed={shownTracks[track.id]} aria-label={`${shownTracks[track.id] ? "Hide" : "Show"} the ${track.label.toLowerCase()} track`} onClick={() => setShownTracks((current) => ({ ...current, [track.id]: !current[track.id] }))}>
+                <EyeIcon on={shownTracks[track.id]} />
+              </button>
+              {track.id === "narration" ? (
+                <button type="button" aria-pressed={muted} aria-label={muted ? "Unmute the narration" : "Mute the narration"} onClick={() => setMuted((value) => !value)}>
+                  <SpeakerIcon on={!muted} />
+                </button>
+              ) : null}
+            </div>
+          ))}
+        </div>
         <div className="timeline__canvas" style={{ width: width + 24 }}>
           <div className="timeline__ruler" onClick={onRulerClick} data-testid="timeline-ruler" aria-hidden="true">
             {ticks.map((seconds) => (
@@ -330,29 +401,93 @@ export default function TourTimeline({ scenes, edit, disabled = false }) {
               );
             })}
           </ol>
+          {TRACKS.map((track) => (
+            <div key={track.id} className={`timeline__lane timeline__lane--${track.id}`} data-track={track.id} data-hidden={shownTracks[track.id] ? "false" : "true"} data-testid={`lane-${track.id}`} aria-hidden="true">
+              {shownTracks[track.id]
+                ? layout.clips.map((clip) => {
+                    const scene = scenes[clip.index];
+                    const w = clip.window;
+                    if (!w.recorded) return null;
+                    const lane = { left: px(clip.at), width: Math.max(px(clip.length), 2) };
+                    if (track.id === "highlights") {
+                      const inside = (scene.highlights ?? []).filter((highlight) => highlight.at_ms >= w.start && highlight.at_ms < w.end);
+                      return (
+                        <div key={clip.key} className="timeline__lane-clip" style={lane}>
+                          {inside.map((highlight, i) => {
+                            const next = inside[i + 1]?.at_ms ?? w.end;
+                            return (
+                              <span key={highlight.at_ms} className="timeline__chip timeline__chip--highlight" data-testid="highlight-chip" style={{ left: px(highlight.at_ms - w.start), width: Math.max(px(next - highlight.at_ms) - 2, 8) }} title={`${formatClock(highlight.at_ms)}: ${labelsOf(scene, highlight)}`}>
+                                {labelsOf(scene, highlight)}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      );
+                    }
+                    if (track.id === "media") {
+                      const items = (scene.layers ?? []).filter((layer) => (layer.end_ms === undefined || layer.end_ms > w.start) && (layer.start_ms === undefined || layer.start_ms < w.end));
+                      return (
+                        <div key={clip.key} className="timeline__lane-clip" style={lane}>
+                          {items.map((layer, i) => {
+                            const from = Math.max(layer.start_ms ?? w.start, w.start);
+                            const to = Math.min(layer.end_ms ?? w.end, w.end);
+                            const name = layer.kind === "image" ? layer.alt || "Picture" : layer.text;
+                            return (
+                              <span key={layer.key} className="timeline__chip timeline__chip--media" data-testid="media-chip" data-kind={layer.kind} style={{ left: px(from - w.start), width: Math.max(px(to - from) - 1, 6), top: 2 + (i % 2) * 19, bottom: "auto", height: 17, lineHeight: "15px" }} title={`${layer.kind === "image" ? "Picture" : "Text"}: ${name}`}>
+                                {name}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      );
+                    }
+                    if (track.id === "captions") {
+                      const lines = scene.recording ? (extra.segments.get(scene.recording.id) ?? []) : [];
+                      const words = lines.flatMap((line) => wordsOfSegment(line)).filter((word) => word.end > w.start && word.start < w.end);
+                      return (
+                        <div key={clip.key} className="timeline__lane-clip" style={lane}>
+                          {words.map((word, i) => {
+                            const from = Math.max(word.start, w.start);
+                            const to = Math.min(word.end, w.end);
+                            const wide = px(to - from);
+                            return (
+                              <span key={`${word.start}-${i}`} className="timeline__chip timeline__chip--word" data-testid="word-chip" style={{ left: px(from - w.start), width: Math.max(wide - 1, 2) }} title={word.text}>
+                                {wide >= 26 ? word.text : ""}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      );
+                    }
+                    const bars = barsFor(extra.peaks.get(scene.recording.id), w.raw, w.start, w.end, Math.max(1, Math.floor(px(clip.length) / 3)));
+                    return (
+                      <div key={clip.key} className="timeline__lane-clip" style={lane}>
+                        <svg className="timeline__wave" data-testid="wave" viewBox={`0 0 ${Math.max(bars.length, 1)} 1`} preserveAspectRatio="none">
+                          {bars.length === 0 ? <rect x="0" y="0.48" width="1" height="0.04" /> : bars.map((value, i) => <rect key={i} x={i + 0.15} y={0.5 - Math.max(value, 0.04) / 2} width="0.7" height={Math.max(value, 0.04)} />)}
+                        </svg>
+                      </div>
+                    );
+                  })
+                : null}
+            </div>
+          ))}
           <div className="timeline__playhead" style={{ left: px(playheadMs) }} data-testid="playhead" aria-hidden="true" />
+        </div>
         </div>
       </div>
 
-      <div className="timeline__monitor">
-        {!selected ? <p className="acct-note">Select a scene to hear it.</p> : null}
-        {selected && media.status === "none" ? <p className="acct-note">This scene has no recording yet. Record it from its scene page.</p> : null}
+      <div className="timeline__monitor" data-state={media.status}>
         {media.status === "loading" ? <p role="status">Loading the recording...</p> : null}
         {media.status === "error" ? <p role="alert">{media.message}</p> : null}
-        {media.status === "ready" ? (
-          <>
-            <p className="acct-note">
-              {labelOf(selected, selectedClip.index)}: the whole recording is here ({formatClock(selected.recording.duration_ms ?? 0)}). Playhead in the recording: <strong data-testid="raw-time">{formatClock(clock.ms)}</strong>
-              {selected.trim ? `. Plays from ${formatClock(selected.trim.start_ms)} to ${formatClock(selected.trim.end_ms)}` : ""}.
-            </p>
-            {media.kind === "video" ? <video key={media.url} ref={setElement} src={media.url} controls playsInline preload="metadata" className="timeline__video" aria-label="The selected scene's recording" /> : <audio key={media.url} ref={setElement} src={media.url} controls preload="metadata" aria-label="The selected scene's recording" />}
-          </>
+        {media.status === "ready" && selected?.recording ? (
+          media.kind === "video" ? (
+            <video key={media.url} ref={setElement} src={media.url} muted={muted} playsInline preload="metadata" aria-label="The selected scene's recording" />
+          ) : (
+            <audio key={media.url} ref={setElement} src={media.url} muted={muted} preload="metadata" aria-label="The selected scene's recording" />
+          )
         ) : null}
       </div>
-      <p className="acct-note timeline__note" role="status" data-testid="timeline-note">
-        {note}
-      </p>
-      <p className="acct-note">Drag a scene to move it, or drag its edges to trim. Keyboard: Tab to a scene, Alt with an arrow key moves it; Tab to an edge and use the arrow keys (Shift for 1 second). Trimming never changes the recording.</p>
+      <p className="visually-hidden">Drag a scene to move it, or drag its edges to trim. Keyboard: Tab to a scene, Alt with an arrow key moves it; Tab to an edge and use the arrow keys (Shift for 1 second). Trimming never changes the recording.</p>
     </div>
   );
 }

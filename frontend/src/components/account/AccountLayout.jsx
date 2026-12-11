@@ -29,7 +29,7 @@ export function AccountNav() {
 // Wraps a page that needs a signed-in user. `children` is a function that
 // receives the user once the session is known, so a page never renders with a
 // missing user.
-export default function AccountLayout({ title, intro, children }) {
+export default function AccountLayout({ title, intro, children, wide = false }) {
   useDocumentTitle(title);
   const session = useSession();
   const location = useLocation();
@@ -61,7 +61,7 @@ export default function AccountLayout({ title, intro, children }) {
 
   return (
     <PageShell>
-      <main className="acct">
+      <main className={wide ? "acct acct--wide" : "acct"}>
         <AccountNav />
         <div className="acct__main">
           <h1 className="acct__title">{title}</h1>

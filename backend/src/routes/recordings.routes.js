@@ -1,5 +1,6 @@
 import express, { Router } from "express";
-import { deleteObject, localPathFor, objectSize, presignGet, presignPut, putLocalFile, usesS3 } from "../lib/storage.js";
+import { deleteObject, localPathFor, objectSize, presignGet, presignPut, putLocalFile, readHead, usesS3 } from "../lib/storage.js";
+import { detectImageMime } from "./files.routes.js";
 import { requireUser, sendDataError } from "../middleware/auth.middleware.js";
 
 export const recordingsRouter = Router();
@@ -8,8 +9,9 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SCENE_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 const MIB = 1024 * 1024;
 // A five minute scene is about 2 to 3 MB of audio and 20 to 40 MB of 720p video.
-export const MAX_BYTES = { audio: 16 * MIB, video: 60 * MIB };
-export const MIME_BY_KIND = { audio: ["audio/webm", "audio/mp4"], video: ["video/webm", "video/mp4"] };
+// A picture is at most 5 MB. It rides the same routes as a recording and is stored the same way.
+export const MAX_BYTES = { audio: 16 * MIB, video: 60 * MIB, image: 5 * MIB };
+export const MIME_BY_KIND = { audio: ["audio/webm", "audio/mp4"], video: ["video/webm", "video/mp4"], image: ["image/png", "image/jpeg", "image/webp", "image/gif"] };
 const MAX_DURATION_MS = 5 * 60 * 1000;
 // A little slack over five minutes: the browser's clock and the stop button are not exact.
 const DURATION_SLACK_MS = 2000;
@@ -46,7 +48,7 @@ recordingsRouter.post("/recordings", requireUser, async (request, response) => {
     return;
   }
   if (!MIME_BY_KIND[kind]?.includes(mime)) {
-    response.status(400).json({ error: "That recording format isn't supported. Use audio or video in WebM or MP4." });
+    response.status(400).json({ error: kind === "image" ? "That picture format isn't supported. Use PNG, JPG, WebP or GIF." : "That recording format isn't supported. Use audio or video in WebM or MP4." });
     return;
   }
   if (!Number.isInteger(size) || size < 1) {
@@ -54,14 +56,14 @@ recordingsRouter.post("/recordings", requireUser, async (request, response) => {
     return;
   }
   if (size > MAX_BYTES[kind]) {
-    response.status(413).json({ error: `That recording is larger than the ${MAX_BYTES[kind] / MIB} MB limit for ${kind}. Record a shorter scene${kind === "video" ? " or turn the camera off" : ""}.` });
+    response.status(413).json({ error: kind === "image" ? `That picture is larger than the ${MAX_BYTES.image / MIB} MB limit. Use a smaller one.` : `That recording is larger than the ${MAX_BYTES[kind] / MIB} MB limit for ${kind}. Record a shorter scene${kind === "video" ? " or turn the camera off" : ""}.` });
     return;
   }
   const created = await request.db.from("recordings").insert({ tour_id: tourId, scene_key: sceneKey, kind, mime }).select("id,owner_id").single();
   if (created.error) {
     const message = String(created.error.message ?? "");
     if (message.includes("too_many_recordings")) {
-      response.status(429).json({ error: "You have 200 recordings stored, which is the limit. Delete some you don't use." });
+      response.status(429).json({ error: "You have 400 recordings and pictures stored, which is the limit. Delete some you don't use." });
       return;
     }
     // A row-level security refusal (not the user's tour) comes back under one of these codes.
@@ -122,9 +124,19 @@ recordingsRouter.post("/recordings/:id/complete", requireUser, async (request, r
     response.status(413).json({ error: "That recording is over the size limit." });
     return;
   }
+  // A picture is only believed if its first bytes say it is the picture type it claims to be.
+  if (row.kind === "image") {
+    const actual = detectImageMime(await readHead(keyFor(row), 16));
+    if (actual !== row.mime) {
+      await deleteObject(keyFor(row));
+      await request.db.from("recordings").delete().eq("id", row.id);
+      response.status(415).json({ error: "That file isn't the kind of picture it says it is. Use a PNG, JPG, WebP or GIF." });
+      return;
+    }
+  }
   const saved = await request.db
     .from("recordings")
-    .update({ status: "ready", size_bytes: size, duration_ms: Math.min(duration, MAX_DURATION_MS) })
+    .update({ status: "ready", size_bytes: size, duration_ms: row.kind === "image" ? 0 : Math.min(duration, MAX_DURATION_MS) })
     .eq("id", row.id)
     .select("id,kind,mime,size_bytes,duration_ms")
     .single();
@@ -160,7 +172,7 @@ recordingsRouter.get("/recordings/:id/media", requireUser, async (request, respo
     if (row) response.status(409).json({ error: "That recording hasn't finished uploading." });
     return;
   }
-  response.set({ "Content-Type": row.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" });
+  response.set({ "Content-Type": row.mime, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store", "Content-Security-Policy": "default-src 'none'; sandbox" });
   response.sendFile(localPathFor(keyFor(row)), { dotfiles: "allow", headers: { "Content-Type": row.mime } }, (error) => {
     if (error && !response.headersSent) response.status(404).json({ error: "That recording wasn't found." });
   });

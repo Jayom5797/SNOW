@@ -132,6 +132,23 @@ try {
 
   await page.goto(`${APP}/tours/${tour.id}`);
   await page.getByTestId("timeline").waitFor();
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/studio.png`, fullPage: true });
+  // The studio layout: scene list, stage and timeline follow one selection.
+  const stage = page.getByTestId("studio-stage");
+  await stage.waitFor();
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=studio-stage] .react-flow__node").length === 2, null, { timeout: 15000 }).catch(() => {});
+  check("The stage shows the first scene and its diagram", /1\. Upload/.test(await stage.innerText()) && (await stage.locator(".react-flow__node").count()) === 2);
+  const panelBox = await page.locator(".studio-left").boundingBox();
+  const stageBox = await stage.boundingBox();
+  check("The scene list is left of the stage, and the stage is the wide part", panelBox.x + panelBox.width <= stageBox.x && stageBox.width > panelBox.width * 1.5, `${Math.round(panelBox.width)} and ${Math.round(stageBox.width)} px`);
+  await page.getByTestId("clip-scene-2").click();
+  await page.getByText("2. Cleaning").waitFor();
+  check("Selecting a clip on the timeline selects its scene in the list and on the stage", (await page.locator(".scene-row[data-selected=true]").count()) === 1 && /2\. Cleaning/.test(await stage.innerText()));
+  await page.getByLabel("Title of scene 1").focus();
+  await page.getByText("1. Upload").waitFor();
+  check("Focusing a scene in the list selects it on the stage and on the timeline", (await page.getByTestId("clip-scene-1").getAttribute("aria-current")) === "true");
+  check("The editor sections rail has its links", (await page.getByRole("navigation", { name: "Editor sections" }).getByRole("button").count()) === 2);
+  check("Open this scene goes to the scene page", (await stage.getByRole("link", { name: "Open this scene" }).getAttribute("href")) === `/tours/${tour.id}/scenes/scene-1`);
   const clipBox = async (key) => page.getByTestId(`clip-${key}`).boundingBox();
   const b1 = await clipBox("scene-1");
   const b2 = await clipBox("scene-2");
@@ -237,6 +254,7 @@ try {
   await settle();
   order = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.map((x) => x.key);
   check("Undo puts it back", order[0] === "scene-1", order.join(","));
+  await page.getByTestId("clip-scene-1").scrollIntoViewIfNeeded();
   const from = await clipBox("scene-1");
   const target = await clipBox(second.key);
   const y = from.y + from.height / 2;

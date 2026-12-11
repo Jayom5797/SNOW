@@ -26,6 +26,7 @@ export default function DiagramPreview({ diagram, label = "Diagram", highlight =
         edges={edges}
         className="dark"
         fitView
+        fitViewOptions={{ padding: 0.25, maxZoom: 1.1 }}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}

@@ -96,6 +96,7 @@ export default function useTourPlayback(tourId) {
       highlights: scene.highlights ?? [],
       trim: scene.trim ?? null,
       cuts: scene.cuts ?? null,
+      layers: scene.layers ?? [],
       segments: scene.recording ? (state.transcripts.get(scene.recording.id) ?? []) : [],
       annotations: scene.recording ? (state.annotations.get(scene.recording.id) ?? []) : [],
       media: scene.recording ? (media[scene.recording.id] ?? { status: "loading" }) : { status: "none" },

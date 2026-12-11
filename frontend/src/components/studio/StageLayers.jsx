@@ -1,0 +1,99 @@
+import { useRef, useState } from "react";
+import { layerVisible } from "../../lib/layers.js";
+
+const MOVE_STEP = 100; // one percent of the stage
+/**
+ * The pictures and text laid over a scene's diagram. In the player they just show at their times.
+ * On the studio's stage (`editable`) every layer is drawn, one that is off at the playhead is
+ * faded, and a layer can be dragged, resized from its corner, and moved with the arrow keys.
+ * Positions are tenths of a percent of the stage, so they look the same at any size.
+ */
+export default function StageLayers({ layers = [], urls, ms = null, editable = false, selectedKey = null, onSelect, onMove, onResize }) {
+  const box = useRef(null);
+  const [drag, setDrag] = useState(null);
+  if (layers.length === 0) return null;
+
+  function start(event, layer, mode) {
+    if (!editable || event.button !== 0) return;
+    event.stopPropagation();
+    event.currentTarget.setPointerCapture(event.pointerId);
+    onSelect?.(layer.key);
+    setDrag({ key: layer.key, mode, startX: event.clientX, startY: event.clientY, x: layer.x, y: layer.y, w: layer.w, moved: false });
+  }
+  function move(event) {
+    if (!drag) return;
+    const rect = box.current.getBoundingClientRect();
+    const dx = ((event.clientX - drag.startX) / rect.width) * 10000;
+    const dy = ((event.clientY - drag.startY) / rect.height) * 10000;
+    setDrag({ ...drag, moved: drag.moved || Math.abs(event.clientX - drag.startX) + Math.abs(event.clientY - drag.startY) > 3, nx: drag.x + dx, ny: drag.y + dy, nw: drag.w + dx });
+  }
+  function end() {
+    if (!drag) return;
+    const done = drag;
+    setDrag(null);
+    if (!done.moved) return;
+    if (done.mode === "resize") onResize?.(done.key, done.nw ?? done.w);
+    else onMove?.(done.key, done.nx ?? done.x, done.ny ?? done.y);
+  }
+  function keys(event, layer) {
+    if (!editable || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+    event.preventDefault();
+    const step = event.shiftKey ? MOVE_STEP * 5 : MOVE_STEP;
+    const dx = event.key === "ArrowLeft" ? -step : event.key === "ArrowRight" ? step : 0;
+    const dy = event.key === "ArrowUp" ? -step : event.key === "ArrowDown" ? step : 0;
+    if (event.altKey) onResize?.(layer.key, layer.w + dx);
+    else onMove?.(layer.key, layer.x + dx, layer.y + dy);
+  }
+
+  return (
+    <div className="layers" ref={box} data-testid="layers" data-editable={editable ? "true" : "false"}>
+      {layers.map((layer) => {
+        const shown = layerVisible(layer, ms ?? 0);
+        if (!editable && !shown) return null;
+        const live = drag && drag.key === layer.key && drag.moved ? drag : null;
+        const x = live && live.mode === "move" ? live.nx : layer.x;
+        const y = live && live.mode === "move" ? live.ny : layer.y;
+        const w = live && live.mode === "resize" ? Math.max(live.nw, 100) : layer.w;
+        const picture = layer.kind === "image" ? urls?.get(layer.asset) : null;
+        return (
+          <div
+            key={layer.key}
+            className="layer"
+            data-kind={layer.kind}
+            data-testid={`layer-${layer.key}`}
+            data-selected={selectedKey === layer.key ? "true" : "false"}
+            data-off={editable && !shown ? "true" : "false"}
+            style={{ left: `${x / 100}%`, top: `${y / 100}%`, width: `${w / 100}%`, opacity: (layer.opacity ?? 100) / 100 }}
+            tabIndex={editable ? 0 : undefined}
+            role={editable ? "button" : undefined}
+            aria-label={editable ? `${layer.kind === "image" ? "Picture" : "Text"}: ${layer.kind === "image" ? layer.alt || "no description" : layer.text}. Arrow keys move it, Alt with an arrow key resizes it.` : undefined}
+            onPointerDown={(event) => start(event, layer, "move")}
+            onPointerMove={move}
+            onPointerUp={end}
+            onPointerCancel={() => setDrag(null)}
+            onKeyDown={(event) => keys(event, layer)}
+            onClick={(event) => {
+              event.stopPropagation();
+              if (editable) onSelect?.(layer.key);
+            }}
+          >
+            {layer.kind === "image" ? (
+              picture?.status === "ready" ? (
+                <img src={picture.url} alt={editable ? "" : layer.alt || ""} draggable={false} />
+              ) : (
+                <span className="layer__placeholder">{picture?.status === "error" ? "Picture unavailable" : "Loading…"}</span>
+              )
+            ) : (
+              <span className="layer__text" data-style={layer.style} data-size={layer.size}>
+                {layer.text}
+              </span>
+            )}
+            {editable && selectedKey === layer.key ? (
+              <span className="layer__handle" data-testid="layer-handle" onPointerDown={(event) => start(event, layer, "resize")} onPointerMove={move} onPointerUp={end} aria-hidden="true" />
+            ) : null}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

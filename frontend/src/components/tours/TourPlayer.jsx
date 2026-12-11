@@ -4,6 +4,10 @@ import { loadInspectorState, defaultRect, clampRect, nodesWithCode, referencesFo
 import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
 import { SPEEDS, activeHighlight, activeSegmentIndex, neighbour } from "../../lib/playback.js";
 import { formatClock } from "../../lib/recorder.js";
+import StageLayers from "../studio/StageLayers.jsx";
+import useLayerImages from "../../hooks/useLayerImages.js";
+import { imageAssets } from "../../lib/layers.js";
+import { playableRecording } from "../../lib/recordings.js";
 import AnnotationLayer from "./AnnotationLayer.jsx";
 import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
@@ -36,7 +40,7 @@ function useCompact() {
  *     media: { status: "none" | "loading" | "ready" | "error", url, kind, durationMs, message } }
  * `onSceneShown(index)` lets the page load the recording for that scene.
  */
-export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown }) {
+export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording }) {
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
   const [captions, setCaptions] = useState(true);
@@ -54,6 +58,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const transcriptBox = useRef(null);
   const scene = scenes[index];
   const media = scene?.media ?? { status: "none" };
+  const pictures = useLayerImages(scene ? imageAssets(scene) : [], resolveImage);
   const clock = useMediaClock(media.status === "ready" ? element : null, media.durationMs ?? 0, scene?.trim ?? null, scene?.cuts ?? null);
 
   useEffect(() => {
@@ -220,6 +225,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
           <div className="player__stage" tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
             <PresenterFrame layout={scene.layout} face={face}>
               <DiagramPreview diagram={scene.diagram} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
+              <StageLayers layers={scene.layers ?? []} urls={pictures} ms={hasMedia ? clock.ms : 0} />
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>
             {captions && caption && hasMedia ? (

@@ -76,6 +76,23 @@ export async function objectSize(key) {
     throw error;
   }
 }
+/** The first `count` bytes of a stored object (to check what kind of file it really is). */
+export async function readHead(key, count = 16) {
+  assertSafeKey(key);
+  if (usesS3()) {
+    const object = await client().send(new GetObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key, Range: `bytes=0-${count - 1}` }));
+    return Buffer.from(await object.Body.transformToByteArray());
+  }
+  const { open } = await import("node:fs/promises");
+  const file = await open(localPathFor(key), "r");
+  try {
+    const buffer = Buffer.alloc(count);
+    const { bytesRead } = await file.read(buffer, 0, count, 0);
+    return buffer.subarray(0, bytesRead);
+  } finally {
+    await file.close();
+  }
+}
 export async function deleteObject(key) {
   assertSafeKey(key);
   if (usesS3()) {
