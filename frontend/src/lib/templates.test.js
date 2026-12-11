@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { TOUR_LIMITS, validateTour } from "../../../shared/tour-schema.js";
-import { updateLayer } from "./layers.js";
+import { setSceneLength, updateLayer } from "./layers.js";
 import { TEMPLATES, applyTemplate } from "./templates.js";
 
 const scene = (extra = {}) => ({ key: "scene-1", title: "Intro", notes: "", recording: null, diagram_id: null, highlights: [], ...extra });
@@ -56,5 +56,24 @@ describe("text alignment", () => {
     const made = applyTemplate(scene(), "caption").scene;
     const bad = { ...made, layers: [{ ...made.layers[0], align: "justify" }] };
     expect(valid(bad)).toBe(false);
+  });
+});
+
+describe("scene length", () => {
+  it("is stored in milliseconds and passes the tour format", () => {
+    const made = setSceneLength(scene(), 4.5);
+    expect(made.duration_ms).toBe(4500);
+    expect(valid(made)).toBe(true);
+  });
+  it("is kept inside 1 to 300 seconds", () => {
+    expect(setSceneLength(scene(), 0.2).duration_ms).toBe(1000);
+    expect(setSceneLength(scene(), 9999).duration_ms).toBe(300000);
+  });
+  it("is cleared by null, zero or nonsense", () => {
+    const base = setSceneLength(scene(), 3);
+    for (const empty of [null, undefined, 0, "abc", -2]) expect(setSceneLength(base, empty)).not.toHaveProperty("duration_ms");
+  });
+  it("is refused by the format when it is not a whole number in range", () => {
+    for (const bad of [500, 300001, 2000.5, "3000"]) expect(valid({ ...scene(), duration_ms: bad })).toBe(false);
   });
 });

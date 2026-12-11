@@ -73,6 +73,12 @@ describe("checkBeforePublishing", () => {
     const bare = checkBeforePublishing(base({ content: { scenes: [scene({ diagram_id: null, confirmed_revision: null })] } }));
     expect(messages(bare.warnings).some((m) => /has no diagram/.test(m))).toBe(true);
   });
+  it("does not warn about narration on a silent scene that has its own length", () => {
+    const silent = checkBeforePublishing(base({ content: { scenes: [scene({ recording: null, duration_ms: 4000 })] } }));
+    expect(messages(silent.warnings).some((m) => /no recording/.test(m))).toBe(false);
+    const open = checkBeforePublishing(base({ content: { scenes: [scene({ recording: null })] } }));
+    expect(messages(open.warnings).some((m) => /no recording/.test(m))).toBe(true);
+  });
   it("does not need a stored file for a text layer", () => {
     const layer = { key: "layer-1", kind: "text", x: 0, y: 0, w: 2000, text: "Hi", size: "medium", style: "plain" };
     expect(checkBeforePublishing(base({ content: { scenes: [scene({ layers: [layer] })] } })).errors).toEqual([]);

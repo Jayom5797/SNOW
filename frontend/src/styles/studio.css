@@ -290,3 +290,6 @@
 .stage__empty--quiet > * { pointer-events: auto; font-size: 12px; }
 .stage-template { height: 26px; padding: 0 6px; font-size: 12px; border-radius: 8px; background: var(--st-panel, #1b1a18); color: inherit; border: 1px solid #ffffff2b; font: inherit; }
 @media (max-width: 760px), (pointer: coarse) { .stage-template { height: 44px; } }
+.stage-length { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--st-muted); }
+.stage-length input, .seconds-input { width: 64px; height: 26px; padding: 0 6px; border-radius: 6px; border: 1px solid #ffffff2b; background: var(--st-panel, #1b1a18); color: inherit; font: inherit; font-size: 12px; }
+@media (max-width: 760px), (pointer: coarse) { .stage-length input, .seconds-input { height: 44px; } }

@@ -92,3 +92,10 @@ export function reorderLayer(scene, key, direction) {
 export function imageAssets(scene) {
   return [...new Set((scene.layers ?? []).filter((layer) => layer.kind === "image").map((layer) => layer.asset))];
 }
+
+/** Sets how long a scene with no recording stays on screen, in seconds. null or 0 clears it (the viewer presses Next). */
+export function setSceneLength(scene, seconds) {
+  const { duration_ms: _old, ...rest } = scene;
+  if (seconds === null || seconds === undefined || !(Number(seconds) > 0)) return rest;
+  return { ...rest, duration_ms: clamp(Number(seconds) * 1000, TOUR_LIMITS.minSilentMs, TOUR_LIMITS.maxSceneMs) };
+}

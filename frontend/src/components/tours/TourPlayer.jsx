@@ -8,6 +8,7 @@ import StageLayers from "../studio/StageLayers.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
 import { imageAssets } from "../../lib/layers.js";
 import { playableRecording } from "../../lib/recordings.js";
+import SilentMedia from "../../lib/silentMedia.js";
 import AnnotationLayer from "./AnnotationLayer.jsx";
 import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
@@ -57,9 +58,15 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const [tall, setTall] = useState(false);
   const transcriptBox = useRef(null);
   const scene = scenes[index];
-  const media = scene?.media ?? { status: "none" };
+  // A scene with no recording but a length of its own runs on a silent clock, so its layers, its progress and
+  // "next scene" work the same as for a narrated one.
+  const silentMs = scene && (scene.media?.status ?? "none") === "none" ? scene.durationMs ?? null : null;
+  const silent = useMemo(() => (silentMs ? new SilentMedia(silentMs) : null), [scene?.key, silentMs]);
+  useEffect(() => () => silent?.dispose(), [silent]);
+  const media = silent ? { status: "ready", kind: "silent", url: `silent:${scene.key}`, durationMs: silentMs } : (scene?.media ?? { status: "none" });
+  const mediaElement = silent ?? element;
   const pictures = useLayerImages(scene ? imageAssets(scene) : [], resolveImage);
-  const clock = useMediaClock(media.status === "ready" ? element : null, media.durationMs ?? 0, scene?.trim ?? null, scene?.cuts ?? null);
+  const clock = useMediaClock(media.status === "ready" ? mediaElement : null, media.durationMs ?? 0, scene?.trim ?? null, scene?.cuts ?? null);
 
   useEffect(() => {
     onSceneShown?.(index);
@@ -67,15 +74,15 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
 
   // A new scene starts at its beginning. If the viewer was watching, it keeps playing.
   useEffect(() => {
-    if (element && wantPlay.current && media.status === "ready") {
-      element.playbackRate = speed;
-      element.play().catch(() => {});
+    if (mediaElement && wantPlay.current && media.status === "ready") {
+      mediaElement.playbackRate = speed;
+      mediaElement.play().catch(() => {});
     }
-  }, [element, media.status, media.url]);
+  }, [mediaElement, media.status, media.url]);
 
   useEffect(() => {
-    if (element) element.playbackRate = speed;
-  }, [element, speed]);
+    if (mediaElement) mediaElement.playbackRate = speed;
+  }, [mediaElement, speed]);
 
   const go = useCallback(
     (direction, keepPlaying = false) => {
@@ -86,7 +93,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   );
 
   useEffect(() => {
-    if (!element) return undefined;
+    if (!mediaElement) return undefined;
     const onEnded = () => {
       if (autoNext && index < scenes.length - 1) go(1, true);
       else wantPlay.current = false;
@@ -95,17 +102,17 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
       wantPlay.current = true;
     };
     const onPause = () => {
-      if (!element.ended) wantPlay.current = false;
+      if (!mediaElement.ended) wantPlay.current = false;
     };
-    element.addEventListener("ended", onEnded);
-    element.addEventListener("play", onPlay);
-    element.addEventListener("pause", onPause);
+    mediaElement.addEventListener("ended", onEnded);
+    mediaElement.addEventListener("play", onPlay);
+    mediaElement.addEventListener("pause", onPause);
     return () => {
-      element.removeEventListener("ended", onEnded);
-      element.removeEventListener("play", onPlay);
-      element.removeEventListener("pause", onPause);
+      mediaElement.removeEventListener("ended", onEnded);
+      mediaElement.removeEventListener("play", onPlay);
+      mediaElement.removeEventListener("pause", onPause);
     };
-  }, [element, autoNext, index, scenes.length, go]);
+  }, [mediaElement, autoNext, index, scenes.length, go]);
 
   const codeNodes = nodesWithCode(scene?.diagram);
   const inspectorRefs = inspector.open ? referencesFor(scene?.diagram, [inspector.nodeKey]) : [];

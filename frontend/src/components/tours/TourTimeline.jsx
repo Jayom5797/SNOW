@@ -407,7 +407,7 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
                 ? layout.clips.map((clip) => {
                     const scene = scenes[clip.index];
                     const w = clip.window;
-                    if (!w.recorded) return null;
+                    if (!w.recorded && !(w.timed && track.id === "media")) return null;
                     const lane = { left: px(clip.at), width: Math.max(px(clip.length), 2) };
                     if (track.id === "highlights") {
                       const inside = (scene.highlights ?? []).filter((highlight) => highlight.at_ms >= w.start && highlight.at_ms < w.end);

@@ -11,12 +11,13 @@ import { backend } from "../../lib/backend.js";
 import { loadAllFiles } from "../../pages/RepositoryPage.jsx";
 import ReferencePicker from "../tours/ReferencePicker.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
-import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, updateLayer } from "../../lib/layers.js";
+import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, setSceneLength, updateLayer } from "../../lib/layers.js";
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
 import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
 import StageLayers from "./StageLayers.jsx";
+import SecondsInput from "./SecondsInput.jsx";
 
 const wrap = (diagram) => ({ diagram, highlights: [] });
 const NONE = "none"; // not a diagram id: the hook answers "missing" without asking the server
@@ -295,6 +296,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
             </option>
           ))}
         </select>
+        {!scene.recording ? (
+          <label className="stage-length" title="How long this scene stays on screen. Leave it empty and the viewer presses Next.">
+            <span>Length</span>
+            <SecondsInput value={scene.duration_ms} min={1} max={300} placeholder="Manual" label="Scene length in seconds" disabled={conflict} onCommit={(seconds) => onScene((current) => setSceneLength(current, seconds), "scene-length")} />
+            <span>s</span>
+          </label>
+        ) : null}
         <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="Choose pictures to add" onChange={(event) => { addPictures(event.target.files); event.target.value = ""; }} />
         <input ref={replaceInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Choose a picture to replace this one" onChange={(event) => { if (event.target.files[0]) replacePicture(event.target.files[0]); event.target.value = ""; }} />
       </div>
@@ -347,6 +355,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
               <div className="stage-field stage-field--row">
                 <span>Shows</span>
                 <span className="stage-chip stage-chip--plain" data-testid="layer-when">{when}</span>
+                <SecondsInput value={layer.start_ms} min={0} max={300} step={0.1} placeholder="start" label="Show from, in seconds" disabled={conflict} onCommit={(seconds) => onScene((current) => setLayerTimes(current, layer.key, seconds === null ? null : seconds * 1000, layer.end_ms ?? null))} />
+                <SecondsInput value={layer.end_ms} min={0} max={300} step={0.1} placeholder="end" label="Show until, in seconds" disabled={conflict} onCommit={(seconds) => onScene((current) => setLayerTimes(current, layer.key, layer.start_ms ?? null, seconds === null ? null : seconds * 1000))} />
                 <button type="button" className="studio-btn studio-btn--small" disabled={conflict || !scene.recording} onClick={() => onScene((current) => setLayerTimes(current, layer.key, Math.round(playheadMs ?? 0), layer.end_ms ?? null))} title="Start showing it at the playhead">
                   From here
                 </button>

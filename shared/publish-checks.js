@@ -64,7 +64,9 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
       const picture = recordings.get(layer.asset);
       if (!picture || picture.status !== "ready") errors.push({ scene: name, message: `A picture in "${name}" is missing or hasn't finished uploading. Remove it or add it again.` });
     }
-    if (!scene.recording) {
+    if (!scene.recording && scene.duration_ms !== undefined) {
+      // A silent scene with a length of its own is meant to be silent.
+    } else if (!scene.recording) {
       warnings.push({ scene: name, message: `"${name}" has no recording, so viewers see it without narration.` });
     } else {
       const recording = recordings.get(scene.recording.id);
