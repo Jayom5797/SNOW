@@ -80,7 +80,7 @@ try {
   );
   const tour = must(await service.from("tours").insert({ owner_id: user.id, repository_id: repo.id, title: "Layer tour" }).select("id,slug").single(), "tour");
   const scene = (key, title) => ({ key, title, notes: "", recording: null, diagram_id: diagram.id, highlights: [] });
-  const draft = must(await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 2, scenes: [scene("scene-1", "Intro"), scene("scene-2", "Second")] } }).select("id").single(), "draft");
+  const draft = must(await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 2, scenes: [scene("scene-1", "Intro"), scene("scene-2", "Second"), { ...scene("scene-3", "Closing"), diagram_id: null }] } }).select("id").single(), "draft");
   const layersInDb = async () => (must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === "scene-1").layers ?? []);
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, permissions: ["microphone", "camera"] });
@@ -217,8 +217,31 @@ try {
   await waitSaved(page);
   check("Dropping a picture on the stage adds it", (await layersInDb()).filter((item) => item.kind === "image").length === 2);
 
+
+  // Templates: a card scene with no diagram ------------------------------------------------------------------------
+  await page.locator(".studio-left .scene-row").nth(2).locator(".scene-row__number").click();
+  await page.getByText("This scene has no diagram yet.").waitFor();
+  await page.getByLabel("Add a template").selectOption("end");
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=studio-stage] .layer[data-kind=text]").length === 3);
+  await waitSaved(page);
+  const closing = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === "scene-3");
+  check("The End card template adds three text layers to the scene", closing.layers?.length === 3 && closing.layers.every((item) => item.kind === "text"));
+  check("The title is centered and large", closing.layers[0].align === "center" && closing.layers[0].size === "large");
+  check("The first layer is selected, ready to type over", (await page.getByRole("textbox", { name: "Text", exact: true }).inputValue()) === "Project name");
+  check("The stage draws the text centered", (await stage.locator(".layer[data-kind=text]").first().getAttribute("data-align")) === "center");
+  await page.getByRole("textbox", { name: "Text", exact: true }).fill("CodeTrail");
+  await page.getByLabel("Text alignment").selectOption("right");
+  await waitSaved(page);
+  const edited2 = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === "scene-3").layers[0];
+  check("A template's text can be changed like any other layer", edited2.text === "CodeTrail" && edited2.align === "right");
+  await page.getByLabel("Text alignment").selectOption("left");
+  await waitSaved(page);
+  const leftAgain = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === "scene-3").layers[0];
+  check("Left alignment stores nothing", leftAgain.align === undefined);
+  await stage.screenshot({ path: process.env.SHOTS_DIR ? `${process.env.SHOTS_DIR}/end-card.png` : undefined }).catch(() => {});
   // Publish and look as a stranger -------------------------------------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
+  check("A text card with no diagram gets no warning about a missing diagram", !/"Closing" has no diagram/.test(await page.locator("body").innerText()));
   await page.getByRole("button", { name: "Publish version 1" }).click();
   await page.getByTestId("publish-live").waitFor();
   const versions = must(await service.from("tour_versions").select("content").eq("tour_id", tour.id), "versions");

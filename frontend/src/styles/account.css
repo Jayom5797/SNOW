@@ -1638,3 +1638,13 @@
   .timeline__lane, .timeline__lane--narration, .timeline__lane[data-hidden="true"] { height: 46px; }
   .timeline__chip { top: 8px; bottom: 8px; }
 }
+/* A suggested video: its scenes drawn small, the way the player draws them */
+.sb-scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 16px; margin: 12px 0; padding: 0; list-style: none; }
+.sb-scene { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.sb-thumb { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border: 1px solid var(--color-line); border-radius: 8px; background: #0c0c0b; container-type: inline-size; }
+.sb-thumb .diagram-preview { position: absolute; inset: 0; width: 100%; height: 100%; }
+.sb-scene__meta { margin: 0; display: flex; justify-content: space-between; gap: 8px; }
+.sb-scene__meta span { color: var(--color-muted); font-variant-numeric: tabular-nums; }
+.sb-scene__lines, .sb-scene__refs { margin: 0; padding-left: 18px; font-size: 14px; }
+.sb-scene__refs { color: var(--color-muted); font-size: 12px; }
+.sb-scene__refs code { margin-right: 6px; }

@@ -1,0 +1,121 @@
+// A storyboard: the plan for a short video made of text cards and diagrams. The AI helper writes one,
+// the code checks it (here), the creator reviews it, and accepting turns it into an ordinary tour that
+// can be edited, narrated and exported. No dependencies, so the worker and the browser share it.
+//
+//   { title, scenes: [ { layout, seconds, lines: [text, ...], diagram?: {name, nodes, edges} } ] }
+//
+// The model never chooses positions or sizes. It picks one of four layouts and writes the lines, and
+// `storyboardToScenes` puts them where a title, a statement, a caption or an end card belongs.
+import { TOUR_LIMITS } from "./tour-schema.js";
+
+export const LAYOUTS = ["title", "statement", "diagram", "end"];
+export const STORYBOARD_LIMITS = {
+  minScenes: 3,
+  maxScenes: 10,
+  minSeconds: 2,
+  maxSeconds: 20,
+  maxTotalSeconds: 180,
+  maxDiagrams: 3,
+  titleLength: 120,
+  firstLine: 70,
+  otherLine: 120,
+  lines: { title: [1, 2], statement: [1, 4], diagram: [1, 1], end: [1, 3] },
+};
+
+// A dash used as a pause is a mark of machine-written text, and our writing rules forbid it.
+const DASHES = /[\u2013\u2014]/;
+// A file path on screen reads as a note to self. The diagram's code references carry the locations.
+const FILE_PATH = /(?:^|\s)[\w.-]+(?:\/[\w.-]+)+\.[A-Za-z]{1,5}(?=$|[\s,.;:)])/;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+const clean = (value) => String(value ?? "").replace(CONTROL, "").replace(/\s+/g, " ").trim();
+
+/**
+ * Checks the shape of a storyboard. Diagrams inside it are only checked for being there: the worker checks
+ * their code references against the repository.
+ * @returns {{ok: true, storyboard: object} | {ok: false, problems: string[]}}
+ */
+export function checkStoryboard(input) {
+  const problems = [];
+  const L = STORYBOARD_LIMITS;
+  const title = clean(input?.title);
+  if (!title || title.length > L.titleLength) problems.push(`title must be 1 to ${L.titleLength} characters.`);
+  if (DASHES.test(title)) problems.push("title: do not use dashes as punctuation. Use a comma or a full stop.");
+  const source = Array.isArray(input?.scenes) ? input.scenes : [];
+  if (source.length < L.minScenes || source.length > L.maxScenes) problems.push(`Give ${L.minScenes} to ${L.maxScenes} scenes (you gave ${source.length}).`);
+  const scenes = [];
+  let total = 0;
+  let diagrams = 0;
+  source.slice(0, L.maxScenes).forEach((scene, index) => {
+    const where = `scene ${index + 1}`;
+    const layout = scene?.layout;
+    if (!LAYOUTS.includes(layout)) return problems.push(`${where}: layout must be one of ${LAYOUTS.join(", ")}.`);
+    if (layout === "title" && index !== 0) problems.push(`${where}: a title scene can only be the first scene.`);
+    if (layout === "end" && index !== source.length - 1) problems.push(`${where}: an end scene can only be the last scene.`);
+    const seconds = Number(scene?.seconds);
+    if (!Number.isFinite(seconds) || seconds < L.minSeconds || seconds > L.maxSeconds) problems.push(`${where}: seconds must be from ${L.minSeconds} to ${L.maxSeconds}.`);
+    const lines = (Array.isArray(scene?.lines) ? scene.lines : []).map(clean).filter(Boolean);
+    const [min, max] = L.lines[layout];
+    if (lines.length < min || lines.length > max) problems.push(`${where}: a ${layout} scene needs ${min === max ? min : `${min} to ${max}`} line${max === 1 ? "" : "s"} (you gave ${lines.length}).`);
+    lines.forEach((line, lineIndex) => {
+      const limit = lineIndex === 0 ? L.firstLine : L.otherLine;
+      if (line.length > limit) problems.push(`${where}, line ${lineIndex + 1}: at most ${limit} characters (it has ${line.length}). Shorten it.`);
+      if (DASHES.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not use dashes as punctuation. Use a comma or a full stop.`);
+      if (FILE_PATH.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not put a file path on screen. Say what the code does in words. The diagram's references already point at the file.`);
+    });
+    const made = { layout, seconds: Math.round(seconds), lines };
+    if (layout === "diagram") {
+      diagrams += 1;
+      if (!scene?.diagram || typeof scene.diagram !== "object") problems.push(`${where}: a diagram scene needs a diagram with nodes, edges and code references.`);
+      else made.diagram = scene.diagram;
+    }
+    total += Number.isFinite(seconds) ? Math.round(seconds) : 0;
+    scenes.push(made);
+  });
+  if (diagrams > L.maxDiagrams) problems.push(`Use at most ${L.maxDiagrams} diagram scenes (you used ${diagrams}).`);
+  if (total > L.maxTotalSeconds) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${L.maxTotalSeconds} seconds or less.`);
+  if (problems.length > 0) return { ok: false, problems };
+  return { ok: true, storyboard: { title, scenes } };
+}
+
+const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
+
+/** The text layers of one scene, placed by layout. Positions are tenths of a percent of the stage. */
+export function layersFor(scene) {
+  const [first, ...rest] = scene.lines;
+  if (scene.layout === "title") {
+    return [text(first, "large", "plain", 1000, 3300, 8000, { align: "center" }), ...rest.map((line) => text(line, "medium", "plain", 1500, 5400, 7000, { align: "center", opacity: 80 }))];
+  }
+  if (scene.layout === "statement") {
+    return [text(first, "large", "plain", 800, 1200, 8400), ...rest.map((line, i) => text(line, "medium", "plain", 1000, 3600 + i * 1600, 8000))];
+  }
+  if (scene.layout === "diagram") return [text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" })];
+  // end card: name, one sentence, where to go next
+  const [tagline, link] = rest;
+  return [
+    text(first, "large", "plain", 1000, 2800, 8000, { align: "center" }),
+    ...(tagline ? [text(tagline, "medium", "plain", 1500, 4600, 7000, { align: "center", opacity: 80 })] : []),
+    ...(link ? [text(link, "small", "pill", 3000, 6400, 4000, { align: "center" })] : []),
+  ];
+}
+
+/**
+ * Turns a checked storyboard into tour scenes. `diagramIds[i]` is the library diagram made for scene i (or null).
+ * Every scene gets a length of its own, so the tour plays by itself until the creator records over it.
+ */
+export function storyboardToScenes(storyboard, diagramIds = []) {
+  return storyboard.scenes.map((scene, index) => {
+    const layers = layersFor(scene).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
+    const label = scene.layout === "diagram" ? scene.diagram?.name || scene.lines[0] : scene.lines[0];
+    return {
+      key: `scene-${index + 1}`,
+      title: clean(label).slice(0, TOUR_LIMITS.titleLength) || `Scene ${index + 1}`,
+      notes: "",
+      recording: null,
+      diagram_id: scene.layout === "diagram" ? (diagramIds[index] ?? null) : null,
+      highlights: [],
+      layers,
+      duration_ms: scene.seconds * 1000,
+    };
+  });
+}

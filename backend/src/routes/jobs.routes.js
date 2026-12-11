@@ -133,13 +133,19 @@ async function startTranscription(request, response) {
 const MAX_ACTIVE_AGENT_RUNS = 1;
 const MAX_AGENT_RUNS_PER_DAY = 10;
 const AGENT_GOAL_MAX = 500;
+const STORYBOARD_GOAL_MAX = 800;
 const AGENTS = ["tour_builder"];
 
 // Starts one agent run over one imported repository. The agent can only read the code and
 // propose; the worker takes the repository and goal from the job row.
 async function startAgent(request, response) {
-  const { agent, repositoryId, goal: rawGoal } = request.body ?? {};
+  const { agent, repositoryId, goal: rawGoal, mode } = request.body ?? {};
   const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
+  if (mode !== undefined && mode !== "storyboard") {
+    response.status(400).json({ error: "That kind of agent run isn't supported." });
+    return;
+  }
+  const goalMax = mode === "storyboard" ? STORYBOARD_GOAL_MAX : AGENT_GOAL_MAX;
   if (!AGENTS.includes(agent)) {
     response.status(400).json({ error: "That kind of agent isn't supported." });
     return;
@@ -148,8 +154,8 @@ async function startAgent(request, response) {
     response.status(400).json({ error: "Choose one of your imported repositories." });
     return;
   }
-  if (!goal || goal.length > AGENT_GOAL_MAX) {
-    response.status(400).json({ error: `Describe what the tour should explain, in 1 to ${AGENT_GOAL_MAX} characters.` });
+  if (!goal || goal.length > goalMax) {
+    response.status(400).json({ error: mode === "storyboard" ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.` });
     return;
   }
   const db = request.db;
@@ -186,7 +192,7 @@ async function startAgent(request, response) {
     response.status(429).json({ error: `You've started ${MAX_AGENT_RUNS_PER_DAY} agent runs today, which is the daily limit. Try again tomorrow.` });
     return;
   }
-  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal } }).select("id").single();
+  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(mode === "storyboard" ? { mode } : {}) } }).select("id").single();
   if (created.error) return sendDataError(response, created.error);
   const jobId = created.data.id;
   try {

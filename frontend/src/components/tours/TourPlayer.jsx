@@ -8,6 +8,7 @@ import StageLayers from "../studio/StageLayers.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
 import { imageAssets } from "../../lib/layers.js";
 import { playableRecording } from "../../lib/recordings.js";
+import SilentMedia from "../../lib/silentMedia.js";
 import AnnotationLayer from "./AnnotationLayer.jsx";
 import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
@@ -40,7 +41,7 @@ function useCompact() {
  *     media: { status: "none" | "loading" | "ready" | "error", url, kind, durationMs, message } }
  * `onSceneShown(index)` lets the page load the recording for that scene.
  */
-export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording }) {
+export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false }) {
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
   const [captions, setCaptions] = useState(true);
@@ -57,25 +58,67 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const [tall, setTall] = useState(false);
   const transcriptBox = useRef(null);
   const scene = scenes[index];
-  const media = scene?.media ?? { status: "none" };
+  // A scene with no recording but a length of its own runs on a silent clock, so its layers, its progress and
+  // "next scene" work the same as for a narrated one.
+  const silentMs = scene && (scene.media?.status ?? "none") === "none" ? scene.durationMs ?? null : null;
+  const silent = useMemo(() => (silentMs ? new SilentMedia(silentMs) : null), [scene?.key, silentMs]);
+  useEffect(() => () => silent?.dispose(), [silent]);
+  const media = silent ? { status: "ready", kind: "silent", url: `silent:${scene.key}`, durationMs: silentMs } : (scene?.media ?? { status: "none" });
+  const mediaElement = silent ?? element;
   const pictures = useLayerImages(scene ? imageAssets(scene) : [], resolveImage);
-  const clock = useMediaClock(media.status === "ready" ? element : null, media.durationMs ?? 0, scene?.trim ?? null, scene?.cuts ?? null);
+  const clock = useMediaClock(media.status === "ready" ? mediaElement : null, media.durationMs ?? 0, scene?.trim ?? null, scene?.cuts ?? null);
 
   useEffect(() => {
     onSceneShown?.(index);
   }, [index]);
 
+  // Render mode is for the video export tool (backend/scripts/export-tour.mjs). The tool steps through the
+  // tour one still frame at a time, so it needs to choose the scene and the moment itself. Nothing here
+  // changes what a viewer sees; it only lets a script read the same facts and move the clock.
+  const live = useRef({});
+  live.current = { index, scenes, media, mediaElement, clock };
+  useEffect(() => {
+    if (!renderMode) return undefined;
+    window.__render = {
+      scenes: () => live.current.scenes.map((item) => ({ key: item.key, title: item.title, trim: item.trim ?? null, cuts: item.cuts ?? null, silentMs: item.durationMs ?? null, recorded: item.media?.status !== "none" })),
+      go: (target) => {
+        wantPlay.current = false;
+        setIndex(Math.min(Math.max(target, 0), live.current.scenes.length - 1));
+      },
+      state: () => {
+        const { index: i, media: m, mediaElement: el, clock: c } = live.current;
+        const ready = (m.status === "none" && !el) || (m.status === "ready" && Boolean(el) && Number.isFinite(el.duration) && (m.kind === "silent" || el.readyState >= 1));
+        return { index: i, ready, status: m.status, kind: m.kind ?? "none", durationMs: Number.isFinite(c.durationMs) ? c.durationMs : 0, ms: c.ms, url: m.kind === "audio" || m.kind === "video" ? m.url : null };
+      },
+      seek: (ms) =>
+        new Promise((done) => {
+          const el = live.current.mediaElement;
+          if (!el || Math.abs(el.currentTime - ms / 1000) < 0.0005) return done();
+          const finish = () => {
+            el.removeEventListener("seeked", finish);
+            done();
+          };
+          el.addEventListener("seeked", finish);
+          el.currentTime = ms / 1000;
+          setTimeout(finish, 3000);
+        }),
+    };
+    return () => {
+      delete window.__render;
+    };
+  }, [renderMode]);
+
   // A new scene starts at its beginning. If the viewer was watching, it keeps playing.
   useEffect(() => {
-    if (element && wantPlay.current && media.status === "ready") {
-      element.playbackRate = speed;
-      element.play().catch(() => {});
+    if (mediaElement && wantPlay.current && media.status === "ready") {
+      mediaElement.playbackRate = speed;
+      mediaElement.play().catch(() => {});
     }
-  }, [element, media.status, media.url]);
+  }, [mediaElement, media.status, media.url]);
 
   useEffect(() => {
-    if (element) element.playbackRate = speed;
-  }, [element, speed]);
+    if (mediaElement) mediaElement.playbackRate = speed;
+  }, [mediaElement, speed]);
 
   const go = useCallback(
     (direction, keepPlaying = false) => {
@@ -86,7 +129,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   );
 
   useEffect(() => {
-    if (!element) return undefined;
+    if (!mediaElement) return undefined;
     const onEnded = () => {
       if (autoNext && index < scenes.length - 1) go(1, true);
       else wantPlay.current = false;
@@ -95,17 +138,17 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
       wantPlay.current = true;
     };
     const onPause = () => {
-      if (!element.ended) wantPlay.current = false;
+      if (!mediaElement.ended) wantPlay.current = false;
     };
-    element.addEventListener("ended", onEnded);
-    element.addEventListener("play", onPlay);
-    element.addEventListener("pause", onPause);
+    mediaElement.addEventListener("ended", onEnded);
+    mediaElement.addEventListener("play", onPlay);
+    mediaElement.addEventListener("pause", onPause);
     return () => {
-      element.removeEventListener("ended", onEnded);
-      element.removeEventListener("play", onPlay);
-      element.removeEventListener("pause", onPause);
+      mediaElement.removeEventListener("ended", onEnded);
+      mediaElement.removeEventListener("play", onPlay);
+      mediaElement.removeEventListener("pause", onPause);
     };
-  }, [element, autoNext, index, scenes.length, go]);
+  }, [mediaElement, autoNext, index, scenes.length, go]);
 
   const codeNodes = nodesWithCode(scene?.diagram);
   const inspectorRefs = inspector.open ? referencesFor(scene?.diagram, [inspector.nodeKey]) : [];
@@ -213,7 +256,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   ) : null;
 
   return (
-    <div className="player" onKeyDown={onKeyDown} tabIndex={-1} data-testid="player">
+    <div className={`player${renderMode ? " player--render" : ""}`} onKeyDown={onKeyDown} tabIndex={-1} data-testid="player">
       <header className="player__head">
         <h2>{title}</h2>
         <p role="status" aria-live="polite" data-testid="scene-announce">
@@ -224,7 +267,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
         <div className="player__main">
           <div className="player__stage" tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
             <PresenterFrame layout={scene.layout} face={face}>
-              <DiagramPreview diagram={scene.diagram} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
+              <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
               <StageLayers layers={scene.layers ?? []} urls={pictures} ms={hasMedia ? clock.ms : 0} />
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>

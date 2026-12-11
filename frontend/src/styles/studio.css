@@ -267,6 +267,8 @@
 .layer img { display: block; width: 100%; height: auto; border-radius: 4px; pointer-events: none; }
 .layer__placeholder { display: grid; place-items: center; min-height: 60px; border: 1px dashed #ffffff55; color: var(--st-muted); font-size: 12px; background: #0008; }
 .layer__text { display: block; color: #fff; font-weight: 650; line-height: 1.25; overflow-wrap: anywhere; }
+.layer[data-align="center"] { text-align: center; }
+.layer[data-align="right"] { text-align: right; }
 .layer__text[data-size="small"] { font-size: 2.2cqw; }
 .layer__text[data-size="medium"] { font-size: 3.2cqw; }
 .layer__text[data-size="large"] { font-size: 5cqw; }
@@ -284,3 +286,18 @@
 .timeline__chip--media[data-kind="text"] { background: #7c6cf033; border-color: #7c6cf099; color: #e0dcff; }
 .timeline__gutter-row[data-track="media"], .timeline__lane--media { height: 40px; }
 .timeline__lane[data-hidden="true"], .timeline__gutter-row[data-hidden="true"] { height: 22px; }
+.stage__empty--quiet { inset: auto 0 0 0; padding: 10px; gap: 8px; grid-auto-flow: column; justify-content: center; align-items: center; pointer-events: none; }
+.stage__empty--quiet > * { pointer-events: auto; font-size: 12px; }
+.stage-template { height: 26px; padding: 0 6px; font-size: 12px; border-radius: 8px; background: var(--st-panel, #1b1a18); color: inherit; border: 1px solid #ffffff2b; font: inherit; }
+@media (max-width: 760px), (pointer: coarse) { .stage-template { height: 44px; } }
+.stage-length { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; color: var(--st-muted); }
+.stage-length input, .seconds-input { width: 64px; height: 26px; padding: 0 6px; border-radius: 6px; border: 1px solid #ffffff2b; background: var(--st-panel, #1b1a18); color: inherit; font: inherit; font-size: 12px; }
+@media (max-width: 760px), (pointer: coarse) { .stage-length input, .seconds-input { height: 44px; } }
+/* The video export tool opens a published tour with ?render=1: just the stage, 1280 by 720, nothing else. */
+.render-root { width: 1280px; height: 720px; overflow: hidden; background: #0c0c0b; color: #fff; }
+.player--render { display: block; gap: 0; }
+.player--render .player__head, .player--render .player__controls, .player--render .player__options, .player--render .player__code, .player--render .player__side, .player--render .acct-note, .player--render [role="status"]:not([data-testid="scene-announce"]) { display: none; }
+.player--render .player__body { display: block; }
+.player--render .player__stage { width: 1280px; height: 720px; }
+.player--render .stage { border: 0; border-radius: 0; height: 720px; }
+.player--render .player__stage .stage--overlay .stage__diagram, .player--render .player__stage .stage--side .stage__diagram { height: 720px; }

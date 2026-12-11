@@ -3,6 +3,7 @@
 // code: the creator decides later. Nothing here can publish, edit a tour, or touch another
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
+import { LAYOUTS, STORYBOARD_LIMITS, checkStoryboard } from "../../../shared/storyboard.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3 };
 
@@ -74,7 +75,11 @@ export function validateDiagramProposal(input, { hasFile, linesOf }) {
 const obj = (properties, required = []) => ({ type: "object", properties, required });
 const safeWord = (text) => String(text ?? "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 80);
 
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal }) {
+/**
+ * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
+ * text cards and diagrams). The read tools are the same; only the one write tool differs.
+ */
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram" }) {
   const fileRows = must(await client.from("snapshot_files").select("path,language,support_level,line_count").eq("snapshot_id", snapshotId).order("path").limit(5000), "load files");
   const files = new Map(fileRows.map((row) => [row.path, row]));
   const texts = new Map();
@@ -173,5 +178,46 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       },
     },
   ];
+
+  if (mode === "storyboard") {
+    const diagramSchema = tools.find((tool) => tool.name === "propose_diagram").schema;
+    let stored = 0;
+    const storyboardTool = {
+      name: "propose_storyboard",
+      description:
+        `Propose ONE storyboard for a short video. ${STORYBOARD_LIMITS.minScenes} to ${STORYBOARD_LIMITS.maxScenes} scenes, ${STORYBOARD_LIMITS.maxTotalSeconds} seconds in total at most. Each scene has a layout: "title" (first scene only: a headline and an optional line under it), "statement" (a headline and up to 3 short lines), ` +
+        `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
+        "A proposal with a mistake is returned to you with what to fix.",
+      schema: obj(
+        {
+          title: { type: "string" },
+          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, diagram: diagramSchema }, ["layout", "seconds", "lines"]) },
+        },
+        ["title", "scenes"],
+      ),
+      run: async (input) => {
+        if (stored >= 1) throw new Error("You have already proposed a storyboard. Finish with a short summary.");
+        const shape = checkStoryboard(input);
+        if (!shape.ok) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
+        const problems = [];
+        const scenes = [];
+        for (const [index, scene] of shape.storyboard.scenes.entries()) {
+          if (scene.layout !== "diagram") {
+            scenes.push(scene);
+            continue;
+          }
+          for (const node of Array.isArray(scene.diagram?.nodes) ? scene.diagram.nodes : []) for (const reference of Array.isArray(node?.references) ? node.references : []) if (typeof reference?.path === "string" && files.has(reference.path) && files.get(reference.path).language !== "image") await loadLines(reference.path);
+          const checked = validateDiagramProposal(scene.diagram, { hasFile: (path) => files.has(path) && files.get(path).language !== "image", linesOf: (path) => texts.get(path) ?? [] });
+          if (checked.ok) scenes.push({ ...scene, diagram: checked.proposal });
+          else problems.push(...checked.problems.map((problem) => `scene ${index + 1} diagram: ${problem}`));
+        }
+        if (problems.length > 0) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${problems.slice(0, 12).join("\n- ")}`);
+        stored += 1;
+        await onProposal({ target: "scene", title: shape.storyboard.title.slice(0, 120), proposal: { kind: "storyboard", title: shape.storyboard.title, scenes } });
+        return `Saved the storyboard "${shape.storyboard.title}" for the creator to review (${scenes.length} scenes).`;
+      },
+    };
+    tools.splice(tools.findIndex((tool) => tool.name === "propose_diagram"), 1, storyboardTool);
+  }
   return { tools, files };
 }

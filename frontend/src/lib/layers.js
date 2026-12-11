@@ -48,6 +48,10 @@ export function updateLayer(scene, key, patch) {
     if (layer.kind === "text" && typeof patch.text === "string") next.text = patch.text.slice(0, TOUR_LIMITS.layerTextLength);
     if (layer.kind === "text" && patch.size) next.size = patch.size;
     if (layer.kind === "text" && patch.style) next.style = patch.style;
+    if (layer.kind === "text" && patch.align) {
+      if (patch.align === "left") delete next.align;
+      else next.align = patch.align;
+    }
     if (layer.kind === "image" && typeof patch.alt === "string") next.alt = patch.alt.slice(0, TOUR_LIMITS.layerAltLength);
     if (patch.opacity !== undefined) {
       if (patch.opacity >= 100) delete next.opacity;
@@ -87,4 +91,11 @@ export function reorderLayer(scene, key, direction) {
 /** Ids of the uploaded pictures a scene uses. */
 export function imageAssets(scene) {
   return [...new Set((scene.layers ?? []).filter((layer) => layer.kind === "image").map((layer) => layer.asset))];
+}
+
+/** Sets how long a scene with no recording stays on screen, in seconds. null or 0 clears it (the viewer presses Next). */
+export function setSceneLength(scene, seconds) {
+  const { duration_ms: _old, ...rest } = scene;
+  if (seconds === null || seconds === undefined || !(Number(seconds) > 0)) return rest;
+  return { ...rest, duration_ms: clamp(Number(seconds) * 1000, TOUR_LIMITS.minSilentMs, TOUR_LIMITS.maxSceneMs) };
 }

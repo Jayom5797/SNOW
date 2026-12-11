@@ -36,6 +36,7 @@ export const TOUR_LIMITS = {
   maxReferencesPerNode: 10,
   maxHighlightsPerScene: 200,
   maxSceneMs: 5 * 60 * 1000, // a scene recording is at most 5 minutes
+  minSilentMs: 1000, // a scene with no recording but a set length is at least this long
   minTrimMs: 500, // a trimmed scene is at least this long
   maxCuts: 300,
   maxLayers: 30,
@@ -191,6 +192,7 @@ function checkPresenter(value, path, errors) {
 export const LAYER_KINDS = ["image", "text"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
 export const LAYER_TEXT_STYLES = ["plain", "card", "pill"];
+export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
 const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms"];
 
 // Things laid over a scene's diagram: pictures the creator imported, and short pieces of text.
@@ -206,7 +208,7 @@ function checkLayers(scene, path, errors) {
     const at = `${here}[${index}]`;
     if (!isObject(layer)) return errors.push({ path: at, message: "A layer must be an object." });
     if (!LAYER_KINDS.includes(layer.kind)) return errors.push({ path: `${at}.kind`, message: `A layer is one of: ${LAYER_KINDS.join(", ")}.` });
-    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : [...LAYER_COMMON, "text", "size", "style"], at, errors);
+    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
     checkKey(layer.key, `${at}.key`, "A layer key", keys, errors);
     for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {
       if (!isInt(layer[name]) || layer[name] < min || layer[name] > 10000) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "w" ? "width" : name} must be a whole number from ${min} to 10000.` });
@@ -223,6 +225,7 @@ function checkLayers(scene, path, errors) {
       checkText(layer.text, `${at}.text`, "The text", { min: 1, max: TOUR_LIMITS.layerTextLength }, errors);
       if (!LAYER_TEXT_SIZES.includes(layer.size)) errors.push({ path: `${at}.size`, message: `The text size must be one of: ${LAYER_TEXT_SIZES.join(", ")}.` });
       if (!LAYER_TEXT_STYLES.includes(layer.style)) errors.push({ path: `${at}.style`, message: `The text style must be one of: ${LAYER_TEXT_STYLES.join(", ")}.` });
+      if (layer.align !== undefined && !LAYER_TEXT_ALIGNS.includes(layer.align)) errors.push({ path: `${at}.align`, message: `The text alignment must be one of: ${LAYER_TEXT_ALIGNS.join(", ")}.` });
     }
   });
 }
@@ -232,9 +235,12 @@ function checkScene(scene, index, sceneKeys, errors, options) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "highlights"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights"], path, errors);
   if (scene.confirmed_revision !== undefined && scene.confirmed_revision !== null && (!isInt(scene.confirmed_revision) || scene.confirmed_revision < 1)) {
     errors.push({ path: `${path}.confirmed_revision`, message: "The confirmed revision must be null or a whole number, 1 or more." });
+  }
+  if (scene.duration_ms !== undefined && (!isInt(scene.duration_ms) || scene.duration_ms < TOUR_LIMITS.minSilentMs || scene.duration_ms > TOUR_LIMITS.maxSceneMs)) {
+    errors.push({ path: `${path}.duration_ms`, message: `A scene's length must be a whole number of milliseconds from ${TOUR_LIMITS.minSilentMs} to ${TOUR_LIMITS.maxSceneMs}.` });
   }
   if (scene.presenter !== undefined) checkPresenter(scene.presenter, `${path}.presenter`, errors);
   if (scene.layers !== undefined) checkLayers(scene, path, errors);

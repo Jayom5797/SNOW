@@ -33,7 +33,7 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
     if (scene.diagram_id && !diagram) {
       errors.push({ scene: name, message: `"${name}" points at a diagram that no longer exists. Choose another diagram for it.` });
     }
-    if (!scene.diagram_id) warnings.push({ scene: name, message: `"${name}" has no diagram, so viewers see an empty stage.` });
+    if (!scene.diagram_id && !(scene.layers ?? []).length) warnings.push({ scene: name, message: `"${name}" has no diagram, so viewers see an empty stage.` });
     if (diagram) {
       if (diagram.content.nodes.length === 0) warnings.push({ scene: name, message: `The diagram of "${name}" has no nodes.` });
       else if (scene.confirmed_revision !== diagram.revision) warnings.push({ scene: name, message: `The diagram of "${name}" is not confirmed, or changed after you confirmed it.` });
@@ -64,7 +64,9 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
       const picture = recordings.get(layer.asset);
       if (!picture || picture.status !== "ready") errors.push({ scene: name, message: `A picture in "${name}" is missing or hasn't finished uploading. Remove it or add it again.` });
     }
-    if (!scene.recording) {
+    if (!scene.recording && scene.duration_ms !== undefined) {
+      // A silent scene with a length of its own is meant to be silent.
+    } else if (!scene.recording) {
       warnings.push({ scene: name, message: `"${name}" has no recording, so viewers see it without narration.` });
     } else {
       const recording = recordings.get(scene.recording.id);

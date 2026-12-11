@@ -1,0 +1,123 @@
+import { describe, expect, it } from "vitest";
+import { STORYBOARD_LIMITS, checkStoryboard, layersFor, storyboardToScenes } from "./storyboard.js";
+import { validateTour } from "./tour-schema.js";
+
+const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }], edges: [] };
+const board = (scenes, extra = {}) => ({ title: "How it works", scenes, ...extra });
+const good = () =>
+  board([
+    { layout: "title", seconds: 3, lines: ["CodeTrail", "Walk through code, out loud"] },
+    { layout: "statement", seconds: 5, lines: ["Reading code alone is slow", "New people open the repository", "Then ask someone"] },
+    { layout: "diagram", seconds: 8, lines: ["Every box points at real lines"], diagram: DIAGRAM },
+    { layout: "end", seconds: 4, lines: ["CodeTrail", "Record once, share a link", "codetrail.amplify.app"] },
+  ]);
+
+describe("checkStoryboard", () => {
+  it("accepts a well formed storyboard and keeps the diagram", () => {
+    const result = checkStoryboard(good());
+    expect(result.ok).toBe(true);
+    expect(result.storyboard.scenes).toHaveLength(4);
+    expect(result.storyboard.scenes[2].diagram).toEqual(DIAGRAM);
+    expect(result.storyboard.scenes[0]).not.toHaveProperty("diagram");
+  });
+  it("tidies spaces and drops empty lines", () => {
+    const input = good();
+    input.scenes[1].lines = ["  Reading   code alone ", "", "   "];
+    expect(checkStoryboard(input).storyboard.scenes[1].lines).toEqual(["Reading code alone"]);
+  });
+  it("needs 3 to 10 scenes", () => {
+    expect(checkStoryboard(board(good().scenes.slice(0, 2))).problems[0]).toMatch(/3 to 10 scenes/);
+    const many = Array.from({ length: 11 }, () => ({ layout: "statement", seconds: 2, lines: ["x"] }));
+    expect(checkStoryboard(board(many)).ok).toBe(false);
+  });
+  it("refuses an unknown layout, with the scene number", () => {
+    const input = good();
+    input.scenes[1].layout = "zoom";
+    expect(checkStoryboard(input).problems.join(" ")).toMatch(/scene 2: layout must be one of/);
+  });
+  it("keeps a title first and an end card last", () => {
+    const input = good();
+    input.scenes.reverse();
+    const problems = checkStoryboard(input).problems.join(" ");
+    expect(problems).toMatch(/title scene can only be the first/);
+    expect(problems).toMatch(/end scene can only be the last/);
+  });
+  it("keeps seconds between 2 and 20", () => {
+    for (const seconds of [1, 21, "x", null]) {
+      const input = good();
+      input.scenes[1].seconds = seconds;
+      expect(checkStoryboard(input).problems.join(" "), String(seconds)).toMatch(/seconds must be from 2 to 20/);
+    }
+  });
+  it("limits the total length", () => {
+    const scenes = Array.from({ length: 10 }, (_, i) => ({ layout: "statement", seconds: 20, lines: [`Point ${i}`] }));
+    expect(checkStoryboard(board(scenes)).problems.join(" ")).toMatch(/add up to 200 seconds/);
+  });
+  it("counts lines per layout and their lengths", () => {
+    const input = good();
+    input.scenes[0].lines = ["one", "two", "three"];
+    input.scenes[1].lines = ["x".repeat(STORYBOARD_LIMITS.firstLine + 1)];
+    const problems = checkStoryboard(input).problems.join(" ");
+    expect(problems).toMatch(/title scene needs 1 to 2 lines/);
+    expect(problems).toMatch(/line 1: at most 70 characters/);
+  });
+  it("refuses dashes used as punctuation", () => {
+    const input = good();
+    input.scenes[1].lines = ["Slow \u2014 and costly"];
+    input.title = "A \u2013 B";
+    const problems = checkStoryboard(input).problems.join(" ");
+    expect(problems).toMatch(/line 1: do not use dashes/);
+    expect(problems).toMatch(/title: do not use dashes/);
+  });
+  it("refuses a file path as on-screen text, but not a web address or a plain sentence", () => {
+    const input = good();
+    input.scenes[1].lines = ["Upload CSV file via API endpoint.", "app/routers/jobs.py"];
+    expect(checkStoryboard(input).problems.join(" ")).toMatch(/scene 2, line 2: do not put a file path on screen/);
+    const fine = good();
+    fine.scenes[1].lines = ["The API stores the file, then queues a job", "Open github.com/you/project to read it", "It reads and/or writes rows"];
+    expect(checkStoryboard(fine).ok).toBe(true);
+  });
+  it("needs a diagram on a diagram scene and allows at most three", () => {
+    const missing = good();
+    delete missing.scenes[2].diagram;
+    expect(checkStoryboard(missing).problems.join(" ")).toMatch(/needs a diagram/);
+    const four = board([{ layout: "title", seconds: 2, lines: ["T"] }, ...Array.from({ length: 4 }, () => ({ layout: "diagram", seconds: 3, lines: ["c"], diagram: DIAGRAM }))]);
+    expect(checkStoryboard(four).problems.join(" ")).toMatch(/at most 3 diagram scenes/);
+  });
+  it("is not fooled by missing or odd input", () => {
+    for (const input of [null, undefined, "x", 4, {}, { scenes: "no" }]) expect(checkStoryboard(input).ok).toBe(false);
+  });
+});
+
+describe("storyboardToScenes", () => {
+  const scenes = () => storyboardToScenes(checkStoryboard(good()).storyboard, [null, null, "11111111-1111-4111-8111-111111111111", null]);
+  it("makes scenes that pass the tour format", () => {
+    const result = validateTour({ schema: 2, scenes: scenes() });
+    expect(result.errors ?? []).toEqual([]);
+    expect(result.ok).toBe(true);
+  });
+  it("gives every scene its own length so the tour plays by itself", () => {
+    expect(scenes().map((scene) => scene.duration_ms)).toEqual([3000, 5000, 8000, 4000]);
+  });
+  it("points only the diagram scene at a diagram", () => {
+    expect(scenes().map((scene) => scene.diagram_id)).toEqual([null, null, "11111111-1111-4111-8111-111111111111", null]);
+  });
+  it("names scenes after their headline or diagram", () => {
+    expect(scenes().map((scene) => scene.title)).toEqual(["CodeTrail", "Reading code alone is slow", "Flow", "CodeTrail"]);
+  });
+  it("centers title and end text, left-aligns statements, and puts the caption in a pill", () => {
+    const [title, statement, diagram, end] = scenes();
+    expect(title.layers.every((layer) => layer.align === "center")).toBe(true);
+    expect(statement.layers.every((layer) => layer.align === undefined)).toBe(true);
+    expect(diagram.layers[0]).toMatchObject({ style: "pill", align: "center" });
+    expect(end.layers.map((layer) => layer.style)).toEqual(["plain", "plain", "pill"]);
+  });
+  it("gives layers unique keys inside each scene", () => {
+    for (const scene of scenes()) expect(new Set(scene.layers.map((layer) => layer.key)).size).toBe(scene.layers.length);
+  });
+  it("keeps a statement's lines from overlapping", () => {
+    const ys = layersFor({ layout: "statement", lines: ["a", "b", "c", "d"] }).map((layer) => layer.y);
+    expect(ys).toEqual([...ys].sort((p, q) => p - q));
+    expect(new Set(ys).size).toBe(ys.length);
+  });
+});

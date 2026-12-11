@@ -9,6 +9,7 @@ describe("playWindow", () => {
   it("is the whole recording without a trim", () => expect(playWindow(scene("a", 10000))).toMatchObject({ start: 0, end: 10000, length: 10000, recorded: true }));
   it("follows the trim", () => expect(playWindow(scene("a", 10000, { trim: { start_ms: 2000, end_ms: 7000 } }))).toMatchObject({ start: 2000, end: 7000, length: 5000 }));
   it("never runs past the recording", () => expect(playWindow(scene("a", 10000, { trim: { start_ms: 0, end_ms: 20000 } })).end).toBe(10000));
+  it("gives a silent scene the length it was given", () => expect(playWindow(scene("a", null, { duration_ms: 8000 }))).toMatchObject({ length: 8000, end: 8000, recorded: false, timed: true }));
   it("gives an unrecorded scene a placeholder width", () => expect(playWindow(scene("a", null))).toMatchObject({ length: PLACEHOLDER_MS, recorded: false }));
 });
 

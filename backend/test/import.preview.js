@@ -253,11 +253,15 @@ try {
   await page.getByRole("button", { name: "Pause Recording" }).waitFor({ timeout: 10000 });
   check("After a reload the saved recording plays from a signed storage address", true);
   await page.getByRole("button", { name: "Pause Recording" }).click();
-  // A picture laid on the scene goes through the same real storage.
+  // A picture laid on the first scene goes through the same real storage. The stage is on the tour page, not the scene page.
+  const sceneUrlBeforePicture = page.url();
+  await page.goto(page.url().split("/scenes/")[0]);
+  await page.getByTestId("studio-stage").waitFor({ timeout: 30000 });
   await page.getByLabel("Choose pictures to add").setInputFiles({ name: "box.png", mimeType: "image/png", buffer: makePng(24, 16, [200, 60, 40]) });
   await page.waitForFunction(() => { const img = document.querySelector("[data-testid=studio-stage] [data-kind=image] img"); return img && img.complete && img.naturalWidth === 24; }, null, { timeout: 60000 });
   await page.locator(".save-status", { hasText: "All changes saved" }).first().waitFor({ timeout: 20000 });
   check("A picture is uploaded to real storage and drawn on the stage from a signed address", true);
+  await page.goto(sceneUrlBeforePicture);
   // The tour player: the second scene's narration plays from a signed storage address.
   const sceneUrl = page.url();
   await page.getByRole("link", { name: "Back to the tour" }).click();
@@ -288,11 +292,11 @@ try {
   const visitor = await visitorContext.newPage();
   await visitor.goto(shareLink);
   await visitor.getByTestId("player").waitFor({ timeout: 30000 });
+  await visitor.waitForFunction(() => { const img = document.querySelector("[data-testid=layers] img"); return img && img.complete && img.naturalWidth === 24; }, null, { timeout: 30000 });
+  check("A signed-out visitor sees the picture, loaded from real storage through the public route", true);
   await visitor.locator(".player__scenes button").nth(1).focus();
   await visitor.keyboard.press("Enter");
   await visitor.getByText("Scene 2 of 2").waitFor();
-  await visitor.waitForFunction(() => { const img = document.querySelector("[data-testid=layers] img"); return img && img.complete && img.naturalWidth === 24; }, null, { timeout: 30000 });
-  check("A signed-out visitor sees the picture, loaded from real storage through the public route", true);
   await visitor.waitForFunction(() => document.querySelector("audio")?.readyState >= 1, null, { timeout: 30000 });
   await visitor.getByRole("button", { name: "Play", exact: true }).click();
   await visitor.waitForFunction(() => document.querySelector("audio").currentTime > 0.8, null, { timeout: 15000 });

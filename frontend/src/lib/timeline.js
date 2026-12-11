@@ -12,10 +12,14 @@ export const MIN_MS = TOUR_LIMITS.minTrimMs;
 /** The part of the scene's recording that plays: { start, end, length, raw, recorded }. */
 export function playWindow(scene) {
   const raw = scene?.recording?.duration_ms ?? 0;
-  if (!scene?.recording) return { start: 0, end: PLACEHOLDER_MS, length: PLACEHOLDER_MS, raw: 0, recorded: false };
+  if (!scene?.recording) {
+    // A silent scene (a card, or a diagram with only layers) may have a length of its own.
+    const length = scene?.duration_ms ?? PLACEHOLDER_MS;
+    return { start: 0, end: length, length, raw: 0, recorded: false, timed: scene?.duration_ms !== undefined };
+  }
   const start = Math.min(scene.trim?.start_ms ?? 0, raw);
   const end = Math.min(scene.trim?.end_ms ?? raw, raw || Infinity);
-  return { start, end, length: Math.max(end - start, 0), raw, recorded: true };
+  return { start, end, length: Math.max(end - start, 0), raw, recorded: true, timed: true };
 }
 
 /** Each scene's place on the timeline: [{ key, index, at, length, window }] and the total length. */

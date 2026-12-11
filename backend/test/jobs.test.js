@@ -50,6 +50,21 @@ describe("POST /api/jobs run_agent", () => {
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/imported repositories/);
   });
+  it.each(["", "   ", undefined, 7, "a".repeat(801)])("rejects the storyboard brief %s", async (goal) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/1 to 800/);
+  });
+  it("lets a storyboard brief be longer than a diagram goal", async () => {
+    // 600 characters passes the length check, so the request goes on to the database (which is not there in this test).
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "a".repeat(600) });
+    expect(r.body.error ?? "").not.toMatch(/1 to (500|800)/);
+  });
+  it.each(["video", "diagram", 5, null])("rejects the run mode %s", async (mode) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode, repositoryId, goal: "x" });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/run isn.t supported/);
+  });
   it.each(["", "   ", undefined, 7, "a".repeat(501)])("rejects the goal %s", async (goal) => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", repositoryId, goal });
     expect(r.status).toBe(400);
