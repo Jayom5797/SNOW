@@ -3,7 +3,7 @@
 // publishing, and a signed-out visitor seeing the layers. Run with the local stack up:
 //   node test/layers.local.js
 import { existsSync, readFileSync } from "node:fs";
-import { deflateSync } from "node:zlib";
+import { makePng } from "./png.js";
 import { chromium } from "playwright-core";
 import { createClient } from "@aws-amplifygen3/backend-client-js";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
@@ -34,35 +34,6 @@ const must = (result, what) => {
   return result.data;
 };
 
-// A real, tiny PNG (24 x 16, one colour) so the browser can draw it.
-function makePng(width, height, [r, g, b]) {
-  const crcTable = Array.from({ length: 256 }, (_, n) => {
-    let c = n;
-    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
-    return c >>> 0;
-  });
-  const crc = (buf) => {
-    let c = 0xffffffff;
-    for (const byte of buf) c = crcTable[(c ^ byte) & 0xff] ^ (c >>> 8);
-    return (c ^ 0xffffffff) >>> 0;
-  };
-  const chunk = (type, data) => {
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const out = Buffer.alloc(body.length + 8);
-    out.writeUInt32BE(data.length, 0);
-    body.copy(out, 4);
-    out.writeUInt32BE(crc(body), body.length + 4);
-    return out;
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(width, 0);
-  header.writeUInt32BE(height, 4);
-  header[8] = 8;
-  header[9] = 2;
-  const row = Buffer.concat([Buffer.from([0]), Buffer.from(Array.from({ length: width }, () => [r, g, b]).flat())]);
-  const raw = Buffer.concat(Array.from({ length: height }, () => row));
-  return Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), chunk("IHDR", header), chunk("IDAT", deflateSync(raw)), chunk("IEND", Buffer.alloc(0))]);
-}
 const PNG_A = makePng(24, 16, [200, 60, 40]);
 const PNG_B = makePng(16, 16, [40, 120, 200]);
 
