@@ -57,6 +57,19 @@ describe("checkBeforePublishing", () => {
     }
   });
 
+  it("refuses a picture that is missing or not finished", () => {
+    const layer = { key: "layer-1", kind: "image", asset: "p1", x: 0, y: 0, w: 2000 };
+    const content = { scenes: [scene({ layers: [layer] })] };
+    const ready = new Map([["r1", { status: "ready" }], ["p1", { status: "ready" }]]);
+    expect(checkBeforePublishing(base({ content, recordings: ready })).errors).toEqual([]);
+    for (const recordings of [new Map([["r1", { status: "ready" }]]), new Map([["r1", { status: "ready" }], ["p1", { status: "pending" }]])]) {
+      expect(messages(checkBeforePublishing(base({ content, recordings })).errors)[0]).toMatch(/A picture in "Upload" is missing or hasn.t finished uploading/);
+    }
+  });
+  it("does not need a stored file for a text layer", () => {
+    const layer = { key: "layer-1", kind: "text", x: 0, y: 0, w: 2000, text: "Hi", size: "medium", style: "plain" };
+    expect(checkBeforePublishing(base({ content: { scenes: [scene({ layers: [layer] })] } })).errors).toEqual([]);
+  });
   it("warns, but allows, a scene with no recording, no transcript or no diagram", () => {
     const noRecording = checkBeforePublishing(base({ content: { scenes: [scene({ recording: null })] } }));
     expect(noRecording.errors).toEqual([]);

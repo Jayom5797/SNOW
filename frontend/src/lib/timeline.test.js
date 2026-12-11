@@ -54,6 +54,12 @@ describe("trimming", () => {
 describe("splitScene", () => {
   const h = (at_ms, node) => ({ at_ms, nodes: [node], edges: [] });
   const base = scene("a", 10000, { highlights: [h(1000, "n1"), h(4000, "n2"), h(8000, "n3")], notes: "mine", confirmed_revision: 2 });
+  it("keeps the pictures and text on both halves", () => {
+    const layer = { key: "layer-1", kind: "text", x: 100, y: 100, w: 2000, text: "Hi", size: "medium", style: "plain" };
+    const r = splitScene([{ ...base, layers: [layer] }], "a", 5000);
+    expect(r.scenes[0].layers).toEqual([layer]);
+    expect(r.scenes[1].layers).toEqual([layer]);
+  });
   it("makes a second scene that shares the recording", () => {
     const r = splitScene([base, scene("z", null)], "a", 5000);
     expect(r.ok).toBe(true);

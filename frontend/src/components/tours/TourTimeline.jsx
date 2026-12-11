@@ -19,6 +19,7 @@ const GUTTER = 108;
 const TRACKS = [
   { id: "highlights", label: "Highlights" },
   { id: "captions", label: "Captions" },
+  { id: "media", label: "Media" },
   { id: "narration", label: "Narration" },
 ];
 const EyeIcon = ({ on }) => (
@@ -61,7 +62,7 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
   const [note, setNote] = useState("");
   const [element, setElement] = useState(null);
   const [media, setMedia] = useState({ status: "none" });
-  const [shownTracks, setShownTracks] = useState({ highlights: true, captions: true, narration: true });
+  const [shownTracks, setShownTracks] = useState({ highlights: true, captions: true, media: true, narration: true });
   const [muted, setMuted] = useState(false);
 
   const layout = useMemo(() => layoutClips(scenes), [scenes]);
@@ -417,6 +418,23 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
                             return (
                               <span key={highlight.at_ms} className="timeline__chip timeline__chip--highlight" data-testid="highlight-chip" style={{ left: px(highlight.at_ms - w.start), width: Math.max(px(next - highlight.at_ms) - 2, 8) }} title={`${formatClock(highlight.at_ms)}: ${labelsOf(scene, highlight)}`}>
                                 {labelsOf(scene, highlight)}
+                              </span>
+                            );
+                          })}
+                        </div>
+                      );
+                    }
+                    if (track.id === "media") {
+                      const items = (scene.layers ?? []).filter((layer) => (layer.end_ms === undefined || layer.end_ms > w.start) && (layer.start_ms === undefined || layer.start_ms < w.end));
+                      return (
+                        <div key={clip.key} className="timeline__lane-clip" style={lane}>
+                          {items.map((layer, i) => {
+                            const from = Math.max(layer.start_ms ?? w.start, w.start);
+                            const to = Math.min(layer.end_ms ?? w.end, w.end);
+                            const name = layer.kind === "image" ? layer.alt || "Picture" : layer.text;
+                            return (
+                              <span key={layer.key} className="timeline__chip timeline__chip--media" data-testid="media-chip" data-kind={layer.kind} style={{ left: px(from - w.start), width: Math.max(px(to - from) - 1, 6), top: 2 + (i % 2) * 19, bottom: "auto", height: 17, lineHeight: "15px" }} title={`${layer.kind === "image" ? "Picture" : "Text"}: ${name}`}>
+                                {name}
                               </span>
                             );
                           })}

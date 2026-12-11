@@ -136,6 +136,7 @@ try {
   // The studio layout: scene list, stage and timeline follow one selection.
   const stage = page.getByTestId("studio-stage");
   await stage.waitFor();
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=studio-stage] .react-flow__node").length === 2, null, { timeout: 15000 }).catch(() => {});
   check("The stage shows the first scene and its diagram", /1\. Upload/.test(await stage.innerText()) && (await stage.locator(".react-flow__node").count()) === 2);
   const panelBox = await page.locator(".studio-left").boundingBox();
   const stageBox = await stage.boundingBox();

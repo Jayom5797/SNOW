@@ -436,6 +436,7 @@ function Studio({ tourId, sceneKey }) {
                 segments={extra.segments}
                 playheadMs={heard ?? 0}
                 disabled={conflict}
+                onScene={(change, group) => selected && changeScene(selected.key, change, group)}
                 onAssign={(diagramId) => selected && changeScene(selected.key, (scene) => ({ ...scene, diagram_id: diagramId, confirmed_revision: null }))}
                 onHighlight={(nodeKey) => selected && changeScene(selected.key, (scene) => ({ ...scene, highlights: addHighlight(scene.highlights ?? [], { at_ms: Math.round(heard ?? 0), nodes: [nodeKey], edges: [] }) }))}
               />

@@ -10,6 +10,12 @@ import { createDiagram, duplicateDiagram } from "../../lib/diagramLibrary.js";
 import { backend } from "../../lib/backend.js";
 import { loadAllFiles } from "../../pages/RepositoryPage.jsx";
 import ReferencePicker from "../tours/ReferencePicker.jsx";
+import useLayerImages from "../../hooks/useLayerImages.js";
+import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, updateLayer } from "../../lib/layers.js";
+import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
+import { deleteRecording, playableRecording } from "../../lib/recordings.js";
+import { formatClock } from "../../lib/recorder.js";
+import StageLayers from "./StageLayers.jsx";
 
 const wrap = (diagram) => ({ diagram, highlights: [] });
 const NONE = "none"; // not a diagram id: the hook answers "missing" without asking the server
@@ -30,7 +36,7 @@ function useSnapshotFiles(snapshotId, enabled) {
   return state;
 }
 
-function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segments, playheadMs, onAssign, onHighlight, disabled }) {
+function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segments, playheadMs, onAssign, onHighlight, onScene, disabled }) {
   const flow = useReactFlow();
   const viewport = useRef(null);
   const nameInput = useRef(null);
@@ -45,6 +51,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
   const [pick, setPick] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
+  const [uploading, setUploading] = useState(false);
+  const fileInput = useRef(null);
+  const replaceInput = useRef(null);
+  const urls = useLayerImages(imageAssets(scene), playableRecording);
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState([]);
   const files = useSnapshotFiles(diagram.diagram?.snapshot_id, picking);
   const conflict = disabled || diagram.save === "conflict";
@@ -58,8 +68,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
   }, [scene?.key, diagramId]);
   // A removed node can't stay selected.
   useEffect(() => {
-    if (selected && content && !(selected.kind === "node" ? content.nodes : content.edges).some((item) => item.key === selected.key)) setSelected(null);
-  }, [content, selected]);
+    if (selected?.kind === "layer") {
+      if (!(scene.layers ?? []).some((item) => item.key === selected.key)) setSelected(null);
+    } else if (selected && content && !(selected.kind === "node" ? content.nodes : content.edges).some((item) => item.key === selected.key)) setSelected(null);
+  }, [content, selected, scene.layers]);
   useEffect(() => {
     setTarget("");
   }, [selected?.key]);
@@ -96,6 +108,67 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
   const node = selected?.kind === "node" ? content?.nodes.find((item) => item.key === selected.key) : null;
   const edge = selected?.kind === "edge" ? content?.edges.find((item) => item.key === selected.key) : null;
   const labelOf = (key) => content?.nodes.find((item) => item.key === key)?.label ?? key;
+  const layer = selected?.kind === "layer" ? (scene.layers ?? []).find((item) => item.key === selected.key) : null;
+  const when = layer ? (layer.start_ms === undefined && layer.end_ms === undefined ? "all scene" : `${layer.start_ms !== undefined ? `from ${formatClock(layer.start_ms)}` : "from the start"}${layer.end_ms !== undefined ? ` to ${formatClock(layer.end_ms)}` : " to the end"}`) : "";
+
+  // Pictures: chosen, dropped on the stage, or pasted. Each is uploaded, then laid on the scene.
+  async function addPictures(list) {
+    for (const file of [...list]) {
+      const checked = checkPicture(file);
+      if (!checked.ok) {
+        setMessage(checked.message);
+        continue;
+      }
+      setUploading(true);
+      setMessage("");
+      const saved = await uploadPicture({ tourId, sceneKey: scene.key, file });
+      setUploading(false);
+      if (!saved.ok) {
+        setMessage(saved.message);
+        continue;
+      }
+      let made = { key: null };
+      onScene((current) => {
+        made = addImageLayer(current, { asset: saved.id, alt: altFromName(file.name) });
+        return made.scene;
+      });
+      if (made.key) setSelected({ kind: "layer", key: made.key });
+      else {
+        setMessage(made.reason);
+        deleteRecording(saved.id);
+      }
+    }
+  }
+  async function replacePicture(file) {
+    const checked = checkPicture(file);
+    if (!checked.ok || !layer) return setMessage(checked.message ?? "");
+    setUploading(true);
+    setMessage("");
+    const saved = await uploadPicture({ tourId, sceneKey: scene.key, file });
+    setUploading(false);
+    if (!saved.ok) return setMessage(saved.message);
+    onScene((current) => ({ ...current, layers: current.layers.map((item) => (item.key === layer.key ? { ...item, asset: saved.id } : item)) }));
+  }
+  function addText() {
+    let made = { key: null };
+    onScene((current) => {
+      made = addTextLayer(current);
+      return made.scene;
+    });
+    if (made.key) setSelected({ kind: "layer", key: made.key });
+    else setMessage(made.reason);
+  }
+  useEffect(() => {
+    const onPaste = (event) => {
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || conflict) return;
+      const pictures = [...(event.clipboardData?.files ?? [])].filter((file) => file.type.startsWith("image/"));
+      if (pictures.length === 0) return;
+      event.preventDefault();
+      addPictures(pictures);
+    };
+    document.addEventListener("paste", onPaste);
+    return () => document.removeEventListener("paste", onPaste);
+  });
 
   function addAt(x, y, from = null) {
     if (!content || full || conflict) return;
@@ -125,7 +198,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
   function onKeyDown(event) {
     if ((event.key !== "Delete" && event.key !== "Backspace") || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || !selected || conflict) return;
     event.preventDefault();
-    if (selected.kind === "node") change((current) => removeNode(current, selected.key));
+    if (selected.kind === "layer") onScene((current) => removeLayer(current, selected.key));
+    else if (selected.kind === "node") change((current) => removeNode(current, selected.key));
     else change((current) => removeEdge(current, selected.key));
     setSelected(null);
   }
@@ -171,8 +245,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
 
   return (
     <div className="stage" data-testid="studio-stage" onKeyDown={onKeyDown}>
-      {content ? (
-        <div className="stage-tools" role="toolbar" aria-label="Diagram tools">
+      <div className="stage-tools" role="toolbar" aria-label="Diagram tools">
+        {content ? (
+          <>
           <button type="button" className="studio-btn studio-btn--primary studio-btn--small" onClick={addInMiddle} disabled={full || conflict} title="Add a node. You can also double-click the canvas.">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             Add a node
@@ -191,12 +266,89 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
             {diagram.diagram.name}
             {usage > 1 ? ` · shared by ${usage} scenes` : ""}
           </span>
-        </div>
-      ) : null}
+          </>
+        ) : null}
+        <span className="stage-tools__sep" aria-hidden="true" />
+        <button type="button" className="studio-btn studio-btn--small" onClick={() => fileInput.current?.click()} disabled={conflict || uploading} title="Add a picture. You can also drop one on the stage or paste it.">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.8" /><path d="M21 16l-5-5-9 9" /></svg>
+          {uploading ? "Uploading…" : "Add image"}
+        </button>
+        <button type="button" className="studio-btn studio-btn--small" onClick={addText} disabled={conflict}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg>
+          Add text
+        </button>
+        <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="Choose pictures to add" onChange={(event) => { addPictures(event.target.files); event.target.value = ""; }} />
+        <input ref={replaceInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Choose a picture to replace this one" onChange={(event) => { if (event.target.files[0]) replacePicture(event.target.files[0]); event.target.value = ""; }} />
+      </div>
 
-      {content ? (
-        <div className="stage-inspector" role="region" aria-label={node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={node ? "node" : edge ? "edge" : "diagram"}>
-          {node ? (
+      {content || layer ? (
+        <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
+          {layer ? (
+            <>
+              {layer.kind === "image" ? (
+                <label className="stage-field">
+                  <span>Description</span>
+                  <input type="text" value={layer.alt ?? ""} maxLength={200} placeholder="What the picture shows" onChange={(event) => onScene((current) => updateLayer(current, layer.key, { alt: event.target.value }), `layer-alt:${layer.key}`)} autoComplete="off" disabled={conflict} aria-label="Picture description" />
+                </label>
+              ) : (
+                <>
+                  <label className="stage-field">
+                    <span>Text</span>
+                    <input type="text" value={layer.text} maxLength={200} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { text: event.target.value }), `layer-text:${layer.key}`)} autoComplete="off" disabled={conflict} aria-label="Text" />
+                  </label>
+                  <label className="stage-field">
+                    <span>Style</span>
+                    <select value={layer.style} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { style: event.target.value }))} aria-label="Text style" disabled={conflict}>
+                      <option value="plain">Plain</option>
+                      <option value="card">Card</option>
+                      <option value="pill">Pill</option>
+                    </select>
+                  </label>
+                  <label className="stage-field">
+                    <span>Size</span>
+                    <select value={layer.size} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { size: event.target.value }))} aria-label="Text size" disabled={conflict}>
+                      <option value="small">Small</option>
+                      <option value="medium">Medium</option>
+                      <option value="large">Large</option>
+                    </select>
+                  </label>
+                </>
+              )}
+              <label className="stage-field">
+                <span>Opacity</span>
+                <input type="range" min="5" max="100" step="5" value={layer.opacity ?? 100} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { opacity: Number(event.target.value) }), `layer-opacity:${layer.key}`)} aria-label="Opacity" disabled={conflict} />
+              </label>
+              <div className="stage-field stage-field--row">
+                <span>Shows</span>
+                <span className="stage-chip stage-chip--plain" data-testid="layer-when">{when}</span>
+                <button type="button" className="studio-btn studio-btn--small" disabled={conflict || !scene.recording} onClick={() => onScene((current) => setLayerTimes(current, layer.key, Math.round(playheadMs ?? 0), layer.end_ms ?? null))} title="Start showing it at the playhead">
+                  From here
+                </button>
+                <button type="button" className="studio-btn studio-btn--small" disabled={conflict || !scene.recording} onClick={() => onScene((current) => setLayerTimes(current, layer.key, layer.start_ms ?? null, Math.round(playheadMs ?? 0)))} title="Stop showing it at the playhead">
+                  Until here
+                </button>
+                <button type="button" className="studio-btn studio-btn--small" disabled={conflict || (layer.start_ms === undefined && layer.end_ms === undefined)} onClick={() => onScene((current) => setLayerTimes(current, layer.key, null, null))}>
+                  All scene
+                </button>
+              </div>
+              <div className="stage-field stage-field--row stage-field--end">
+                {layer.kind === "image" ? (
+                  <button type="button" className="studio-btn studio-btn--small" onClick={() => replaceInput.current?.click()} disabled={conflict || uploading}>
+                    Replace
+                  </button>
+                ) : null}
+                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, 1))} disabled={conflict}>
+                  Bring forward
+                </button>
+                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, -1))} disabled={conflict}>
+                  Send back
+                </button>
+                <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { onScene((current) => removeLayer(current, layer.key)); setSelected(null); }} disabled={conflict}>
+                  Delete {layer.kind === "image" ? "picture" : "text"}
+                </button>
+              </div>
+            </>
+          ) : node ? (
             <>
               <label className="stage-field">
                 <span>Name</span>
@@ -288,7 +440,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
         </div>
       ) : null}
 
-      <div className="stage__viewport" ref={viewport} onDoubleClick={onDoubleClick}>
+      <div className="stage__viewport" ref={viewport} onDoubleClick={onDoubleClick} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
         {content ? (
           <ReactFlow
             nodes={flowNodes}
@@ -345,6 +497,16 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
             {message ? <p role="alert">{message}</p> : null}
           </div>
         )}
+        <StageLayers
+          layers={scene.layers ?? []}
+          urls={urls}
+          ms={ms}
+          editable
+          selectedKey={selected?.kind === "layer" ? selected.key : null}
+          onSelect={(key) => setSelected({ kind: "layer", key })}
+          onMove={(key, x, y) => onScene((current) => moveLayer(current, key, x, y), `layer-move:${key}`)}
+          onResize={(key, w) => onScene((current) => resizeLayer(current, key, w), `layer-size:${key}`)}
+        />
         {words.length > 0 ? (
           <p className="player__caption stage__caption" data-testid="stage-caption" aria-hidden="true">
             {words.map((word, i) => (
