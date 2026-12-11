@@ -125,6 +125,7 @@ try {
   await page.goto(`${APP}/tours/${tour.id}/preview`);
   await page.getByTestId("player").waitFor();
   check("The preview starts on scene 1", (await page.getByTestId("scene-announce").innerText()) === "Scene 1 of 3: Opening");
+  check("A text card says nothing about a missing diagram", (await page.getByText("This diagram has no nodes yet.").count()) === 0);
   check("A card with a length gives no 'no narration' note", (await page.getByText("This scene has no narration").count()) === 0);
   check("The layer is hidden before its start time", (await page.locator('[data-testid=layers] .layer').count()) === 0);
   await page.getByRole("button", { name: "Play", exact: true }).click();

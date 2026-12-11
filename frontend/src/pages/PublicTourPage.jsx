@@ -12,6 +12,14 @@ export default function PublicTourPage() {
   const { slug } = useParams();
   const tour = usePublishedTour(slug);
   useDocumentTitle(tour.published?.title ?? "Tour");
+  if (new URLSearchParams(window.location.search).get("render") === "1") {
+    // ?render=1 shows only the stage, at a fixed size, for the video export tool (backend/scripts/export-tour.mjs).
+    return (
+      <div className="render-root">
+        {tour.status === "ready" ? <TourPlayer renderMode title={tour.published.title} tourKey={`render-${slug}`} scenes={tour.scenes} files={tour.files} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} /> : <p role="status">{tour.status === "loading" ? "Loading" : "Unavailable"}</p>}
+      </div>
+    );
+  }
 
   return (
     <PageShell>
