@@ -6,9 +6,11 @@
 // The videos show a real Chrome window being driven slowly, with a red dot for the mouse.
 import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
+import { spawnSync } from "node:child_process";
 import { chromium } from "playwright-core";
 import { createClient } from "@aws-amplifygen3/backend-client-js";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
+import { makePng } from "./png.js";
 
 const state = JSON.parse(readFileSync(new URL("../../amplify.local.json", import.meta.url), "utf8")).local;
 const url = state?.endpoint;
@@ -156,6 +158,7 @@ async function feature(name, title, steps) {
   const page = await context.newPage();
   const problems = [];
   page.on("pageerror", (error) => problems.push(error.message));
+  if (process.env.DEBUG_NET) page.on("response", async (response) => { if (response.status() >= 400) console.log("  [http]", response.status(), response.url().slice(0, 120), (await response.text().catch(() => "")).slice(0, 200)); });
   let ok = true;
   try {
     await steps(page, context);
@@ -663,7 +666,120 @@ try {
     await page.getByText("Upload", { exact: true }).first().waitFor();
     await beat(page, 3000);
   });
-} catch (error) {
+  // 15. Pictures, text cards and templates -------------------------------------------------------------------
+  let cardTourId = null;
+  await feature("15-pictures-text-and-templates", "Make a title card and an end card: templates, your own text, a picture, and a length for each scene", async (page) => {
+    const tour = must(await service.from("tours").insert({ owner_id: user.id, repository_id: repo.id, title: "Launch video" }).select("id").single(), "card tour");
+    cardTourId = tour.id;
+    const card = (key, title, seconds) => ({ key, title, notes: "", recording: null, diagram_id: null, highlights: [], duration_ms: seconds * 1000 });
+    must(await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 2, scenes: [card("scene-1", "Opening", 4), card("scene-2", "Closing", 4)] } }), "card draft");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tour.id}`);
+    await page.getByTestId("studio-stage").waitFor();
+    await beat(page, 2000);
+    await page.getByLabel("Add a template").selectOption("title");
+    await beat(page, 1800);
+    await typeInto(page.getByRole("textbox", { name: "Text", exact: true }), "Upload service");
+    await beat(page, 1500);
+    await page.locator("[data-testid=studio-stage] .layer").nth(1).click();
+    await typeInto(page.getByRole("textbox", { name: "Text", exact: true }), "Accepts a file, cleans it, reports the rows");
+    await beat(page, 1800);
+    await page.getByLabel("Add image").first().isVisible().catch(() => {});
+    await page.getByLabel("Choose pictures to add").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: makePng(48, 48, [226, 106, 55]) });
+    await page.locator("[data-testid=studio-stage] .layer[data-kind=image] img").waitFor({ timeout: 15000 });
+    await beat(page, 1800);
+    const picture = page.locator("[data-testid=studio-stage] .layer[data-kind=image]").first();
+    const box = await picture.boundingBox();
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 6 });
+    await page.mouse.down();
+    await page.mouse.move(box.x + box.width / 2 + 220, box.y + box.height / 2 - 120, { steps: 25 });
+    await page.mouse.up();
+    await beat(page, 1800);
+    await page.getByLabel("Show from, in seconds").fill("1");
+    await page.getByLabel("Show from, in seconds").press("Enter");
+    await beat(page, 1800);
+    await page.locator(".studio-left .scene-row").nth(1).locator(".scene-row__number").click();
+    await beat(page, 1500);
+    await page.getByLabel("Add a template").selectOption("end");
+    await beat(page, 2200);
+    await page.getByLabel("Scene length in seconds").fill("6");
+    await page.getByLabel("Scene length in seconds").press("Enter");
+    await beat(page, 2500);
+  });
+  await feature("16-cards-play-by-themselves", "A tour of cards plays from scene to scene on its own, with the picture appearing at its time", async (page) => {
+    if (!cardTourId) throw new Error("The pictures feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${cardTourId}/preview`);
+    await page.getByTestId("player").waitFor();
+    await beat(page, 1500);
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByText("Scene 2 of 2: Closing").waitFor({ timeout: 12000 });
+    await beat(page, 4500);
+  });
+
+  // 17. The AI storyboard ---------------------------------------------------------------------------------------
+  let storyTourId = null;
+  let exportLink = null;
+  await feature("17-ai-storyboard", "Ask for a video storyboard, read the plan scene by scene, and turn it into a tour", async (page) => {
+    // The plan is written the way the worker writes it. This video does not call a model.
+    const ref = (start, end) => ({ path: "app/main.py", start_line: start, end_line: end });
+    const plan = {
+      kind: "storyboard",
+      title: "How an upload becomes a result",
+      scenes: [
+        { layout: "title", seconds: 3, lines: ["Upload service", "Send a file, get cleaned rows back"] },
+        { layout: "statement", seconds: 5, lines: ["Cleaning is its own step", "The upload hands the rows to a cleaner", "Each step can be read and tested alone"] },
+        { layout: "diagram", seconds: 7, lines: ["Every box points at real lines"], diagram: { name: "Upload and clean", nodes: [{ id: "upload", label: "Upload", references: [ref(3, 5)] }, { id: "cleaner", label: "Cleaner", references: [ref(7, 9)] }], edges: [{ from: "upload", to: "cleaner", label: "rows" }] } },
+        { layout: "end", seconds: 4, lines: ["Upload service", "Send a file, get cleaned rows back"] },
+      ],
+    };
+    const job = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status: "succeeded", input: { agent: "tour_builder", mode: "storyboard" }, finished_at: new Date().toISOString() }).select("id").single(), "story job");
+    const agentRun = must(await service.from("agent_runs").insert({ owner_id: user.id, job_id: job.id, agent: "tour_builder", repository_id: repo.id, snapshot_id: snap.id, goal: "A 20 second demo of the upload service for new developers", model: "us.amazon.nova-pro-v1:0", limits: {}, status: "succeeded", stop_reason: "finished", step_count: 5, input_tokens: 24000, output_tokens: 2000, cost_estimate: 0.026, summary: "I proposed a four scene storyboard.", finished_at: new Date().toISOString() }).select("id").single(), "story run");
+    must(await service.from("agent_suggestions").insert({ run_id: agentRun.id, owner_id: user.id, target: "scene", title: plan.title, proposal: plan }), "story suggestion");
+    await signIn(page, user);
+    await page.goto(`${APP}/repositories/${repo.id}`);
+    await page.getByTestId("storyboard-form").scrollIntoViewIfNeeded();
+    await typeInto(page.getByLabel("What should the video say?"), "A 20 second demo of the upload service for new developers.");
+    await beat(page, 2500);
+    await page.getByRole("link", { name: /A 20 second demo of the upload service/ }).first().click();
+    await page.getByTestId("suggestion").first().waitFor();
+    await beat(page, 3500);
+    await page.getByTestId("suggestion").first().scrollIntoViewIfNeeded();
+    await beat(page, 2500);
+    await page.getByTestId("suggestion").first().getByRole("button", { name: "Make this a tour" }).click();
+    await page.getByTestId("suggestion").first().getByTestId("decision").waitFor({ timeout: 20000 });
+    await beat(page, 1800);
+    await page.getByRole("link", { name: "Open the tour" }).click();
+    await page.getByTestId("studio-stage").waitFor();
+    storyTourId = page.url().split("/tours/")[1].split(/[/?]/)[0];
+    await beat(page, 2500);
+    await page.goto(`${APP}/tours/${storyTourId}/preview`);
+    await page.getByTestId("player").waitFor();
+    await page.getByRole("button", { name: "Play", exact: true }).click();
+    await page.getByText("Scene 4 of 4: Upload service").waitFor({ timeout: 25000 });
+    await beat(page, 3500);
+  });
+  await feature("18-publish-and-export-video", "Publish the tour, then turn it into an MP4 on your own computer", async (page) => {
+    if (!storyTourId) throw new Error("The storyboard feature must be recorded first (it creates the tour).");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${storyTourId}?panel=publish`);
+    await page.getByRole("button", { name: "Publish version 1" }).click();
+    await page.getByTestId("publish-live").waitFor();
+    exportLink = await page.getByLabel("Share link").inputValue();
+    await beat(page, 3000);
+    await page.goto(exportLink);
+    await page.getByTestId("player").waitFor();
+    await beat(page, 3000);
+  });
+  if (exportLink && (!wanted.length || wanted.some((word) => "18-publish-and-export-video".includes(word)))) {
+    console.log("Exporting the published tour to MP4 ...");
+    const mp4 = resolve(SAMPLE_DIR, "18-exported-tour.mp4");
+    const result = spawnSync(process.execPath, ["scripts/export-tour.mjs", exportLink, "--out", mp4, "--fps", "24"], { cwd: resolve(import.meta.dirname, ".."), encoding: "utf8", timeout: 600000 });
+    if (result.status === 0) {
+      made.push({ name: "18-exported-tour", title: "The published tour exported to a real MP4 by `npm run export-tour`", ok: true, extension: "mp4" });
+      console.log("  saved: sample/18-exported-tour.mp4");
+    } else failures.push(`export: ${(result.stderr || result.stdout || "").trim().split("\n").pop()}`);
+  }} catch (error) {
   failures.push(`setup: ${String(error.message).split("\n")[0]}`);
 } finally {
   await closeShared().catch((error) => failures.push(`closing the video: ${error.message}`));
@@ -678,7 +794,7 @@ try {
       }
     }
   }
-  const lines = ["# Sample videos", "", "Recorded against the local app by `npm run record-samples -w backend`. Real Chrome driven slowly; the red dot is the mouse.", "", ...made.map((item) => `- \`${item.name}.webm\`: ${item.title}${item.ok ? "" : " (the recording stopped at a failure, see FAILED-*.png)"}`), ""];
+  const lines = ["# Sample videos", "", "Recorded against the local app by `npm run record-samples -w backend`. Real Chrome driven slowly; the red dot is the mouse.", "", ...made.map((item) => `- \`${item.name}.${item.extension ?? "webm"}\`: ${item.title}${item.ok ? "" : " (the recording stopped at a failure, see FAILED-*.png)"}`), ""];
   if (!single) writeFileSync(resolve(SAMPLE_DIR, "README.md"), lines.join("\n"));
   console.log(`\nRecorded ${made.length} features. Deleted ${removed} test users.`);
   if (failures.length) console.log(`Problems:\n- ${failures.join("\n- ")}`);

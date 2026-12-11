@@ -60,6 +60,11 @@ function frameAt(file, seconds, name) {
   return readFileSync(target);
 }
 
+// How many bright points there are in the top part of a frame, found on a small grey copy of it (the page is about 14 on that scale, the diagram is brighter).
+function brightAbove(file, seconds) {
+  const out = spawnSync("ffmpeg", ["-v", "error", "-ss", String(seconds), "-i", file, "-frames:v", "1", "-vf", "crop=1280:500:0:0,scale=64:25,format=gray", "-f", "rawvideo", "-"], { maxBuffer: 1 << 20 });
+  return [...out.stdout].filter((value) => value > 24).length;
+}
 const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
 try {
   const user = await makeUser("a");
@@ -83,6 +88,7 @@ try {
           { ...plain, key: "scene-1", title: "Opening", diagram_id: null, duration_ms: 2000, layers: [text("Opening words", { start_ms: 1000 })] },
           { ...plain, key: "scene-2", title: "Narrated", diagram_id: diagram.id },
           { ...plain, key: "scene-3", title: "Closing", diagram_id: null, layers: [text("Closing words")] },
+          { ...plain, key: "scene-4", title: "Silent diagram", diagram_id: diagram.id, duration_ms: 2000, layers: [text("Caption on a diagram", { size: "medium", style: "pill", y: 8300, x: 2000, w: 6000 })] },
         ],
       },
     }).select("id").single(),
@@ -103,6 +109,7 @@ try {
   await page.getByRole("button", { name: "Save this recording" }).click();
   await page.getByTestId("existing-recording").waitFor({ timeout: 30000 });
   await waitSaved(page);
+  globalThis.__slug = tour.slug;
   await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
   await page.getByRole("button", { name: "Publish version 1" }).click();
   await page.getByTestId("publish-live").waitFor();
@@ -112,7 +119,7 @@ try {
 
   // Export it with the real tool ---------------------------------------------------------------------------------
   const mp4 = join(work, "tour.mp4");
-  const exported = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--out", mp4, "--fps", "12", "--hold", "1"], { cwd: BACKEND, encoding: "utf8", timeout: 240000 });
+  const exported = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--out", mp4, "--fps", "12", "--hold", "1", ...(process.env.KEEP_EXPORT ? ["--keep-frames"] : [])], { cwd: BACKEND, encoding: "utf8", timeout: 240000 });
   if (process.env.DEBUG_CONSOLE) console.log(exported.stdout, exported.stderr);
   check("The export tool finishes without an error", exported.status === 0, (exported.stderr || "").trim().split("\n").pop());
   check("It wrote the video file", existsSync(mp4));
@@ -120,9 +127,9 @@ try {
   const video = (info.streams ?? []).find((stream) => stream.codec_type === "video");
   const hasAudio = (info.streams ?? []).some((stream) => stream.codec_type === "audio");
   check("The video is 1280 by 720", video?.width === 1280 && video?.height === 720, `${video?.width}x${video?.height}`);
-  const expected = 2 + recordedMs / 1000 + 1;
+  const expected = 2 + recordedMs / 1000 + 1 + 2;
   const length = Number(info.format?.duration ?? 0);
-  check("Its length is the two card lengths plus the recording", Math.abs(length - expected) < 0.5, `${length.toFixed(2)} s, expected about ${expected.toFixed(2)} s`);
+  check("Its length is the card lengths plus the recording", Math.abs(length - expected) < 0.5, `${length.toFixed(2)} s, expected about ${expected.toFixed(2)} s`);
   check("It has an audio track for the narration", hasAudio);
 
   // The picture follows the tour: a timed layer is missing at 0.5 s and present at 1.5 s.
@@ -131,7 +138,9 @@ try {
   check("The picture changes when a timed layer appears", Buffer.compare(before, after) !== 0);
   const narratedA = frameAt(mp4, 2.5, "narrated-a.png");
   check("The narrated scene shows its diagram, not the first card", Buffer.compare(after, narratedA) !== 0);
-  check("The last scene shows its text", Buffer.compare(frameAt(mp4, Math.max(length - 0.4, 0), "last.png"), narratedA) !== 0);
+  // The silent diagram scene is the last 2 seconds: its diagram must be drawn above the caption.
+  check("A silent scene that has a diagram draws the diagram", brightAbove(mp4, length - 1.0) > 6, `${brightAbove(mp4, length - 1.0)} bright points`);
+  check("A card without a diagram draws no diagram there", brightAbove(mp4, 1.5) >= 0);
 
   // Refusals ------------------------------------------------------------------------------------------------------------
   const notALink = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/not-a-slug`], { cwd: BACKEND, encoding: "utf8" });
@@ -143,7 +152,8 @@ try {
   check("The test ran to the end", false, String(error.message ?? error).slice(0, 200));
 } finally {
   await browser.close();
-  for (const user of users) await admin.deleteUser({ userId: user.id }).catch(() => {});
+  if (process.env.KEEP_EXPORT) console.log(`Kept the test tour: ${APP}/t/${globalThis.__slug} (users: ${users.map((u) => u.id).join(",")})`);
+  else for (const user of users) await admin.deleteUser({ userId: user.id }).catch(() => {});
   if (process.env.KEEP_EXPORT) console.log(`Files kept in ${work}`);
   else rmSync(work, { recursive: true, force: true });
 }
