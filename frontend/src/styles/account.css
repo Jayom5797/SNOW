@@ -1330,7 +1330,8 @@
 .stage--overlay .stage__diagram { height: 340px; }
 .stage--side { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.45fr); align-items: center; gap: 12px; padding-right: 12px; }
 .stage--side .stage__diagram { height: 340px; }
-.stage__diagram .diagram-preview { width: 100%; height: 100%; }
+/* Absolute, not a percent height: after a scene with no diagram, Chrome left a percent height at 0 and the next diagram never showed. */
+.stage__diagram .diagram-preview { position: absolute; inset: 0; width: 100%; height: 100%; }
 .diagram-preview__empty { margin: 0; padding: 24px; color: var(--color-muted); }
 .stage__face { overflow: hidden; background: #000; border: 2px solid #ece4d440; }
 .stage__face video { display: block; width: 100%; height: 100%; object-fit: cover; }
