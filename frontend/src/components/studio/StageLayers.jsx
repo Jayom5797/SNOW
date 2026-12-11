@@ -60,6 +60,7 @@ export default function StageLayers({ layers = [], urls, ms = null, editable = f
             key={layer.key}
             className="layer"
             data-kind={layer.kind}
+            data-align={layer.kind === "text" ? layer.align ?? "left" : undefined}
             data-testid={`layer-${layer.key}`}
             data-selected={selectedKey === layer.key ? "true" : "false"}
             data-off={editable && !shown ? "true" : "false"}

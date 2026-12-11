@@ -15,6 +15,7 @@ import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reord
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
+import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
 import StageLayers from "./StageLayers.jsx";
 
 const wrap = (diagram) => ({ diagram, highlights: [] });
@@ -149,6 +150,15 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
     if (!saved.ok) return setMessage(saved.message);
     onScene((current) => ({ ...current, layers: current.layers.map((item) => (item.key === layer.key ? { ...item, asset: saved.id } : item)) }));
   }
+  function addTemplate(id) {
+    let made = { keys: [] };
+    onScene((current) => {
+      made = applyTemplate(current, id);
+      return made.scene;
+    });
+    if (made.keys.length) setSelected({ kind: "layer", key: made.keys[0] });
+    else setMessage(made.reason ?? "");
+  }
   function addText() {
     let made = { key: null };
     onScene((current) => {
@@ -277,6 +287,14 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg>
           Add text
         </button>
+        <select className="stage-template" value="" onChange={(event) => { if (event.target.value) addTemplate(event.target.value); event.target.value = ""; }} disabled={conflict} aria-label="Add a template" title="Add a ready-made layout to this scene">
+          <option value="">Template</option>
+          {TEMPLATES.map((item) => (
+            <option key={item.id} value={item.id}>
+              {item.name}
+            </option>
+          ))}
+        </select>
         <input ref={fileInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple hidden aria-label="Choose pictures to add" onChange={(event) => { addPictures(event.target.files); event.target.value = ""; }} />
         <input ref={replaceInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Choose a picture to replace this one" onChange={(event) => { if (event.target.files[0]) replacePicture(event.target.files[0]); event.target.value = ""; }} />
       </div>
@@ -310,6 +328,14 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
                       <option value="small">Small</option>
                       <option value="medium">Medium</option>
                       <option value="large">Large</option>
+                    </select>
+                  </label>
+                  <label className="stage-field">
+                    <span>Align</span>
+                    <select value={layer.align ?? "left"} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { align: event.target.value }))} aria-label="Text alignment" disabled={conflict}>
+                      <option value="left">Left</option>
+                      <option value="center">Center</option>
+                      <option value="right">Right</option>
                     </select>
                   </label>
                 </>
@@ -479,8 +505,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
             ) : null}
           </div>
         ) : (
-          <div className="stage__empty">
-            <p>This scene has no diagram yet.</p>
+          <div className={`stage__empty${(scene.layers ?? []).length ? " stage__empty--quiet" : ""}`}>
+            <p>{(scene.layers ?? []).length ? "No diagram on this scene." : "This scene has no diagram yet."}</p>
             <button type="button" className="studio-btn studio-btn--primary" onClick={start} disabled={busy || disabled}>
               Start a diagram
             </button>

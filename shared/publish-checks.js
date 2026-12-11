@@ -33,7 +33,7 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
     if (scene.diagram_id && !diagram) {
       errors.push({ scene: name, message: `"${name}" points at a diagram that no longer exists. Choose another diagram for it.` });
     }
-    if (!scene.diagram_id) warnings.push({ scene: name, message: `"${name}" has no diagram, so viewers see an empty stage.` });
+    if (!scene.diagram_id && !(scene.layers ?? []).length) warnings.push({ scene: name, message: `"${name}" has no diagram, so viewers see an empty stage.` });
     if (diagram) {
       if (diagram.content.nodes.length === 0) warnings.push({ scene: name, message: `The diagram of "${name}" has no nodes.` });
       else if (scene.confirmed_revision !== diagram.revision) warnings.push({ scene: name, message: `The diagram of "${name}" is not confirmed, or changed after you confirmed it.` });

@@ -48,6 +48,10 @@ export function updateLayer(scene, key, patch) {
     if (layer.kind === "text" && typeof patch.text === "string") next.text = patch.text.slice(0, TOUR_LIMITS.layerTextLength);
     if (layer.kind === "text" && patch.size) next.size = patch.size;
     if (layer.kind === "text" && patch.style) next.style = patch.style;
+    if (layer.kind === "text" && patch.align) {
+      if (patch.align === "left") delete next.align;
+      else next.align = patch.align;
+    }
     if (layer.kind === "image" && typeof patch.alt === "string") next.alt = patch.alt.slice(0, TOUR_LIMITS.layerAltLength);
     if (patch.opacity !== undefined) {
       if (patch.opacity >= 100) delete next.opacity;

@@ -66,6 +66,13 @@ describe("checkBeforePublishing", () => {
       expect(messages(checkBeforePublishing(base({ content, recordings })).errors)[0]).toMatch(/A picture in "Upload" is missing or hasn.t finished uploading/);
     }
   });
+  it("does not warn about a missing diagram on a scene that is a text card", () => {
+    const layer = { key: "layer-1", kind: "text", x: 0, y: 0, w: 2000, text: "Hi", size: "large", style: "plain" };
+    const card = checkBeforePublishing(base({ content: { scenes: [scene({ diagram_id: null, confirmed_revision: null, layers: [layer] })] } }));
+    expect(messages(card.warnings).some((m) => /has no diagram/.test(m))).toBe(false);
+    const bare = checkBeforePublishing(base({ content: { scenes: [scene({ diagram_id: null, confirmed_revision: null })] } }));
+    expect(messages(bare.warnings).some((m) => /has no diagram/.test(m))).toBe(true);
+  });
   it("does not need a stored file for a text layer", () => {
     const layer = { key: "layer-1", kind: "text", x: 0, y: 0, w: 2000, text: "Hi", size: "medium", style: "plain" };
     expect(checkBeforePublishing(base({ content: { scenes: [scene({ layers: [layer] })] } })).errors).toEqual([]);

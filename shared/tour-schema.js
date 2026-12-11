@@ -191,6 +191,7 @@ function checkPresenter(value, path, errors) {
 export const LAYER_KINDS = ["image", "text"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
 export const LAYER_TEXT_STYLES = ["plain", "card", "pill"];
+export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
 const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms"];
 
 // Things laid over a scene's diagram: pictures the creator imported, and short pieces of text.
@@ -206,7 +207,7 @@ function checkLayers(scene, path, errors) {
     const at = `${here}[${index}]`;
     if (!isObject(layer)) return errors.push({ path: at, message: "A layer must be an object." });
     if (!LAYER_KINDS.includes(layer.kind)) return errors.push({ path: `${at}.kind`, message: `A layer is one of: ${LAYER_KINDS.join(", ")}.` });
-    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : [...LAYER_COMMON, "text", "size", "style"], at, errors);
+    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
     checkKey(layer.key, `${at}.key`, "A layer key", keys, errors);
     for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {
       if (!isInt(layer[name]) || layer[name] < min || layer[name] > 10000) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "w" ? "width" : name} must be a whole number from ${min} to 10000.` });
@@ -223,6 +224,7 @@ function checkLayers(scene, path, errors) {
       checkText(layer.text, `${at}.text`, "The text", { min: 1, max: TOUR_LIMITS.layerTextLength }, errors);
       if (!LAYER_TEXT_SIZES.includes(layer.size)) errors.push({ path: `${at}.size`, message: `The text size must be one of: ${LAYER_TEXT_SIZES.join(", ")}.` });
       if (!LAYER_TEXT_STYLES.includes(layer.style)) errors.push({ path: `${at}.style`, message: `The text style must be one of: ${LAYER_TEXT_STYLES.join(", ")}.` });
+      if (layer.align !== undefined && !LAYER_TEXT_ALIGNS.includes(layer.align)) errors.push({ path: `${at}.align`, message: `The text alignment must be one of: ${LAYER_TEXT_ALIGNS.join(", ")}.` });
     }
   });
 }
