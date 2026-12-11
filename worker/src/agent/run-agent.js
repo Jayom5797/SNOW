@@ -5,11 +5,12 @@ import { JobCancelled } from "../import-repo.js";
 import { UserError } from "../limits.js";
 import { MODEL_ID } from "./bedrock.js";
 import { DEFAULT_LIMITS, estimateCost, runAgentLoop } from "./loop.js";
-import { tourBuilderSystemPrompt } from "./prompts.js";
+import { storyboardSystemPrompt, tourBuilderSystemPrompt } from "./prompts.js";
 import { createTourBuilderTools } from "./tools.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const GOAL_MAX = 500;
+export const STORYBOARD_GOAL_MAX = 800;
 const STATUS_FOR = { finished: "succeeded", step_limit: "stopped", token_limit: "stopped", time_limit: "stopped", cancelled: "cancelled", error: "failed" };
 const STOP_SENTENCE = {
   step_limit: "The agent used all of its steps before it finished.",
@@ -25,10 +26,12 @@ const isBlocked = (error) => /REQUEST_BLOCKED|firewall|\bWAF\b/i.test(String(err
 const NOT_SAVED = "[This text was not saved: the data service's firewall refused it because it looks like an attack. The agent still received it.]";
 
 export async function runAgent({ client, storage, job, report, bedrock, limits = {} }) {
-  const { agent, repository_id: repositoryId, goal: rawGoal } = job.input ?? {};
+  const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode } = job.input ?? {};
   if (agent !== "tour_builder") throw new UserError("That kind of agent isn't available yet.");
+  const mode = rawMode === "storyboard" ? "storyboard" : "diagram";
+  const goalMax = mode === "storyboard" ? STORYBOARD_GOAL_MAX : GOAL_MAX;
   const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
-  if (!goal || goal.length > GOAL_MAX) throw new UserError(`Describe what the tour should explain, in 1 to ${GOAL_MAX} characters.`);
+  if (!goal || goal.length > goalMax) throw new UserError(mode === "storyboard" ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.`);
   if (typeof repositoryId !== "string" || !UUID.test(repositoryId)) throw new UserError("Choose one of your imported repositories.");
   if (!bedrock) throw new UserError("The Tour Builder runs in the deployed app. It isn't available on this machine.");
 
@@ -54,6 +57,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     client,
     storage,
     snapshotId: snapshot.id,
+    mode,
     onProposal: async ({ target, title, proposal }) => {
       const saved = await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target, title, proposal });
       // A refusal goes back to the agent as a tool error, so it can propose again in plainer words.
@@ -63,11 +67,11 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     },
   });
 
-  await report(5, "The Tour Builder is reading the code");
+  await report(5, mode === "storyboard" ? "The storyboard writer is reading the code" : "The Tour Builder is reading the code");
   const result = await runAgentLoop({
     converse: bedrock,
     model: MODEL_ID,
-    system: tourBuilderSystemPrompt({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0 }),
+    system: (mode === "storyboard" ? storyboardSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0 }),
     goal,
     tools,
     limits,

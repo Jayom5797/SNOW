@@ -253,3 +253,82 @@ describe("runAgent", () => {
     await expect(runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: scripted([]).converse })).rejects.toThrow("no finished import");
   });
 });
+
+describe("runAgent in storyboard mode", () => {
+  const storyInput = (goal = "A 40 second video for the demo.") => ({ agent: "tour_builder", mode: "storyboard", repository_id: REPO, goal });
+  const board = (overrides = {}) => ({
+    title: "How an upload becomes a result",
+    scenes: [
+      { layout: "title", seconds: 3, lines: ["Demo", "Upload a file, get a result"] },
+      { layout: "statement", seconds: 5, lines: ["Cleaning happens in the background", "The API answers at once"] },
+      { layout: "diagram", seconds: 8, lines: ["The upload hands rows to the cleaner"], diagram: good() },
+      { layout: "end", seconds: 4, lines: ["Demo", "Upload a file, get a result"] },
+    ],
+    ...overrides,
+  });
+  it("proposes one storyboard as a scene suggestion, with the diagram checked against the code", async () => {
+    const w = world({ input: storyInput() });
+    const bedrock = scripted([ask(["read_file_range", { path: "app/main.py", start_line: 1, end_line: 9 }]), ask(["propose_storyboard", board()]), say("I proposed a four scene storyboard.")]);
+    const result = await runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: bedrock.converse });
+    expect(result).toMatchObject({ suggestions: 1, stop_reason: "finished" });
+    const [suggestion] = w.data.tables.agent_suggestions;
+    expect(suggestion).toMatchObject({ owner_id: OWNER, target: "scene", title: "How an upload becomes a result" });
+    expect(suggestion.proposal.kind).toBe("storyboard");
+    expect(suggestion.proposal.scenes).toHaveLength(4);
+    expect(suggestion.proposal.scenes[2].diagram.nodes[0]).toEqual({ id: "api", label: "Upload API", references: [{ path: "app/main.py", start_line: 3, end_line: 5 }] });
+    expect(JSON.stringify(suggestion.proposal)).not.toMatch(/quote/);
+  });
+  it("gives the model the storyboard tool and the storyboard prompt, not the diagram tool", async () => {
+    const w = world({ input: storyInput() });
+    const bedrock = scripted([say("nothing to do")]);
+    await runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: bedrock.converse });
+    const names = bedrock.requests[0].toolConfig.tools.map((tool) => tool.toolSpec.name);
+    expect(names).toContain("propose_storyboard");
+    expect(names).not.toContain("propose_diagram");
+    expect(bedrock.requests[0].system[0].text).toMatch(/storyboard writer/);
+    expect(bedrock.requests[0].system[0].text).toMatch(/Do not invent numbers/);
+  });
+  it("returns a storyboard with a made-up quote in its diagram to the model, and stores nothing", async () => {
+    const w = world({ input: storyInput() });
+    const wrong = board();
+    wrong.scenes[2].diagram.nodes[0].references[0].quote = "an invented line";
+    const bedrock = scripted([ask(["propose_storyboard", wrong]), ask(["propose_storyboard", board()]), say("fixed")]);
+    const result = await runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: bedrock.converse });
+    expect(result.suggestions).toBe(1);
+    const steps = w.data.tables.agent_steps.filter((step) => step.tool === "propose_storyboard");
+    expect(steps[0].is_error).toBe(true);
+    expect(steps[0].output).toMatch(/scene 3 diagram: node 1 \(api\), reference 1: the quote is not in lines 3 to 5/);
+    expect(steps[1].is_error).toBe(false);
+  });
+  it("returns shape problems too: a dash, too many seconds, a title scene in the middle", async () => {
+    const w = world({ input: storyInput() });
+    const bad = board();
+    bad.scenes[1].lines = ["Slow \u2014 and costly"];
+    bad.scenes[1].seconds = 60;
+    const bedrock = scripted([ask(["propose_storyboard", bad]), say("gave up")]);
+    const result = await runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: bedrock.converse });
+    expect(result.suggestions).toBe(0);
+    const step = w.data.tables.agent_steps.find((item) => item.tool === "propose_storyboard");
+    expect(step.is_error).toBe(true);
+    expect(step.output).toMatch(/do not use dashes/);
+    expect(step.output).toMatch(/seconds must be from 2 to 20/);
+  });
+  it("allows only one storyboard per run", async () => {
+    const w = world({ input: storyInput() });
+    const bedrock = scripted([ask(["propose_storyboard", board()]), ask(["propose_storyboard", board()]), say("done")]);
+    const result = await runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: bedrock.converse });
+    expect(result.suggestions).toBe(1);
+    expect(w.data.tables.agent_steps.filter((step) => step.tool === "propose_storyboard").at(-1).output).toContain("already proposed a storyboard");
+  });
+  it("accepts a brief of up to 800 characters, and refuses a longer one", async () => {
+    const long = world({ input: storyInput("x".repeat(801)) });
+    await expect(runAgent({ client: long.data, storage: long.storage, job: long.job, report: long.report, bedrock: scripted([]).converse })).rejects.toBeInstanceOf(UserError);
+    const fine = world({ input: storyInput("x".repeat(800)) });
+    const result = await runAgent({ client: fine.data, storage: fine.storage, job: fine.job, report: fine.report, bedrock: scripted([say("ok")]).converse });
+    expect(result.stop_reason).toBe("finished");
+  });
+  it("keeps the 500 character limit for the diagram mode", async () => {
+    const w = world({ input: { agent: "tour_builder", repository_id: REPO, goal: "x".repeat(501) } });
+    await expect(runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: scripted([]).converse })).rejects.toBeInstanceOf(UserError);
+  });
+});

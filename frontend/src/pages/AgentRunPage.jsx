@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
+import StoryboardSuggestion from "../components/agents/StoryboardSuggestion.jsx";
 import DiagramPreview from "../components/tours/DiagramPreview.jsx";
 import useAgentRun from "../hooks/useAgentRun.js";
 import { backend } from "../lib/backend.js";
@@ -172,7 +173,7 @@ function RunView({ jobId }) {
             {pending > 0 ? <p className="acct-note">{pending === 1 ? "1 suggestion is" : `${pending} suggestions are`} waiting for your decision.</p> : null}
             <ul className="suggestions">
               {run.suggestions.map((suggestion) => (
-                <Suggestion key={suggestion.id} suggestion={suggestion} run={row} onDecide={run.decide} />
+                suggestion.proposal?.kind === "storyboard" ? <StoryboardSuggestion key={suggestion.id} suggestion={suggestion} run={row} onDecide={run.decide} /> : <Suggestion key={suggestion.id} suggestion={suggestion} run={row} onDecide={run.decide} />
               ))}
             </ul>
           </>

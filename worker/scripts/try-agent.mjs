@@ -2,6 +2,7 @@
 // it with REAL Bedrock calls (Nova Pro), and prints what it did. It costs about $0.01 to $0.05.
 // It signs requests with your AWS login (AWS_PROFILE) and keeps imported files on local disk.
 //   AWS_PROFILE=codenarrate node scripts/try-agent.mjs <backend-url> <github-url> "<goal>"
+// With MODE=storyboard the goal is a brief for a short video and the helper proposes a storyboard.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -46,7 +47,7 @@ try {
   console.log("import", imported.status);
   const row = must(await client.from("jobs").select("result").eq("id", imp.id).single(), "read import");
   const repo = must(await client.from("snapshots").select("repository_id").eq("id", row.result.snapshot_id).single(), "read snapshot");
-  const job = must(await client.from("jobs").insert({ owner_id: userId, type: "run_agent", input: { agent: "tour_builder", repository_id: repo.repository_id, goal } }).select("id").single(), "create agent job");
+  const job = must(await client.from("jobs").insert({ owner_id: userId, type: "run_agent", input: { agent: "tour_builder", repository_id: repo.repository_id, goal, ...(process.env.MODE === "storyboard" ? { mode: "storyboard" } : {}) } }).select("id").single(), "create agent job");
   const started = Date.now();
   const outcome = await processJob({ client, storage, jobId: job.id, bedrock: watched(createBedrock({ region: process.env.AWS_REGION })) });
   console.log("outcome", outcome.status, "in", ((Date.now() - started) / 1000).toFixed(1), "seconds");
@@ -57,6 +58,11 @@ try {
   for (const step of steps) console.log(`  ${step.step_no} ${step.kind}${step.tool ? ` ${step.tool}` : ""}${step.is_error ? " ERROR" : ""} ${String(step.input ?? "").slice(0, 90).replace(/\s+/g, " ")} => ${String(step.output ?? "").slice(0, 110).replace(/\s+/g, " ")}`);
   const suggestions = must(await client.from("agent_suggestions").select("title,target,proposal").eq("run_id", run.id), "suggestions");
   for (const s of suggestions) {
+    if (s.proposal.kind === "storyboard") {
+      console.log(`storyboard: ${s.proposal.title} (${s.proposal.scenes.length} scenes)`);
+      for (const scene of s.proposal.scenes) console.log(`   ${scene.layout} ${scene.seconds}s: ${scene.lines.join(" | ")}${scene.diagram ? `  [diagram "${scene.diagram.name}": ${scene.diagram.nodes.map((n) => `${n.label} ${n.references.map((r) => `${r.path}:${r.start_line}-${r.end_line}`).join(",")}`).join("; ")}]` : ""}`);
+      continue;
+    }
     console.log(`suggestion: ${s.title} (${s.proposal.nodes.length} nodes, ${s.proposal.edges.length} edges)`);
     for (const n of s.proposal.nodes) console.log(`   node ${n.id} "${n.label}" -> ${n.references.map((r) => `${r.path}:${r.start_line}-${r.end_line}`).join(", ")}`);
     for (const e of s.proposal.edges) console.log(`   edge ${e.from} -> ${e.to} ${e.label ?? ""}`);

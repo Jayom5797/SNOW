@@ -4,6 +4,7 @@ import { apiFetch } from "../../lib/api.js";
 import { backend } from "../../lib/backend.js";
 
 const GOAL_MAX = 500;
+const BRIEF_MAX = 800;
 const STATUS = { running: "Working", succeeded: "Finished", stopped: "Stopped at a limit", failed: "Failed", cancelled: "Cancelled" };
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 
@@ -11,6 +12,7 @@ const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: 
 export default function AgentPanel({ repositoryId }) {
   const navigate = useNavigate();
   const [goal, setGoal] = useState("");
+  const [brief, setBrief] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [recent, setRecent] = useState(null);
@@ -37,6 +39,17 @@ export default function AgentPanel({ repositoryId }) {
     navigate(`/agent-runs/${answer.data.id}`);
   }
 
+  async function startStoryboard(event) {
+    event.preventDefault();
+    const text = brief.trim();
+    if (!text) return;
+    setBusy(true);
+    setError("");
+    const answer = await apiFetch("/api/jobs", { method: "POST", body: { type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: text } });
+    setBusy(false);
+    if (!answer.ok) return setError(answer.data?.error ?? "The storyboard writer couldn't be started. Try again in a moment.");
+    navigate(`/agent-runs/${answer.data.id}`);
+  }
   return (
     <section className="agent-panel" aria-labelledby="agent-title" data-testid="agent-panel">
       <h3 id="agent-title">Tour Builder</h3>
@@ -51,6 +64,20 @@ export default function AgentPanel({ repositoryId }) {
         </div>
         <button type="submit" className="auth-button auth-button--primary" disabled={busy || !goal.trim()}>
           {busy ? "Starting..." : "Ask the Tour Builder"}
+        </button>
+      </form>
+      <h3 id="storyboard-title">Video storyboard</h3>
+      <p className="acct-note">Describe a short video about this repository, for a demo or a launch. The helper reads the code and plans scenes made of text cards and diagrams. It only uses facts from your description and the code, so write any numbers or names you want in it yourself. You review the plan, and accepting makes a normal tour you can edit, narrate and export.</p>
+      <form onSubmit={startStoryboard} aria-labelledby="storyboard-title" data-testid="storyboard-form">
+        <div className="auth-field">
+          <label htmlFor="storyboard-brief">What should the video say?</label>
+          <textarea id="storyboard-brief" rows={4} maxLength={BRIEF_MAX} value={brief} onChange={(event) => setBrief(event.target.value)} placeholder="For example: a 45 second demo for hackathon judges. Who it is for, what problem it solves, and how the upload flow works." disabled={busy} />
+          <span className="acct-note">
+            {brief.length} of {BRIEF_MAX}
+          </span>
+        </div>
+        <button type="submit" className="auth-button auth-button--primary" disabled={busy || !brief.trim()}>
+          {busy ? "Starting..." : "Ask for a storyboard"}
         </button>
       </form>
       {error ? (

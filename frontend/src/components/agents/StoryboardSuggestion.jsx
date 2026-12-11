@@ -1,0 +1,128 @@
+import { useMemo, useState } from "react";
+import { Link } from "react-router-dom";
+import { checkStoryboard, layersFor } from "../../../../shared/storyboard.js";
+import { acceptStoryboard } from "../../lib/storyboard-accept.js";
+import { proposalToDiagram } from "../../lib/proposal.js";
+import StageLayers from "../studio/StageLayers.jsx";
+import DiagramPreview from "../tours/DiagramPreview.jsx";
+
+const LAYOUT_NAME = { title: "Title", statement: "Statement", diagram: "Diagram", end: "End card" };
+const NO_PICTURES = new Map();
+
+// One scene as a small picture of the stage, drawn the same way the player draws it.
+function SceneThumb({ scene, index }) {
+  const converted = useMemo(() => (scene.layout === "diagram" ? proposalToDiagram(scene.diagram) : null), [scene]);
+  const layers = useMemo(() => layersFor(scene).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer })), [scene]);
+  return (
+    <li className="sb-scene" data-testid="storyboard-scene" data-layout={scene.layout}>
+      <div className="sb-thumb" role="img" aria-label={`Scene ${index + 1}, ${LAYOUT_NAME[scene.layout]}: ${scene.lines.join(". ")}`}>
+        {converted?.ok ? <DiagramPreview diagram={converted.content} label={converted.name} quiet /> : null}
+        <StageLayers layers={layers} urls={NO_PICTURES} />
+      </div>
+      <p className="sb-scene__meta">
+        <strong>
+          {index + 1}. {LAYOUT_NAME[scene.layout]}
+        </strong>{" "}
+        <span>{scene.seconds} s</span>
+      </p>
+      <ul className="sb-scene__lines">
+        {scene.lines.map((line, i) => (
+          <li key={i}>{line}</li>
+        ))}
+      </ul>
+      {scene.layout === "diagram" && scene.diagram ? (
+        <ul className="sb-scene__refs">
+          {scene.diagram.nodes.map((node) => (
+            <li key={node.id}>
+              {node.label}:{" "}
+              {node.references.map((reference) => (
+                <code key={`${reference.path}-${reference.start_line}`}>
+                  {reference.path} {reference.start_line}-{reference.end_line}
+                </code>
+              ))}
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </li>
+  );
+}
+
+/** A suggested video: its scenes at a glance, and a button that turns it into a tour you can edit. */
+export default function StoryboardSuggestion({ suggestion, run, onDecide }) {
+  const checked = useMemo(() => checkStoryboard(suggestion.proposal), [suggestion.proposal]);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [tourId, setTourId] = useState(null);
+  const pending = suggestion.status === "pending";
+  const total = checked.ok ? checked.storyboard.scenes.reduce((sum, scene) => sum + scene.seconds, 0) : 0;
+
+  async function accept() {
+    setBusy(true);
+    setMessage("");
+    const result = await acceptStoryboard(run, suggestion.proposal);
+    if (result.tourId) setTourId(result.tourId);
+    if (!result.ok) {
+      setBusy(false);
+      return setMessage(result.message);
+    }
+    const decided = await onDecide(suggestion.id, "accepted");
+    setBusy(false);
+    if (!decided) setMessage("The tour was created, but this suggestion couldn't be marked as accepted. Reload the page.");
+    return undefined;
+  }
+  async function reject() {
+    setBusy(true);
+    setMessage("");
+    const decided = await onDecide(suggestion.id, "rejected");
+    setBusy(false);
+    if (!decided) setMessage("That couldn't be saved. Check your connection and try again.");
+  }
+
+  return (
+    <li className="suggestion suggestion--storyboard" data-testid="suggestion" data-kind="storyboard" data-status={suggestion.status}>
+      <h3>{suggestion.title}</h3>
+      {checked.ok ? (
+        <>
+          <p className="acct-note">
+            {checked.storyboard.scenes.length} scenes, {total} seconds. Nothing is added to your account until you accept it. Accepting makes a private tour with one scene per card. Each scene plays for the time shown, and you can record your voice over any of them.
+          </p>
+          <ol className="sb-scenes">
+            {checked.storyboard.scenes.map((scene, index) => (
+              <SceneThumb key={index} scene={scene} index={index} />
+            ))}
+          </ol>
+        </>
+      ) : (
+        <p className="auth-message auth-message--error" role="alert">
+          This suggestion can't be shown.
+        </p>
+      )}
+      {pending ? (
+        <div className="scene-row__actions">
+          <button type="button" className="auth-button auth-button--primary" onClick={accept} disabled={busy || !checked.ok}>
+            {busy ? "Creating the tour..." : "Make this a tour"}
+          </button>
+          <button type="button" className="auth-button auth-button--ghost" onClick={reject} disabled={busy}>
+            Reject
+          </button>
+        </div>
+      ) : (
+        <p role="status" data-testid="decision">
+          {suggestion.status === "accepted" ? "Made into a tour." : "Rejected."} {tourId ? <Link to={`/tours/${tourId}`}>Open the tour</Link> : suggestion.status === "accepted" ? <Link to="/tours">See your tours</Link> : null}
+        </p>
+      )}
+      {message ? (
+        <p className="auth-message auth-message--error" role="alert">
+          {message}
+          {tourId ? (
+            <>
+              {" "}
+              <Link to={`/tours/${tourId}`}>Open the tour</Link>
+            </>
+          ) : null}
+        </p>
+      ) : null}
+    </li>
+  );
+}
