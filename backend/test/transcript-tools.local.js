@@ -181,6 +181,15 @@ try {
   await page.getByTestId("timeline").waitFor();
   check("The timeline draws each cut on its clip", (await page.getByTestId("timeline-cut").count()) === s1.cuts.length);
   check("The clip says how long it really plays", /played, .* cut/.test(await page.getByTestId("clip-scene-1").innerText()));
+  // The gap is removed: the clip is drawn as long as it plays, not as long as the recording.
+  const pxPerSecond = await page.evaluate(() => {
+    const ticks = [...document.querySelectorAll(".timeline__tick")].map((el) => ({ left: parseFloat(el.style.left), text: el.textContent.trim() }));
+    return ticks.length > 1 ? (ticks[1].left - ticks[0].left) / (ticks[1].text === ticks[0].text ? 1 : Math.max(1, Number(ticks[1].text.split(":")[1]) - Number(ticks[0].text.split(":")[1]))) : 0;
+  });
+  const clipWidthPx = (await page.getByTestId("clip-scene-1").boundingBox()).width;
+  const cutSeconds = s1.cuts.reduce((sum, cut) => sum + (cut.end_ms - cut.start_ms), 0) / 1000;
+  const playedSeconds = (s1.recording.duration_ms / 1000) - cutSeconds;
+  check("The clip is drawn as long as it plays, with the cut parts closed up", pxPerSecond > 0 && Math.abs(clipWidthPx / pxPerSecond - playedSeconds) < 0.6, `${(clipWidthPx / pxPerSecond).toFixed(2)} s drawn, ${playedSeconds.toFixed(2)} s played`);
 
   // The player skips them, counts only the time heard, and writes the words ---------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);

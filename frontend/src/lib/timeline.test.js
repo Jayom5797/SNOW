@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateTour } from "../../../shared/tour-schema.js";
-import { PLACEHOLDER_MS, clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitAtCuts, splitScene, trimEnd, trimStart } from "./timeline.js";
+import { PLACEHOLDER_MS, clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, playedLength, playedOffset, splitAtCuts, splitScene, trimEnd, trimStart } from "./timeline.js";
 
 const REC = "5b1f0d6e-0000-4000-8000-000000000001";
 const scene = (key, ms, extra = {}) => ({ key, title: key.toUpperCase(), notes: "", recording: ms === null ? null : { id: REC, duration_ms: ms }, diagram_id: null, highlights: [], ...extra });
@@ -192,5 +192,31 @@ describe("splitAtCuts", () => {
     const many = Array.from({ length: 30 }, (_, i) => scene(`s${i}`, null));
     many[0] = base({ key: "a", cuts: [cut(2000, 3000)] });
     expect(splitAtCuts(many, "a").message).toMatch(/up to 30/);
+  });
+});
+
+describe("played time (the timeline closes up the cuts)", () => {
+  const cut = (start_ms, end_ms) => ({ start_ms, end_ms });
+  const cutScene = scene("a", 10000, { cuts: [cut(2000, 3000), cut(6000, 6500)] });
+  it("draws the clip as long as it plays", () => {
+    expect(playedLength(cutScene)).toBe(8500);
+    expect(layoutClips([cutScene, scene("b", 4000)]).clips.map((c) => [c.at, c.length])).toEqual([[0, 8500], [8500, 4000]]);
+  });
+  it("counts only the time that has played before a point", () => {
+    expect(playedOffset(cutScene, 1500)).toBe(1500);
+    expect(playedOffset(cutScene, 2500)).toBe(2000);
+    expect(playedOffset(cutScene, 3000)).toBe(2000);
+    expect(playedOffset(cutScene, 7000)).toBe(5500);
+    expect(playedOffset(cutScene, 99999)).toBe(8500);
+  });
+  it("starts from the trim, and is unchanged when nothing is cut", () => {
+    expect(playedOffset(scene("a", 10000, { trim: { start_ms: 1000, end_ms: 9000 }, cuts: [cut(2000, 3000)] }), 4000)).toBe(2000);
+    expect(playedLength(scene("a", 10000))).toBe(10000);
+    expect(playedOffset(scene("c", null), 500)).toBe(0);
+  });
+  it("snaps to a highlight where it is drawn, after the cuts closed up", () => {
+    const withMark = scene("a", 10000, { cuts: [cut(2000, 3000)], highlights: [{ at_ms: 4000, nodes: ["n"], edges: [] }] });
+    const layout = layoutClips([withMark]);
+    expect(snapPoints(layout, [withMark])).toContain(3000);
   });
 });

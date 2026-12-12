@@ -5,6 +5,7 @@
 // it plays; highlights, transcript lines and pointer events keep their recording times. A scene
 // without a recording takes a placeholder width so it can still be seen and moved.
 import { TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
+import { cutWithin } from "./pauses.js";
 
 export const PLACEHOLDER_MS = 3000;
 export const MIN_MS = TOUR_LIMITS.minTrimMs;
@@ -22,13 +23,30 @@ export function playWindow(scene) {
   return { start, end, length: Math.max(end - start, 0), raw, recorded: true, timed: true };
 }
 
-/** Each scene's place on the timeline: [{ key, index, at, length, window }] and the total length. */
+/**
+ * How long the scene plays: its playing part less the parts that are cut. The timeline draws this length, so
+ * a cut closes up: the parts that are kept sit next to each other and nothing is drawn for what is skipped.
+ */
+export function playedLength(scene) {
+  const w = playWindow(scene);
+  return w.recorded ? Math.max(w.length - cutWithin(scene.cuts ?? [], w.start, w.end), 0) : w.length;
+}
+
+/** How much of the scene has played by `rawMs` (recording time): the time since the start of its playing part, without the cuts. */
+export function playedOffset(scene, rawMs) {
+  const w = playWindow(scene);
+  if (!w.recorded) return 0;
+  const at = Math.min(Math.max(rawMs, w.start), w.end);
+  return at - w.start - cutWithin(scene.cuts ?? [], w.start, at);
+}
+
+/** Each scene's place on the timeline: [{ key, index, at, length, window }] and the total length. `length` is the played length. */
 export function layoutClips(scenes) {
   let at = 0;
   const clips = scenes.map((scene, index) => {
     const window = playWindow(scene);
-    const clip = { key: scene.key, index, at, length: window.length, window };
-    at += window.length;
+    const clip = { key: scene.key, index, at, length: playedLength(scene), window };
+    at += clip.length;
     return clip;
   });
   return { clips, total: at };
@@ -195,7 +213,7 @@ export function snapPoints(layout, scenes) {
   layout.clips.forEach((clip) => {
     points.push(clip.at, clip.at + clip.length);
     for (const highlight of scenes[clip.index]?.highlights ?? []) {
-      if (highlight.at_ms >= clip.window.start && highlight.at_ms <= clip.window.end) points.push(clip.at + highlight.at_ms - clip.window.start);
+      if (highlight.at_ms >= clip.window.start && highlight.at_ms <= clip.window.end) points.push(clip.at + playedOffset(scenes[clip.index], highlight.at_ms));
     }
   });
   return points;
