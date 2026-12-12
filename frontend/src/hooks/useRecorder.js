@@ -54,7 +54,7 @@ export default function useRecorder() {
   const [stream, setStream] = useState(null);
   const [take, setTake] = useState(null);
   const [level, setLevel] = useState(0);
-  const refs = useRef({ openId: 0, raw: null, polish: null, blur: null, stream: null, recorder: null, chunks: [], startedAt: 0, timer: null, audio: null, takeUrl: null, mime: null, kind: "audio" });
+  const refs = useRef({ openId: 0, queue: Promise.resolve(), raw: null, polish: null, blur: null, stream: null, recorder: null, chunks: [], startedAt: 0, timer: null, audio: null, takeUrl: null, mime: null, kind: "audio" });
 
   const stopMeter = useCallback(() => {
     const { audio } = refs.current;
@@ -114,18 +114,14 @@ export default function useRecorder() {
     [stopMeter],
   );
 
-  const open = useCallback(
-    async ({ camera, clean = true, polish = false, blur = false }) => {
+  const openNow = useCallback(
+    async ({ camera, clean = true, polish = false, blur = false, autoRetry = false }, mine) => {
       clearTake();
       release();
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
         dispatch({ type: "failed", message: deviceErrorMessage({ name: "unsupported" }) });
         return;
       }
-      // Opens can overlap (a camera switch while the first is still asking). Only the latest one may take effect;
-      // the others give their devices straight back.
-      refs.current.openId += 1;
-      const mine = refs.current.openId;
       dispatch({ type: "ask", camera });
       let media = null;
       let cameraProblem = "";
@@ -181,9 +177,34 @@ export default function useRecorder() {
       setStream(sent);
       startMeter(sent);
       dispatch({ type: "opened", camera: media.getVideoTracks().length > 0, cameraProblem, blurProblem });
+      // A camera can end by itself (another program takes it, the system revokes it, or the device closes while a new
+      // request opens it again). Before a take, ask once more; if it ends again, say so, because the picture would be frozen.
+      const watched = media.getVideoTracks()[0];
+      watched?.addEventListener("ended", () => {
+        if (refs.current.openId !== mine || refs.current.recorder?.state === "recording") return;
+        if (autoRetry) {
+          dispatch({ type: "failed", message: "The camera stopped by itself. Check that no other program is using it, then try again." });
+          return;
+        }
+        setTimeout(() => refs.current.again?.({ camera, clean, polish, blur, autoRetry: true }), 400);
+      });
     },
     [clearTake, release, startMeter],
   );
+  // Asking for devices one request at a time. Two requests at once (a camera switch while the first is still asking) can
+  // make a real camera report "busy" or end a track that was just given. A request that has been replaced by a newer
+  // one before its turn comes does nothing; only the latest one takes effect.
+  const open = useCallback(
+    (options) => {
+      refs.current.openId += 1;
+      const mine = refs.current.openId;
+      const run = refs.current.queue.then(() => (mine === refs.current.openId ? openNow(options, mine) : undefined));
+      refs.current.queue = run.catch(() => {});
+      return run;
+    },
+    [openNow],
+  );
+  refs.current.again = open;
 
   const stop = useCallback(() => {
     const { recorder } = refs.current;
