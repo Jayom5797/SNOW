@@ -1771,3 +1771,6 @@
   .acct-nav__link--secondary:first-of-type, .acct-nav__link:not(.acct-nav__link--secondary) + .acct-nav__link--secondary { margin-left: 8px; }
 }
 .acct--wide { display: block; }
+
+.acct-nav { margin-left: -16px; }
+@media (max-width: 859px) { .acct-nav { margin-left: 0; } }
