@@ -176,6 +176,33 @@ try {
   check("A connection's label is saved", (await diagramRow()).content.edges.some((e) => e.label === "sends rows"));
 
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/stage-edge.png` });
+  // Options float next to a box or connection under the pointer -------------------------------------------------------
+  await page.keyboard.press("Escape");
+  await page.mouse.move(5, 5);
+  const hoverNode = page.locator("[data-testid=studio-stage] .react-flow__node", { hasText: "Upload API" });
+  await hoverNode.hover();
+  const tools = page.getByTestId("hover-tools");
+  await tools.waitFor({ timeout: 5000 });
+  check("Pointing at a box shows its options beside it", (await tools.getByRole("button").allInnerTexts()).join(",").startsWith("Rename,Add code") && (await tools.getAttribute("data-kind")) === "node");
+  const toolsBox = await tools.boundingBox();
+  const nodeBox = await hoverNode.boundingBox();
+  check("The options sit next to the box, not far away", Math.abs(toolsBox.x + toolsBox.width / 2 - (nodeBox.x + nodeBox.width / 2)) < 40 && (toolsBox.y + toolsBox.height <= nodeBox.y + 4 || toolsBox.y >= nodeBox.y + nodeBox.height - 4));
+  await tools.getByRole("button", { name: "Rename" }).click();
+  await page.waitForFunction(() => document.activeElement?.tagName === "INPUT" && document.activeElement.closest(".stage-inspector"), null, { timeout: 3000 }).catch(() => {});
+  check("Rename from the options puts the cursor in the name box", await page.evaluate(() => document.activeElement?.closest(".stage-inspector") !== null && document.activeElement?.tagName === "INPUT"));
+  await page.keyboard.press("Escape");
+  await page.mouse.move(5, 5);
+  await tools.waitFor({ state: "detached", timeout: 3000 });
+  check("The options go away when the pointer leaves", true);
+  const hoverEdge = page.locator("[data-testid=studio-stage] .react-flow__edge").first();
+  // The diagram in this test has boxes laid over its lines, so the pointer is sent to the line itself.
+  const edgeBox = await hoverEdge.boundingBox();
+  await hoverEdge.dispatchEvent("mouseover", { bubbles: true, clientX: edgeBox.x + edgeBox.width / 2, clientY: edgeBox.y + edgeBox.height / 2 });  await page.waitForSelector("[data-testid=hover-tools][data-kind=edge]", { timeout: 5000 });
+  check("Pointing at a connection shows Label and Delete", (await tools.getByRole("button").allInnerTexts()).join(",") === "Label,Delete" && (await tools.getAttribute("data-kind")) === "edge");
+  await hoverEdge.dispatchEvent("mouseout", { bubbles: true });
+  await page.mouse.move(5, 5);
+  await tools.waitFor({ state: "detached", timeout: 3000 });
+
   // Code on a node ------------------------------------------------------------------------------------------
   await page.locator("[data-testid=studio-stage] .react-flow__node", { hasText: "Upload API" }).click();
   await page.getByRole("button", { name: "Add code" }).click();

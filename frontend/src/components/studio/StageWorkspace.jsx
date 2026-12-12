@@ -79,6 +79,19 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const viewport = useRef(null);
   const fitAfterChange = useRef(false);
   const nameInput = useRef(null);
+  const edgeInput = useRef(null);
+  // The options of the box or connection the pointer is over float next to it, so nothing needs to be selected first.
+  const [hover, setHover] = useState(null);
+  const hoverTimer = useRef(null);
+  const showHover = (info) => {
+    clearTimeout(hoverTimer.current);
+    setHover(info);
+  };
+  const hideHover = () => {
+    clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setHover(null), 220);
+  };
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
   const diagramId = scene?.diagram_id ?? null;
   const diagram = useDiagram(diagramId ?? NONE);
   const content = diagram.status === "ready" ? diagram.content : null;
@@ -542,7 +555,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
               </p>
               <label className="stage-field">
                 <span>Label</span>
-                <input type="text" value={edge.label ?? ""} maxLength={TOUR_LIMITS.labelLength} placeholder="For example: sends rows" onChange={(event) => change((current) => renameEdge(current, edge.key, event.target.value), `edge-label:${edge.key}`)} autoComplete="off" disabled={conflict} aria-label="Connection label" />
+                <input ref={edgeInput} type="text" value={edge.label ?? ""} maxLength={TOUR_LIMITS.labelLength} placeholder="For example: sends rows" onChange={(event) => change((current) => renameEdge(current, edge.key, event.target.value), `edge-label:${edge.key}`)} autoComplete="off" disabled={conflict} aria-label="Connection label" />
               </label>
               <div className="stage-field stage-field--row stage-field--end">
                 <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { change((current) => removeEdge(current, edge.key)); setSelected(null); }} disabled={conflict}>
@@ -595,6 +608,19 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             fitView
             fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1.1 }}
             onNodesChange={onNodesChange}
+            onNodeMouseEnter={(event, entered) => {
+              const box = viewport.current?.getBoundingClientRect();
+              const rect = event.currentTarget.getBoundingClientRect();
+              if (box) showHover({ kind: "node", key: entered.id, x: rect.left + rect.width / 2 - box.left, top: rect.top - box.top, bottom: rect.bottom - box.top });
+            }}
+            onNodeMouseLeave={hideHover}
+            onEdgeMouseEnter={(event, entered) => {
+              const box = viewport.current?.getBoundingClientRect();
+              if (box) showHover({ kind: "edge", key: entered.id, x: event.clientX - box.left, top: event.clientY - box.top - 8, bottom: event.clientY - box.top + 8 });
+            }}
+            onEdgeMouseLeave={hideHover}
+            onNodeDragStart={() => setHover(null)}
+            onMoveStart={() => setHover(null)}
             onNodeClick={(_event, clicked) => setSelected({ kind: "node", key: clicked.id })}
             onEdgeClick={(_event, clicked) => setSelected({ kind: "edge", key: clicked.id })}
             onPaneClick={() => setSelected(null)}
@@ -613,6 +639,45 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             <Background />
             <Controls showInteractive={false} />
           </ReactFlow>
+          {hover && !conflict && !(selected?.kind === hover.kind && selected.key === hover.key) ? (() => {
+            const hoveredNode = hover.kind === "node" ? content.nodes.find((item) => item.key === hover.key) : null;
+            const hoveredEdge = hover.kind === "edge" ? content.edges.find((item) => item.key === hover.key) : null;
+            if (!hoveredNode && !hoveredEdge) return null;
+            const below = hover.top < 46;
+            const style = { left: Math.max(8, hover.x), top: below ? hover.bottom + 6 : hover.top - 6, transform: below ? "translate(-50%, 0)" : "translate(-50%, -100%)" };
+            const focusLater = (ref) => setTimeout(() => { ref.current?.focus(); ref.current?.select?.(); }, 60);
+            return (
+              <div className="hover-tools" role="toolbar" aria-label={hoveredNode ? `Options for ${hoveredNode.label}` : "Options for this connection"} style={style} data-testid="hover-tools" data-kind={hover.kind} onMouseEnter={() => showHover(hover)} onMouseLeave={hideHover}>
+                {hoveredNode ? (
+                  <>
+                    <button type="button" className="studio-btn studio-btn--small" onClick={() => { setSelected({ kind: "node", key: hoveredNode.key }); focusLater(nameInput); setHover(null); }}>
+                      Rename
+                    </button>
+                    <button type="button" className="studio-btn studio-btn--small" disabled={hoveredNode.references.length >= TOUR_LIMITS.maxReferencesPerNode} onClick={() => { setSelected({ kind: "node", key: hoveredNode.key }); setPicking(true); setHover(null); }}>
+                      Add code
+                    </button>
+                    {scene.recording ? (
+                      <button type="button" className="studio-btn studio-btn--small" onClick={() => { onHighlight(hoveredNode.key); setHover(null); }} title="Point the narration at this box from the playhead on">
+                        Highlight
+                      </button>
+                    ) : null}
+                    <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { change((current) => removeNode(current, hoveredNode.key)); setSelected(null); setHover(null); }}>
+                      Delete
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="studio-btn studio-btn--small" onClick={() => { setSelected({ kind: "edge", key: hoveredEdge.key }); focusLater(edgeInput); setHover(null); }}>
+                      Label
+                    </button>
+                    <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { change((current) => removeEdge(current, hoveredEdge.key)); setSelected(null); setHover(null); }}>
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })() : null}
           {content.nodes.length === 0 ? (
             <p className="stage__hint" data-testid="canvas-hint">
               Double-click here to add the first box. Drag from a box's dot to another box to connect them.

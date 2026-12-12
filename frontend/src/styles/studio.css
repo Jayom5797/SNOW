@@ -696,3 +696,9 @@
 .player__head-actions .auth-button { display: inline-flex; align-items: center; min-height: 36px; text-decoration: none; }
 @media (max-width: 760px), (pointer: coarse) { .player__head-actions .auth-button { min-height: 44px; } }
 
+
+/* Options that float next to the box or connection under the pointer */
+.stage__viewport { position: relative; }
+.hover-tools { position: absolute; z-index: 20; display: flex; gap: 4px; padding: 4px; border: 1px solid #ffffff2b; border-radius: 8px; background: #1b1a18; box-shadow: 0 8px 24px #0009; white-space: nowrap; }
+.hover-tools .studio-btn { height: 26px; }
+@media (pointer: coarse) { .hover-tools { display: none; } }
