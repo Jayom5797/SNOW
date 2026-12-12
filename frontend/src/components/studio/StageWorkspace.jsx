@@ -12,7 +12,7 @@ import { backend } from "../../lib/backend.js";
 import { loadAllFiles } from "../../pages/RepositoryPage.jsx";
 import ReferencePicker from "../tours/ReferencePicker.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
-import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, setSceneLength, updateLayer } from "../../lib/layers.js";
+import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, setSceneLength, stackingOf, updateLayer } from "../../lib/layers.js";
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
@@ -177,6 +177,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const edge = selected?.kind === "edge" ? content?.edges.find((item) => item.key === selected.key) : null;
   const labelOf = (key) => content?.nodes.find((item) => item.key === key)?.label ?? key;
   const layer = selected?.kind === "layer" ? (scene.layers ?? []).find((item) => item.key === selected.key) : null;
+  const stacking = layer ? stackingOf(scene, layer.key) : null;
   const when = layer ? (layer.start_ms === undefined && layer.end_ms === undefined ? "all scene" : `${layer.start_ms !== undefined ? `from ${formatClock(layer.start_ms)}` : "from the start"}${layer.end_ms !== undefined ? ` to ${formatClock(layer.end_ms)}` : " to the end"}`) : "";
 
   // Pictures: chosen, dropped on the stage, or pasted. Each is uploaded, then laid on the scene.
@@ -476,12 +477,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                     Replace
                   </button>
                 ) : null}
-                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, 1))} disabled={conflict}>
+                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, 1))} disabled={conflict || !stacking.canForward} title={stacking.behind ? "Bring it in front of the diagram" : "Move it one step toward the front"}>
                   Bring forward
                 </button>
-                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, -1))} disabled={conflict}>
+                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, -1))} disabled={conflict || !stacking.canBack} title={stacking.behind ? "Move it one step further back" : "Move it back, and behind the diagram once it is at the bottom"}>
                   Send back
                 </button>
+                <span className="stage-field__note" data-testid="layer-position">{stacking.behind ? "Behind the diagram" : "In front of the diagram"}</span>
                 <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { onScene((current) => removeLayer(current, layer.key)); setSelected(null); }} disabled={conflict}>
                   Delete {layer.kind === "image" ? "picture" : "text"}
                 </button>

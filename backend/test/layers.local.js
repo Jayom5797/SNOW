@@ -197,6 +197,20 @@ try {
   await waitSaved(page);
   layers = await layersInDb();
   check("Send back puts the text layer under the picture", layers[0].kind === "text" && layers[1].kind === "image");
+  // At the bottom of the front group, Send back moves the layer behind the diagram.
+  await page.getByRole("button", { name: "Send back" }).click();
+  await waitSaved(page);
+  layers = await layersInDb();
+  const sentBehind = layers.find((item) => item.kind === "text");
+  check("Send back at the bottom puts the layer behind the diagram", sentBehind.behind === true);
+  check("The inspector says where the layer sits", /Behind the diagram/.test(await page.getByTestId("layer-position").innerText()));
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.getByTestId("monitor").waitFor();
+  check("The preview draws a layer that is behind the diagram under the diagram", (await page.locator("[data-testid=monitor] [data-testid=layers-behind]").count()) === 1 && (await page.locator("[data-testid=monitor] [data-testid=layers]").count()) === 1);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Bring forward" }).click();
+  await waitSaved(page);
+  check("Bring forward brings it back in front", (await layersInDb()).find((item) => item.kind === "text").behind === undefined);
   await page.getByRole("button", { name: "Delete text" }).click();
   await waitSaved(page);
   check("Delete removes the layer", (await layersInDb()).length === 1 && (await page.getByTestId("media-chip").count()) === 1);

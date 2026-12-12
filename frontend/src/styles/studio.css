@@ -259,6 +259,10 @@
 /* Layers: pictures and text over the stage */
 .stage__viewport { container-type: inline-size; }
 .layers { position: absolute; inset: 0; z-index: 7; overflow: hidden; pointer-events: none; }
+/* Pictures and text sent behind the diagram: under it in the monitor, player and export. The diagram canvas has no fill of its own. */
+.layers--behind { z-index: 0; }
+.diagram-preview .react-flow, .stage__viewport .react-flow { background: transparent; }
+.layers[data-editable="true"] .layer[data-behind="true"]::after { content: "behind"; position: absolute; left: 4px; top: 4px; padding: 1px 6px; border-radius: 99px; background: #141413cc; color: #efe9de; font-size: 10px; letter-spacing: 0.02em; pointer-events: none; }
 .layer { position: absolute; max-width: 100%; touch-action: none; user-select: none; }
 .layers[data-editable="true"] .layer { pointer-events: auto; cursor: grab; outline: 1px dashed transparent; }
 .layers[data-editable="true"] .layer:hover { outline-color: #ffffff66; }

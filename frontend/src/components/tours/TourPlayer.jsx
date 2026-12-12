@@ -270,8 +270,9 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
         <div className="player__main">
           <div className="player__stage" tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
             <PresenterFrame layout={scene.layout} face={face}>
+              <StageLayers layers={scene.layers ?? []} where="behind" urls={pictures} ms={hasMedia ? clock.ms : 0} />
               <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
-              <StageLayers layers={scene.layers ?? []} urls={pictures} ms={hasMedia ? clock.ms : 0} />
+              <StageLayers layers={scene.layers ?? []} where="front" urls={pictures} ms={hasMedia ? clock.ms : 0} />
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>
             {captions && caption && hasMedia ? (

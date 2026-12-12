@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { layerVisible } from "../../lib/layers.js";
+import { isBehind, layerVisible } from "../../lib/layers.js";
 
 const MOVE_STEP = 100; // one percent of the stage
 /**
@@ -8,9 +8,11 @@ const MOVE_STEP = 100; // one percent of the stage
  * faded, and a layer can be dragged, resized from its corner, and moved with the arrow keys.
  * Positions are tenths of a percent of the stage, so they look the same at any size.
  */
-export default function StageLayers({ layers = [], urls, ms = null, editable = false, selectedKey = null, onSelect, onMove, onResize }) {
+export default function StageLayers({ layers: all = [], where = "all", urls, ms = null, editable = false, selectedKey = null, onSelect, onMove, onResize }) {
   const box = useRef(null);
   const [drag, setDrag] = useState(null);
+  // `where` picks the layers drawn under the diagram ("behind"), over it ("front"), or all of them (the editing canvas).
+  const layers = where === "all" ? all : all.filter((layer) => isBehind(layer) === (where === "behind"));
   if (layers.length === 0) return null;
 
   function start(event, layer, mode) {
@@ -46,7 +48,7 @@ export default function StageLayers({ layers = [], urls, ms = null, editable = f
   }
 
   return (
-    <div className="layers" ref={box} data-testid="layers" data-editable={editable ? "true" : "false"}>
+    <div className={`layers${where === "behind" ? " layers--behind" : ""}`} ref={box} data-testid={where === "behind" ? "layers-behind" : "layers"} data-editable={editable ? "true" : "false"}>
       {layers.map((layer) => {
         const shown = layerVisible(layer, ms ?? 0);
         if (!editable && !shown) return null;
@@ -64,6 +66,7 @@ export default function StageLayers({ layers = [], urls, ms = null, editable = f
             data-testid={`layer-${layer.key}`}
             data-selected={selectedKey === layer.key ? "true" : "false"}
             data-off={editable && !shown ? "true" : "false"}
+            data-behind={isBehind(layer) ? "true" : undefined}
             style={{ left: `${x / 100}%`, top: `${y / 100}%`, width: `${w / 100}%`, opacity: (layer.opacity ?? 100) / 100 }}
             tabIndex={editable ? 0 : undefined}
             role={editable ? "button" : undefined}

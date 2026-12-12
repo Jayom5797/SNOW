@@ -218,7 +218,7 @@ export const LAYER_KINDS = ["image", "text"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
 export const LAYER_TEXT_STYLES = ["plain", "card", "pill"];
 export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
-const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms"];
+const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms", "behind"];
 
 // Things laid over a scene's diagram: pictures the creator imported, and short pieces of text.
 // Positions and widths are tenths of a percent of the stage (0 to 10000), so they replay at any
@@ -238,6 +238,7 @@ function checkLayers(scene, path, errors) {
     for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {
       if (!isInt(layer[name]) || layer[name] < min || layer[name] > 10000) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "w" ? "width" : name} must be a whole number from ${min} to 10000.` });
     }
+    if (layer.behind !== undefined && typeof layer.behind !== "boolean") errors.push({ path: `${at}.behind`, message: "Behind must be true or false." });
     if (layer.opacity !== undefined && (!isInt(layer.opacity) || layer.opacity < 5 || layer.opacity > 100)) errors.push({ path: `${at}.opacity`, message: "Opacity must be a whole number from 5 to 100." });
     for (const name of ["start_ms", "end_ms"]) {
       if (layer[name] !== undefined && (!isInt(layer[name]) || layer[name] < 0 || layer[name] > TOUR_LIMITS.maxSceneMs)) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "start_ms" ? "start" : "end"} must be a whole number of milliseconds from 0 to ${TOUR_LIMITS.maxSceneMs}.` });

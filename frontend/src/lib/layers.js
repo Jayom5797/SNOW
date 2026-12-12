@@ -79,13 +79,62 @@ export function removeLayer(scene, key) {
 }
 
 /** Moves a layer one step towards the front (+1) or the back (-1). Later layers are drawn on top. */
+/**
+ * The pictures and text of a scene are stacked like this, from the back: the layers marked `behind`, then the diagram, then the
+ * other layers. Inside each group the order of the list is the order of stacking, later is nearer the front.
+ */
+export const isBehind = (layer) => layer.behind === true;
+
+/** What "Send back" and "Bring forward" can do for a layer now, so the buttons can say so. */
+export function stackingOf(scene, key) {
+  const layers = scene.layers ?? [];
+  const layer = layers.find((item) => item.key === key);
+  if (!layer) return { behind: false, canBack: false, canForward: false, position: "front" };
+  const group = layers.filter((item) => isBehind(item) === isBehind(layer));
+  const place = group.indexOf(layer);
+  return {
+    behind: isBehind(layer),
+    canBack: isBehind(layer) ? place > 0 : true, // a front layer at the very bottom goes behind the diagram
+    canForward: isBehind(layer) ? true : place < group.length - 1, // a behind layer at the very top comes in front of the diagram
+    position: isBehind(layer) ? "behind" : "front",
+  };
+}
+
+/**
+ * Moves a layer one step in the stack. Past the bottom of the front group it goes behind the diagram, and past the top of the
+ * behind group it comes in front of the diagram. Returns the scene unchanged when there is nothing to do.
+ * @param {number} direction 1 for "Bring forward", -1 for "Send back"
+ */
 export function reorderLayer(scene, key, direction) {
   const layers = [...(scene.layers ?? [])];
   const index = layers.findIndex((layer) => layer.key === key);
-  const target = index + direction;
-  if (index < 0 || target < 0 || target >= layers.length) return scene;
-  [layers[index], layers[target]] = [layers[target], layers[index]];
-  return { ...scene, layers };
+  if (index < 0) return scene;
+  const layer = layers[index];
+  const same = (item) => isBehind(item) === isBehind(layer);
+  const neighbours = layers.map((item, at) => (same(item) ? at : -1)).filter((at) => at >= 0);
+  const place = neighbours.indexOf(index);
+  const target = place + direction;
+  if (target >= 0 && target < neighbours.length) {
+    const other = neighbours[target];
+    [layers[index], layers[other]] = [layers[other], layers[index]];
+    return { ...scene, layers };
+  }
+  if (direction < 0 && !isBehind(layer)) {
+    // Behind the diagram, directly under it: after the other layers that are behind.
+    layers.splice(index, 1);
+    const lastBehind = layers.reduce((found, item, at) => (isBehind(item) ? at : found), -1);
+    layers.splice(lastBehind + 1, 0, { ...layer, behind: true });
+    return { ...scene, layers };
+  }
+  if (direction > 0 && isBehind(layer)) {
+    // In front of the diagram, directly above it: before the other layers that are in front.
+    const { behind: _behind, ...front } = layer;
+    layers.splice(index, 1);
+    const firstFront = layers.findIndex((item) => !isBehind(item));
+    layers.splice(firstFront < 0 ? layers.length : firstFront, 0, front);
+    return { ...scene, layers };
+  }
+  return scene;
 }
 
 /** Ids of the uploaded pictures a scene uses. */
