@@ -1677,3 +1677,35 @@
   .make-scenes li { flex-direction: column; }
   .make-scenes .auth-button { width: 100%; justify-content: center; }
 }
+
+/* Dashboard (design.md): one next step, the tour to continue, tours with real status, repositories. */
+.home-next { display: grid; grid-template-columns: minmax(0, 1fr) 260px; gap: 32px; margin: 8px 0 24px; padding: 28px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.home-next h2 { margin: 0 0 10px; font-size: 26px; line-height: 1.15; letter-spacing: -0.01em; }
+.home-next p { margin: 0 0 14px; max-width: 56ch; color: var(--color-muted); }
+.home-next__actions, .home-continue__actions { display: flex; flex-wrap: wrap; gap: 10px; margin: 18px 0 0; }
+.home-next .auth-button, .home-continue .auth-button { min-height: 44px; display: inline-flex; align-items: center; }
+.home-steps { margin: 0; padding: 0 0 0 28px; list-style: none; display: grid; align-content: start; gap: 14px; border-left: 1px solid var(--color-line); }
+.home-steps li { display: flex; align-items: center; gap: 10px; color: var(--color-muted); font-size: 14px; }
+.home-steps__mark { display: inline-grid; place-items: center; flex: none; width: 24px; height: 24px; border: 1px solid var(--color-line); border-radius: 50%; font-size: 12px; }
+.home-steps li[data-state="current"] { color: var(--color-text); font-weight: 600; }
+.home-steps li[data-state="current"] .home-steps__mark { border-color: var(--color-flame); color: var(--color-flame); }
+.home-steps li[data-state="done"] { color: var(--color-text); }
+.home-steps li[data-state="done"] .home-steps__mark { background: var(--color-flame); border-color: var(--color-flame); color: var(--color-ink); }
+.home-continue { display: flex; align-items: flex-end; justify-content: space-between; gap: 24px; flex-wrap: wrap; margin: 0 0 32px; padding: 22px 24px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-raise); }
+.home-continue > div { flex: 1 1 320px; min-width: 0; }
+.home-continue h2 { margin: 0 0 8px; font-size: 14px; font-weight: 500; color: var(--color-muted); }
+.home-continue__title { margin: 0 0 4px; font-size: 22px; font-weight: 600; overflow-wrap: anywhere; }
+.home-continue .acct-note { margin: 0 0 12px; }
+.home-bar { height: 6px; border-radius: 3px; background: #efe9de26; overflow: hidden; max-width: 420px; }
+.home-bar span { display: block; height: 100%; background: var(--color-flame); }
+.home-section { margin: 0 0 36px; }
+.home-tours { margin: 0; padding: 0; list-style: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 14px; }
+.home-tours li { display: grid; gap: 6px; align-content: start; padding: 16px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); font-size: 14px; color: var(--color-muted); }
+.home-tours__title { color: var(--color-text); font-size: 17px; font-weight: 600; text-decoration: none; overflow-wrap: anywhere; }
+.home-tours__title:hover { text-decoration: underline; }
+.home-tours__repo { font-size: 13px; overflow-wrap: anywhere; }
+@media (max-width: 760px) {
+  .home-next { grid-template-columns: minmax(0, 1fr); gap: 20px; padding: 20px; }
+  .home-steps { padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--color-line); }
+  .home-continue__actions .auth-button, .home-next__actions .auth-button { flex: 1 1 100%; justify-content: center; }
+}

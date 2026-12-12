@@ -90,7 +90,8 @@ try {
   await page.getByRole("heading", { name: "Dashboard", level: 1 }).waitFor();
   await page.getByText("You haven't imported a repository.").waitFor();
   check("The dashboard shows an honest empty state", true);
-  check("The dashboard account panel shows the email and Verified", (await page.locator(".acct-panel").last().innerText()).includes(user.email) && (await page.getByText("Verified").first().isVisible()));
+  check("The dashboard leads with the next step: import a repository", (await page.locator(".home-next").getByRole("heading", { level: 2 }).innerText()) === "Import a repository");
+  check("Email and Verified are on the profile page, not the dashboard", (await page.locator(".acct-facts").count()) === 0);
   check("The page title names the page", (await page.title()) === "Dashboard | CodeTrail");
 
   // A real repository row appears in the list ---------------------------------------------------
