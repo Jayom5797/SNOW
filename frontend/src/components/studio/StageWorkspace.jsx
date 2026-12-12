@@ -54,7 +54,7 @@ const storedView = () => {
   }
 };
 
-function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled }) {
+function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled, autoRecord = null, onAutoRecord }) {
   const [recordingOpen, setRecordingOpen] = useState(false);
   const [chosenView, setChosenView] = useState(storedView);
   const view = chosenView ?? (scene?.recording ? "preview" : "edit");
@@ -101,6 +101,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     setPicking(false);
     setMessage("");
   }, [scene?.key, diagramId]);
+  // Sent here to record this scene (from Make a video): open the recorder once, after the reset above.
+  useEffect(() => {
+    if (autoRecord && autoRecord === scene?.key) {
+      setRecordingOpen(true);
+      onAutoRecord?.();
+    }
+  }, [autoRecord, scene?.key]);
   // A removed node can't stay selected.
   useEffect(() => {
     if (selected?.kind === "layer") {

@@ -124,9 +124,11 @@ function Studio({ tourId, sceneKey }) {
   const navigate = useNavigate();
   const draft = useDraft(tourId);
   const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
-  const [selectedKey, setSelectedKey] = useState(sceneKey);
+  const [params, setParams] = useSearchParams();
+  // From the Make a video page: ?record=<scene> selects that scene and opens the recorder on it.
+  const recordKey = params.get("record");
+  const [selectedKey, setSelectedKey] = useState(sceneKey ?? recordKey ?? undefined);
   const [leftTab, setLeftTab] = useState("scenes");
-  const [params] = useSearchParams();
   const [rightTab, setRightTab] = useState(params.get("panel") === "publish" ? "publish" : "steps");
   const [drawer, setDrawer] = useState(null);
   // The scene panel and the side panel can be folded away, so the stage gets the room. The choice is remembered.
@@ -465,6 +467,8 @@ function Studio({ tourId, sceneKey }) {
                 segments={extra.segments}
                 playheadMs={heard ?? 0}
                 disabled={conflict}
+                autoRecord={recordKey && selected?.key === recordKey ? recordKey : null}
+                onAutoRecord={() => setParams((current) => { const next = new URLSearchParams(current); next.delete("record"); return next; }, { replace: true })}
                 onScene={(change, group) => selected && changeScene(selected.key, change, group)}
                 onAssign={(diagramId) => selected && changeScene(selected.key, (scene) => ({ ...scene, diagram_id: diagramId, confirmed_revision: null }))}
                 onHighlight={(nodeKey) => selected && changeScene(selected.key, (scene) => ({ ...scene, highlights: addHighlight(scene.highlights ?? [], { at_ms: Math.round(heard ?? 0), nodes: [nodeKey], edges: [] }) }))}

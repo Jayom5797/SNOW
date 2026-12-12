@@ -1,0 +1,249 @@
+// Browser test of "Make a video", LOCAL app only. No AI model is called: a finished storyboard run is put into the
+// database the way the worker leaves it. The page is then used like a creator would: write the brief, read the plan,
+// make it a tour, be sent to record a scene, come back and see progress, and find the share links.
+// Run with the local stack up:  node test/make.local.js
+import { existsSync, readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { chromium } from "playwright-core";
+import { createClient } from "@aws-amplifygen3/backend-client-js";
+import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
+
+const state = JSON.parse(readFileSync(new URL("../../amplify.local.json", import.meta.url), "utf8")).local;
+const url = state?.endpoint;
+const APP = "http://localhost:3000";
+const isLocal = (value) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(value ?? "");
+if (!isLocal(url)) throw new Error("Refusing to run: the backend is not local.");
+const chromePath = [process.env.CHROME_PATH, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((candidate) => candidate && existsSync(candidate));
+if (!chromePath) throw new Error("Chrome was not found. Set CHROME_PATH to its executable.");
+
+process.env.AWS_REGION ??= "us-east-1";
+const admin = createServerAdmin({ baseUrl: `${url}/auth` });
+const service = createClient(url, undefined, { awsCredentialsProvider: async () => ({ accessKeyId: "local", secretAccessKey: "local" }) });
+const run = Date.now();
+const results = [];
+const users = [];
+const consoleErrors = [];
+
+function check(name, pass, detail = "") {
+  results.push({ name, pass });
+  console.log(`${pass ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+}
+const must = (result, what) => {
+  if (result.error) throw new Error(`${what}: ${result.error.message}`);
+  return result.data;
+};
+async function makeUser(label) {
+  const email = `make-${label}-${run}@example.com`;
+  const password = `Make-${run}-${label}`;
+  const { data, error } = await admin.createUser({ email, password, name: `Make ${label}`, data: { emailVerified: true } });
+  if (error) throw new Error(`createUser ${label}: ${error.message}`);
+  const user = { email, password, id: (data.user ?? data).id };
+  users.push(user);
+  return user;
+}
+async function signIn(page, user) {
+  await page.goto(`${APP}/signin`);
+  await page.getByLabel("Email").fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL("**/dashboard");
+}
+
+const ref = (path, start, end, symbol) => ({ path, start_line: start, end_line: end, ...(symbol ? { symbol } : {}) });
+const storyboard = {
+  kind: "storyboard",
+  title: "How an upload becomes a report",
+  scenes: [
+    { layout: "title", seconds: 3, lines: ["Report maker", "Upload a file, get a report"], narration: "This is Report maker. Upload a file and get a report." },
+    { layout: "statement", seconds: 5, lines: ["Cleaning runs in the background", "The API answers at once", "The report appears when it is ready"], narration: "The upload returns at once, and the cleaning happens in the background." },
+    {
+      layout: "diagram",
+      seconds: 8,
+      lines: ["The upload hands rows to the cleaner"],
+      narration: "The upload endpoint hands the rows to the cleaner.",
+      diagram: {
+        name: "Upload to report",
+        nodes: [
+          { id: "upload", label: "Upload endpoint", references: [ref("app/main.py", 3, 5, "app.main.upload")] },
+          { id: "cleaner", label: "Cleaner", references: [ref("app/main.py", 7, 9)] },
+        ],
+        edges: [{ from: "upload", to: "cleaner", label: "rows" }],
+      },
+    },
+    { layout: "end", seconds: 4, lines: ["Report maker", "Upload a file, get a report"], narration: "That is Report maker." },
+  ],
+};
+
+// The summary reads "Loading the scenes..." until the draft arrives, so wait for the sentence that is expected.
+const summaryIs = async (page, text) => page.getByTestId("make-voice-summary").filter({ hasText: text }).waitFor({ timeout: 15000 }).then(() => true, () => false);
+
+const browser = await chromium.launch({ executablePath: chromePath, headless: true });
+try {
+  const user = await makeUser("a");
+  const stranger = await makeUser("b");
+  const repo = must(await service.from("repositories").insert({ owner_id: user.id, github_owner: "make", github_name: `demo-${run}` }).select("id").single(), "repo");
+  const snap = must(await service.from("snapshots").insert({ repository_id: repo.id, owner_id: user.id, commit_sha: "8".repeat(40), status: "ready", file_count: 1, completed_at: new Date().toISOString() }).select("id").single(), "snapshot");
+  must(await service.from("snapshot_files").insert([{ snapshot_id: snap.id, owner_id: user.id, path: "app/main.py", language: "python", support_level: "deep", size_bytes: 100, line_count: 12 }]), "files");
+
+  // A finished run, as the worker leaves it. `suggest` false leaves a run with no plan (it finished with nothing).
+  async function seedRun({ status = "succeeded", goal, withPlan = true, decision = null }) {
+    const job = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status, input: { agent: "tour_builder", mode: "storyboard" }, ...(status === "succeeded" ? { finished_at: new Date().toISOString() } : {}), ...(status === "failed" ? { error: "The model was not reachable." } : {}) }).select("id").single(), "job");
+    const agentRun = must(await service.from("agent_runs").insert({ owner_id: user.id, job_id: job.id, agent: "tour_builder", repository_id: repo.id, snapshot_id: snap.id, goal, model: "us.amazon.nova-pro-v1:0", limits: {}, status: status === "failed" ? "failed" : "succeeded", stop_reason: "finished", step_count: 4, input_tokens: 9000, output_tokens: 1500, cost_estimate: 0.012, summary: "Done.", finished_at: new Date().toISOString() }).select("id").single(), "run");
+    let suggestion = null;
+    if (withPlan) {
+      suggestion = must(await service.from("agent_suggestions").insert({ run_id: agentRun.id, owner_id: user.id, target: "scene", title: storyboard.title, proposal: storyboard, ...(decision ? { status: decision } : {}) }).select("id").single(), "suggestion");
+    }
+    return { job, agentRun, suggestion };
+  }
+  const main = await seedRun({ goal: "A 20 second demo for judges" });
+  const failed = await seedRun({ status: "failed", goal: "A failing run", withPlan: false });
+  const rejected = await seedRun({ goal: "A rejected run", decision: "rejected" });
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+  const page = await context.newPage();
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
+  });
+
+  // Signed out ---------------------------------------------------------------------------------------------------------------
+  await page.goto(`${APP}/make`);
+  await page.waitForURL("**/signin**", { timeout: 15000 }).catch(() => {});
+  check("Signed out, the page sends you to sign in", /\/signin/.test(page.url()), page.url());
+  await page.getByLabel("Email").fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL("**/make");
+  const form = page.getByTestId("make-form");
+  await form.waitFor();
+  check("After signing in, you land back on the page you asked for", /\/make$/.test(page.url()));
+  await page.goto(`${APP}/dashboard`);
+  await page.getByRole("link", { name: "Make a video" }).first().click();
+  await form.waitFor();
+  check("The account menu has a Make a video link that opens the page", /\/make$/.test(page.url()));
+  check("The steps are listed, with the brief as the current one", (await page.locator(".make-steps li").count()) === 4 && (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Brief"));
+  check("It names the repository that is ready to read", (await form.getByLabel("What is the video about?").innerText()).includes(`make/demo-${run}`));
+  check("It says what the helper uses and that you review before anything is made", /only uses facts from your description and the code/.test(await form.innerText()) && /review the plan/.test(await form.innerText()));
+  check("Starting is not possible with an empty brief", await form.getByRole("button", { name: "Start the plan" }).isDisabled());
+  await form.getByLabel("What should the video say?").fill("A short demo");
+  check("The brief counter counts to 800", /12 of 800/.test(await form.innerText()));
+  await form.getByRole("button", { name: "Start the plan" }).click();
+  await page.waitForURL("**/make/*");
+  await page.getByTestId("make-status").waitFor();
+  const started = must(await service.from("jobs").select("input").eq("owner_id", user.id).order("created_at", { ascending: false }).limit(1), "latest job")[0];
+  check("Starting sends a storyboard run with the brief as the goal", started.input.mode === "storyboard" && started.input.goal === "A short demo" && started.input.repository_id === repo.id);
+  check("The next page shows the plan step as the current one", (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Plan"));
+
+  // Runs that did not end in a plan ----------------------------------------------------------------------------------------------
+  await page.goto(`${APP}/make/${failed.job.id}`);
+  await page.getByTestId("make-status").waitFor();
+  check("A failed run says so and offers to start again", /could not finish/.test(await page.getByTestId("make-status").innerText()) && (await page.getByRole("link", { name: "Start again" }).count()) === 1);
+  check("The plan step is marked as needing attention", (await page.locator('.make-steps li[data-state="problem"]').count()) === 1);
+  await page.getByRole("link", { name: "Start again" }).click();
+  await form.waitFor();
+  check("Start again returns to the brief with the repository chosen", /repository=/.test(page.url()) && (await form.getByLabel("What is the video about?").inputValue()) === repo.id);
+  await page.goto(`${APP}/make/${rejected.job.id}`);
+  await page.getByTestId("make-status").waitFor();
+  check("A rejected plan says so and offers to start again", /You rejected that plan/.test(await page.getByTestId("make-status").innerText()) && (await page.getByRole("link", { name: "Start again" }).count()) === 1);
+  await page.goto(`${APP}/make/${randomUUID()}`);
+  await page.getByText(/That video wasn't found/).waitFor({ timeout: 15000 });
+  check("A video that does not exist says so, with a link to start one", (await page.getByRole("link", { name: "Start a new one" }).count()) === 1);
+
+  // Reading the plan, then making it a tour ---------------------------------------------------------------------------------------
+  await page.goto(`${APP}/make/${main.job.id}`);
+  const suggestion = page.getByTestId("suggestion");
+  await suggestion.waitFor();
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/make-plan.png`, fullPage: true });
+  check("The plan is shown as scenes, with the brief above it", (await suggestion.getByTestId("storyboard-scene").count()) === 4 && /Your brief: A 20 second demo for judges/.test(await page.getByTestId("make-brief").innerText()));
+  check("The status says the plan is ready", /The plan is ready/.test(await page.getByTestId("make-status").innerText()));
+  check("Each scene shows the words to say", /The upload endpoint hands the rows to the cleaner/.test(await suggestion.innerText()));
+  check("There is no voice step before the plan is accepted", (await page.getByTestId("make-voice").count()) === 0 && (await page.getByTestId("make-share").count()) === 0);
+  await suggestion.getByRole("button", { name: "Make this a tour" }).click();
+  await page.getByTestId("make-voice").waitFor({ timeout: 20000 });
+  const tours = must(await service.from("tours").select("id,title").eq("owner_id", user.id), "tours");
+  check("Accepting made one tour and opened the voice step", tours.length === 1 && tours[0].title === storyboard.title && (await page.getByTestId("make-share").count()) === 1);
+  const tourId = tours[0].id;
+  check("The voice step lists the four scenes with their words", (await page.locator(".make-scenes li").count()) === 4 && /The upload returns at once/.test(await page.locator(".make-scenes").innerText()));
+  check("It says no scene has your voice yet", (await summaryIs(page, "No scene has your voice yet.")));
+  check("An unrecorded scene shows its card length", /Not recorded, 5 s card/.test(await page.locator(".make-scenes li").nth(1).innerText()));
+  check("The current step is the voice", (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Voice"));
+  check("Accepted plan is remembered in this browser", (await page.evaluate((id) => window.localStorage.getItem(`codetrail.make.tour.${id}`), main.job.id)) === tourId);
+
+  // Recording a scene --------------------------------------------------------------------------------------------------------------
+  const draft = must(await service.from("tour_drafts").select("content").eq("tour_id", tourId).single(), "draft");
+  const scenes = draft.content.scenes;
+  await page.getByRole("link", { name: "Record scene 1" }).first().click();
+  await page.getByTestId("stage-recorder").waitFor({ timeout: 20000 });
+  check("Record scene 1 opens the studio with the recorder on that scene", /\/tours\//.test(page.url()) && (await page.getByTestId("stage-recorder").getAttribute("aria-label")).startsWith("Recording "));
+  check("The address no longer asks to record, so a reload does not open it again", !/record=/.test(page.url()), page.url());
+  check("The recorder shows the script for the scene", (await page.locator("#rec-script").inputValue()).includes("This is Report maker"));
+  await page.goto(`${APP}/make/${main.job.id}`);
+  await page.getByTestId("make-voice").waitFor();
+  await page.getByRole("link", { name: /^Record scene 3/ }).first().click();
+  await page.getByTestId("stage-recorder").waitFor({ timeout: 20000 });
+  check("The link on scene 3 opens the recorder on scene 3", (await page.locator("#rec-script").inputValue()).includes("The upload endpoint hands the rows to the cleaner"));
+
+  // Progress and sharing -----------------------------------------------------------------------------------------------------------
+  const withVoice = (count) => ({ ...draft.content, scenes: scenes.map((scene, index) => (index < count ? { ...scene, recording: { id: randomUUID(), kind: "audio", mime: "audio/webm", duration_ms: 4000 + index * 1000 } } : scene)) });
+  must(await service.from("tour_drafts").update({ content: withVoice(2) }).eq("tour_id", tourId), "two recorded");
+  await page.goto(`${APP}/make/${main.job.id}`);
+  await page.getByTestId("make-voice").waitFor();
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/make-voice.png`, fullPage: true });
+  check("Two recorded scenes read as two of four", (await summaryIs(page, "2 of 4 scenes have your voice.")));
+  check("A recorded scene offers to record again and shows its length", (await page.locator(".make-scenes li").first().innerText()).includes("Recorded, 4 s") && (await page.locator(".make-scenes li").first().getByRole("link").innerText()) === "Record again");
+  check("The main button goes to the first scene without a voice", (await page.getByRole("link", { name: "Record scene 3" }).count()) >= 1);
+  must(await service.from("tour_drafts").update({ content: withVoice(4) }).eq("tour_id", tourId), "all recorded");
+  await page.reload();
+  await page.getByTestId("make-voice").waitFor();
+  check("With every scene recorded the summary says so", (await summaryIs(page, "All 4 scenes have your voice.")));
+  check("Nothing is left to record, and the share step is the current one", (await page.getByRole("link", { name: /^Record scene \d/ }).count()) === 0 && (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Share"));
+  const share = page.getByTestId("make-share");
+  check("Preview, edit and publish links go to the tour", (await share.getByRole("link", { name: "Preview the tour" }).getAttribute("href")) === `/tours/${tourId}/preview` && (await share.getByRole("link", { name: "Edit it in the studio" }).getAttribute("href")) === `/tours/${tourId}` && (await share.getByRole("link", { name: "Publish a link" }).getAttribute("href")) === `/tours/${tourId}?panel=publish`);
+  check("It explains how to get a video file", /export-tour/.test(await share.innerText()));
+  await share.getByRole("link", { name: "Publish a link" }).click();
+  await page.getByRole("tab", { name: /Publish/ }).waitFor({ timeout: 20000 });
+  check("Publish a link opens the studio on the publish panel", (await page.getByRole("tab", { name: /Publish/ }).getAttribute("aria-selected")) === "true");
+
+  // A browser that forgot ------------------------------------------------------------------------------------------------------------
+  await page.goto(`${APP}/make/${main.job.id}`);
+  await page.evaluate((id) => window.localStorage.removeItem(`codetrail.make.tour.${id}`), main.job.id);
+  await page.reload();
+  await page.getByTestId("make-voice").waitFor({ timeout: 20000 });
+  check("With nothing remembered, the tour is found again from its title", (await summaryIs(page, "All 4 scenes have your voice.")));
+
+  // Someone else ----------------------------------------------------------------------------------------------------------------------
+  const other = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
+  await signIn(other, stranger);
+  await other.goto(`${APP}/make/${main.job.id}`);
+  await other.getByText(/That video wasn't found/).waitFor({ timeout: 15000 });
+  check("Another account can't open the video", (await other.getByTestId("make-voice").count()) === 0);
+  await other.goto(`${APP}/make`);
+  await other.getByText(/A video is made from a repository you have imported/).waitFor({ timeout: 15000 });
+  check("An account with no imports is told to import one first", (await other.getByRole("link", { name: "Import a repository on the dashboard" }).count()) === 1);
+
+  // Phone ---------------------------------------------------------------------------------------------------------------------------------
+  const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });
+  const mobile = await phone.newPage();
+  await signIn(mobile, user);
+  await mobile.goto(`${APP}/make/${main.job.id}`);
+  await mobile.getByTestId("make-voice").waitFor({ timeout: 20000 });
+  const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check("On a phone the voice step does not scroll sideways", overflow <= 1, `${overflow}px`);
+  const small = await mobile.evaluate(() => [...document.querySelectorAll(".make-scenes a, .make__links a")].filter((el) => el.getBoundingClientRect().height < 44).length);
+  check("On a phone every record and share button is at least 44 px tall", small === 0, `${small} too small`);
+  await mobile.goto(`${APP}/make`);
+  await mobile.getByTestId("make-form").waitFor();
+  const formOverflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  check("On a phone the brief form does not scroll sideways", formOverflow <= 1, `${formOverflow}px`);
+  await phone.close();
+  check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
+} catch (error) {
+  console.error(error);
+  check("The test ran to the end", false, String(error.message ?? error).slice(0, 200));
+} finally {
+  await browser.close();
+  for (const user of users) await admin.deleteUser({ userId: user.id }).catch(() => {});
+}
+const failed = results.filter((item) => !item.pass);
+console.log(`\n${results.length - failed.length} of ${results.length} checks passed`);
+process.exit(failed.length ? 1 : 0);

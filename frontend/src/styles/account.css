@@ -1649,3 +1649,31 @@
 .sb-scene__lines, .sb-scene__refs { margin: 0; padding-left: 18px; font-size: 14px; }
 .sb-scene__refs { color: var(--color-muted); font-size: 12px; }
 .sb-scene__refs code { margin-right: 6px; }
+
+/* Make a video: brief, plan, voice, share. The step marker uses the flame color for the current step only. */
+.make { display: grid; gap: 24px; margin-top: 8px; }
+.make-steps { margin: 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px 20px; }
+.make-steps li { display: flex; align-items: center; gap: 8px; color: var(--color-muted); font-size: 14px; }
+.make-steps__mark { display: inline-grid; place-items: center; width: 24px; height: 24px; border: 1px solid var(--color-line); border-radius: 50%; font-size: 12px; }
+.make-steps li[data-state="current"] { color: var(--color-text); font-weight: 600; }
+.make-steps li[data-state="current"] .make-steps__mark { border-color: var(--color-flame); color: var(--color-flame); }
+.make-steps li[data-state="done"] { color: var(--color-text); }
+.make-steps li[data-state="done"] .make-steps__mark { background: var(--color-flame); border-color: var(--color-flame); color: var(--color-ink); }
+.make-steps li[data-state="problem"] .make-steps__mark { border-style: dashed; }
+.make__form { display: grid; gap: 16px; max-width: 640px; }
+.make__form textarea { width: 100%; min-height: 140px; resize: vertical; }
+.make__panel { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.make__panel h2 { margin: 0; font-size: 18px; }
+.make__panel p { margin: 0; }
+.make__links { display: flex; flex-wrap: wrap; gap: 10px; }
+.make-scenes { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.make-scenes li { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; padding: 12px 0; border-top: 1px solid var(--color-line); }
+.make-scenes li:first-child { border-top: 0; }
+.make-scenes__state { color: var(--color-muted); font-size: 13px; }
+.make-scenes li[data-recorded="true"] .make-scenes__state { color: var(--color-text); }
+.make-scenes__script { margin: 6px 0 0; color: var(--color-muted); font-size: 14px; max-width: 60ch; }
+.make-scenes .auth-button { flex: none; min-height: 44px; display: inline-flex; align-items: center; }
+@media (max-width: 560px) {
+  .make-scenes li { flex-direction: column; }
+  .make-scenes .auth-button { width: 100%; justify-content: center; }
+}
