@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js";
+import { TOUR_LIMITS, emptyScene, nextKey, presenterFor } from "../../../shared/tour-schema.js";
 import BrandMark from "../components/BrandMark.jsx";
 import { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
 import StageWorkspace from "../components/studio/StageWorkspace.jsx";
@@ -20,6 +20,7 @@ import { SceneWorkflow } from "./SceneEditorPage.jsx";
 import "../styles/studio.css";
 
 const TIMELINE_KEY = "codetrail.studio.timeline";
+const PANELS_KEY = "codetrail.studio.panel";
 const MIN_TIMELINE = 190;
 const clampTimeline = (height) => Math.min(Math.max(height, MIN_TIMELINE), Math.max(MIN_TIMELINE, Math.round(window.innerHeight * 0.5)));
 
@@ -62,11 +63,13 @@ function SaveBanner({ save, problems, onRetry, onReload }) {
 
 const saveText = (save) => ({ saving: "Saving…", dirty: "Unsaved changes", failed: "Not saved", conflict: "Not saved", invalid: "Not saved" })[save] ?? "All changes saved";
 
+// Using a card's own buttons must not choose the card: choosing it reshapes the card under the pointer, and the click is lost.
+const fromActions = (event) => Boolean(event.target.closest?.(".scene-row__actions"));
 function SceneRow({ tourId, scene, diagram, index, count, selected, active, onSelect, onRename, onMove, onDelete, inputRef }) {
   const [confirming, setConfirming] = useState(false);
   const label = scene.title || `Scene ${index + 1}`;
   return (
-    <li className="scene-row" data-selected={selected ? "true" : "false"} aria-current={selected ? "true" : undefined} data-active={active ? "true" : "false"} onFocusCapture={onSelect} onClick={onSelect}>
+    <li className="scene-row" data-selected={selected ? "true" : "false"} aria-current={selected ? "true" : undefined} data-active={active ? "true" : "false"} onFocusCapture={(event) => !fromActions(event) && onSelect()} onClick={(event) => !fromActions(event) && onSelect()}>
       <span className="scene-row__number" aria-hidden="true">
         {index + 1}
       </span>
@@ -76,7 +79,7 @@ function SceneRow({ tourId, scene, diagram, index, count, selected, active, onSe
         </label>
         <input id={`scene-title-${scene.key}`} ref={inputRef} type="text" value={scene.title} maxLength={TOUR_LIMITS.titleLength} onChange={(event) => onRename(event.target.value)} autoComplete="off" />
         <span className="scene-row__meta">
-          <span data-ok={scene.diagram_id && diagram ? "true" : "false"}>{scene.diagram_id ? (diagram ? `Diagram: ${diagram.name} (${describeDiagram(diagram.content)})` : "Diagram not found") : "No diagram yet"}</span>
+          <span data-ok={scene.diagram_id && diagram ? "true" : "false"}>{scene.diagram_id ? (diagram ? `${diagram.name}, ${describeDiagram(diagram.content)}` : "Diagram not found") : "No diagram yet"}</span>
           <span data-ok={scene.recording ? "true" : "false"}>{scene.recording ? "recorded" : "no recording"}</span>
         </span>
       </div>
@@ -85,10 +88,10 @@ function SceneRow({ tourId, scene, diagram, index, count, selected, active, onSe
           Diagram
         </Link>
         <button type="button" className="studio-btn studio-btn--small" onClick={() => onMove(-1)} disabled={index === 0} aria-label={`Move ${label} up`}>
-          Up
+          ↑
         </button>
         <button type="button" className="studio-btn studio-btn--small" onClick={() => onMove(1)} disabled={index === count - 1} aria-label={`Move ${label} down`}>
-          Down
+          ↓
         </button>
         {confirming ? (
           <span className="scene-row__confirm" role="group" aria-label={`Delete ${label}`}>
@@ -121,11 +124,24 @@ function Studio({ tourId, sceneKey }) {
   const navigate = useNavigate();
   const draft = useDraft(tourId);
   const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
-  const [selectedKey, setSelectedKey] = useState(sceneKey);
+  const [params, setParams] = useSearchParams();
+  // From the Make a video page: ?record=<scene> selects that scene and opens the recorder on it.
+  const recordKey = params.get("record");
+  const [selectedKey, setSelectedKey] = useState(sceneKey ?? recordKey ?? undefined);
   const [leftTab, setLeftTab] = useState("scenes");
-  const [params] = useSearchParams();
   const [rightTab, setRightTab] = useState(params.get("panel") === "publish" ? "publish" : "steps");
   const [drawer, setDrawer] = useState(null);
+  // The scene panel and the side panel can be folded away, so the stage gets the room. The choice is remembered.
+  const [leftOpen, setLeftOpen] = useState(() => window.localStorage.getItem(PANELS_KEY + ".left") !== "closed");
+  const [dockOpen, setDockOpen] = useState(() => params.get("panel") === "publish" || (window.localStorage.getItem(PANELS_KEY + ".dock") ?? (window.innerWidth >= 1280 ? "open" : "closed")) === "open");
+  const [live, setLive] = useState(null); // the voice being recorded, drawn on the narration track
+  const [timelineMin, setTimelineMin] = useState(() => window.localStorage.getItem(PANELS_KEY + ".timeline") === "closed");
+  const toggleTimeline = () => {
+    const next = !timelineMin;
+    setTimelineMin(next);
+    window.localStorage.setItem(PANELS_KEY + ".timeline", next ? "closed" : "open");
+  };
+  const rememberPanel = (name, open) => window.localStorage.setItem(`${PANELS_KEY}.${name}`, open ? "open" : "closed");
   const [name, setName] = useState("");
   const [nameMessage, setNameMessage] = useState("");
   const [nameSaved, setNameSaved] = useState(false);
@@ -133,7 +149,7 @@ function Studio({ tourId, sceneKey }) {
   const [timelineHeight, setTimelineHeight] = useState(() => {
     const saved = Number(window.localStorage.getItem(TIMELINE_KEY));
     // A short window gets a shorter timeline, so the stage stays usable.
-    return clampTimeline(Number.isFinite(saved) && saved > 0 ? saved : Math.min(300, Math.round(window.innerHeight * 0.38)));
+    return clampTimeline(Number.isFinite(saved) && saved > 0 ? saved : Math.min(260, Math.round(window.innerHeight * 0.34)));
   });
   const focusKey = useRef(null);
   const inputs = useRef(new Map());
@@ -243,6 +259,17 @@ function Studio({ tourId, sceneKey }) {
   const openPublish = () => {
     setRightTab("publish");
     setDrawer("right");
+    setDockOpen(true);
+  };
+  const toggleLeft = (tab) => {
+    const next = leftOpen && leftTab === tab ? false : true;
+    setLeftTab(tab);
+    setLeftOpen(next);
+    rememberPanel("left", next);
+  };
+  const toggleDock = (open) => {
+    setDockOpen(open);
+    rememberPanel("dock", open);
   };
 
   // The timeline's height is set by dragging its top edge, or with the arrow keys.
@@ -330,13 +357,13 @@ function Studio({ tourId, sceneKey }) {
       ) : null}
       <SaveBanner save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
 
-      <div className="studio-body">
+      <div className="studio-body" data-left={leftOpen ? "open" : "closed"} data-dock={dockOpen && !inScene ? "open" : "closed"}>
         <nav className="studio-rail" aria-label="Editor sections">
-          <button type="button" className="studio-rail__item" aria-pressed={leftTab === "scenes"} onClick={() => setLeftTab("scenes")}>
+          <button type="button" className="studio-rail__item" aria-pressed={leftOpen && leftTab === "scenes"} onClick={() => toggleLeft("scenes")} title={leftOpen && leftTab === "scenes" ? "Hide the scene list" : "Show the scene list"}>
             <Icon><rect x="3" y="5" width="18" height="5" rx="1.5" /><rect x="3" y="14" width="18" height="5" rx="1.5" /></Icon>
             <span>Scenes</span>
           </button>
-          <button type="button" className="studio-rail__item" aria-pressed={leftTab === "diagrams"} onClick={() => setLeftTab("diagrams")}>
+          <button type="button" className="studio-rail__item" aria-pressed={leftOpen && leftTab === "diagrams"} onClick={() => toggleLeft("diagrams")} title={leftOpen && leftTab === "diagrams" ? "Hide the diagram library" : "Show the diagram library"}>
             <Icon><rect x="3" y="3" width="7" height="6" rx="1.5" /><rect x="14" y="15" width="7" height="6" rx="1.5" /><path d="M10 6h4v12" /></Icon>
             <span>Diagrams</span>
           </button>
@@ -431,11 +458,17 @@ function Studio({ tourId, sceneKey }) {
                 index={selected ? scenes.indexOf(selected) : -1}
                 repositoryId={tour.repository_id}
                 library={library}
-                lit={heard && selected ? activeHighlight(selected.highlights, heard) : null}
+                layout={presenterFor(content, selected)}
+                playing={playback.sceneKey === selected?.key && playback.playing}
+                onLive={setLive}
+                sharedWith={scenes.filter((other) => other.key !== selected?.key && selected?.recording && other.recording?.id === selected.recording.id).length}
+                lit={heard !== null && selected ? activeHighlight(selected.highlights, heard) : null}
                 ms={heard}
                 segments={extra.segments}
                 playheadMs={heard ?? 0}
                 disabled={conflict}
+                autoRecord={recordKey && selected?.key === recordKey ? recordKey : null}
+                onAutoRecord={() => setParams((current) => { const next = new URLSearchParams(current); next.delete("record"); return next; }, { replace: true })}
                 onScene={(change, group) => selected && changeScene(selected.key, change, group)}
                 onAssign={(diagramId) => selected && changeScene(selected.key, (scene) => ({ ...scene, diagram_id: diagramId, confirmed_revision: null }))}
                 onHighlight={(nodeKey) => selected && changeScene(selected.key, (scene) => ({ ...scene, highlights: addHighlight(scene.highlights ?? [], { at_ms: Math.round(heard ?? 0), nodes: [nodeKey], edges: [] }) }))}
@@ -453,6 +486,9 @@ function Studio({ tourId, sceneKey }) {
               <button type="button" role="tab" id="tab-publish" aria-selected={rightTab === "publish"} aria-controls="panel-right" onClick={() => setRightTab("publish")}>
                 Publish
               </button>
+              <button type="button" className="studio-tabs__fold" onClick={() => toggleDock(false)} aria-label="Hide the side panel" title="Hide the side panel">
+                <Icon><path d="M9 6l6 6-6 6" /></Icon>
+              </button>
             </div>
             <div className="studio-panel__scroll" role="tabpanel" id="panel-right" aria-labelledby={rightTab === "steps" ? "tab-steps" : "tab-publish"}>
               {rightTab === "steps" ? (
@@ -466,13 +502,21 @@ function Studio({ tourId, sceneKey }) {
             </div>
           </aside>
         ) : null}
+        {!inScene && !dockOpen ? (
+          <button type="button" className="studio-dock-open" onClick={() => toggleDock(true)} aria-label="Show the side panel" title="Show next steps and publishing">
+            <Icon><path d="M15 6l-6 6 6 6" /></Icon>
+          </button>
+        ) : null}
         {drawer ? <button type="button" className="studio-scrim" aria-label="Close the panel" onClick={() => setDrawer(null)} /> : null}
       </div>
 
       {!inScene && scenes.length > 0 ? (
-        <section className="studio-timeline editor__timeline" aria-label="Timeline" style={{ height: timelineHeight }}>
+        <section className="studio-timeline editor__timeline" aria-label="Timeline" data-min={timelineMin ? "true" : "false"} style={timelineMin ? undefined : { height: timelineHeight }}>
+          <button type="button" className="studio-timeline__fold" onClick={toggleTimeline} aria-expanded={!timelineMin} aria-label={timelineMin ? "Show the timeline tracks" : "Minimize the timeline"} title={timelineMin ? "Show the tracks" : "Minimize the timeline"}>
+            <Icon><path d={timelineMin ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} /></Icon>
+          </button>
           <div className="studio-timeline__resize" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline. Use the up and down arrow keys." tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
-          <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} />
+          <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} live={live} />
         </section>
       ) : null}
     </div>

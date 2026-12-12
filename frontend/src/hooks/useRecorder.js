@@ -11,10 +11,35 @@ function limitMs() {
   }
 }
 
+// A voice polish for the take: a high-pass filter below the voice (rumble, desk knocks), a gentle compressor so loud and
+// quiet words sit closer, and a lift in level. It is done in the browser before the recording, and the camera track is untouched.
+function polishVoice(media, holder) {
+  const context = new AudioContext();
+  const source = context.createMediaStreamSource(new MediaStream(media.getAudioTracks()));
+  const highpass = context.createBiquadFilter();
+  highpass.type = "highpass";
+  highpass.frequency.value = 90;
+  const compressor = context.createDynamicsCompressor();
+  compressor.threshold.value = -26;
+  compressor.knee.value = 24;
+  compressor.ratio.value = 3;
+  compressor.attack.value = 0.01;
+  compressor.release.value = 0.2;
+  const lift = context.createGain();
+  lift.gain.value = 1.4;
+  const destination = context.createMediaStreamDestination();
+  source.connect(highpass).connect(compressor).connect(lift).connect(destination);
+  holder.polish = context;
+  return new MediaStream([...media.getVideoTracks(), ...destination.stream.getAudioTracks()]);
+}
+
 /**
  * Records the microphone, and optionally the camera, in the browser.
  *
- *   open({camera})  asks for the devices. `stream` is then available for a self-view.
+ *   open({camera, clean, polish})  asks for the devices. `stream` is then available for a self-view.
+ *                   `clean` (default on) keeps the browser's own noise suppression, echo cancellation and gain control on;
+ *                   off asks for the raw microphone. `polish` (default off) adds a high-pass filter, a gentle compressor and
+ *                   a level lift before the recording, so a quiet or boomy voice comes out even.
  *   record()        starts a take. It stops by itself at the time limit.
  *   stop()          ends the take. `take` then holds { blob, url, mime, kind, durationMs }.
  *   discard()       throws the take away and reopens the devices for another.
@@ -28,7 +53,7 @@ export default function useRecorder() {
   const [stream, setStream] = useState(null);
   const [take, setTake] = useState(null);
   const [level, setLevel] = useState(0);
-  const refs = useRef({ stream: null, recorder: null, chunks: [], startedAt: 0, timer: null, audio: null, takeUrl: null, mime: null, kind: "audio" });
+  const refs = useRef({ openId: 0, raw: null, polish: null, stream: null, recorder: null, chunks: [], startedAt: 0, timer: null, audio: null, takeUrl: null, mime: null, kind: "audio" });
 
   const stopMeter = useCallback(() => {
     const { audio } = refs.current;
@@ -44,7 +69,11 @@ export default function useRecorder() {
     clearInterval(refs.current.timer);
     refs.current.timer = null;
     refs.current.stream?.getTracks().forEach((track) => track.stop());
+    refs.current.raw?.getTracks().forEach((track) => track.stop());
+    refs.current.polish?.close().catch(() => {});
     refs.current.stream = null;
+    refs.current.raw = null;
+    refs.current.polish = null;
     stopMeter();
     setStream(null);
   }, [stopMeter]);
@@ -83,19 +112,24 @@ export default function useRecorder() {
   );
 
   const open = useCallback(
-    async ({ camera }) => {
+    async ({ camera, clean = true, polish = false }) => {
       clearTake();
       release();
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
         dispatch({ type: "failed", message: deviceErrorMessage({ name: "unsupported" }) });
         return;
       }
+      // Opens can overlap (a camera switch while the first is still asking). Only the latest one may take effect;
+      // the others give their devices straight back.
+      refs.current.openId += 1;
+      const mine = refs.current.openId;
       dispatch({ type: "ask", camera });
       let media = null;
       let cameraProblem = "";
+      const audio = clean ? true : { echoCancellation: false, noiseSuppression: false, autoGainControl: false };
       if (camera) {
         try {
-          media = await navigator.mediaDevices.getUserMedia({ audio: true, video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" } });
+          media = await navigator.mediaDevices.getUserMedia({ audio, video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: "user" } });
         } catch (error) {
           // Try without the picture, so a missing or blocked camera still leaves audio.
           cameraProblem = deviceErrorMessage(error, "camera");
@@ -103,15 +137,28 @@ export default function useRecorder() {
       }
       if (!media) {
         try {
-          media = await navigator.mediaDevices.getUserMedia({ audio: true });
+          media = await navigator.mediaDevices.getUserMedia({ audio });
         } catch (error) {
-          dispatch({ type: "failed", message: deviceErrorMessage(error, "microphone") });
+          if (mine === refs.current.openId) dispatch({ type: "failed", message: deviceErrorMessage(error, "microphone") });
           return;
         }
       }
-      refs.current.stream = media;
-      setStream(media);
-      startMeter(media);
+      if (mine !== refs.current.openId) {
+        media.getTracks().forEach((track) => track.stop());
+        return;
+      }
+      refs.current.raw = media;
+      let sent = media;
+      if (polish && window.AudioContext && media.getAudioTracks().length > 0) {
+        try {
+          sent = polishVoice(media, refs.current);
+        } catch {
+          sent = media; // Without the polish the take is still fine.
+        }
+      }
+      refs.current.stream = sent;
+      setStream(sent);
+      startMeter(sent);
       dispatch({ type: "opened", camera: media.getVideoTracks().length > 0, cameraProblem });
     },
     [clearTake, release, startMeter],
@@ -155,7 +202,11 @@ export default function useRecorder() {
       setTake({ blob, url, mime: refs.current.mime, kind: refs.current.kind, durationMs });
       stopMeter();
       refs.current.stream?.getTracks().forEach((track) => track.stop());
+      refs.current.raw?.getTracks().forEach((track) => track.stop());
+      refs.current.polish?.close().catch(() => {});
       refs.current.stream = null;
+      refs.current.raw = null;
+      refs.current.polish = null;
       setStream(null);
       dispatch({ type: "stopped", elapsedMs: durationMs });
     };
@@ -203,6 +254,8 @@ export default function useRecorder() {
       }
       clearInterval(refs.current.timer);
       refs.current.stream?.getTracks().forEach((track) => track.stop());
+      refs.current.raw?.getTracks().forEach((track) => track.stop());
+      refs.current.polish?.close().catch(() => {});
       const { audio } = refs.current;
       if (audio) {
         cancelAnimationFrame(audio.frame);

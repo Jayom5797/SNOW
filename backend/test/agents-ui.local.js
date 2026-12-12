@@ -93,6 +93,7 @@ try {
   await panel.waitFor();
   check("The repository page has a Tour Builder panel that says it can only read and propose", /can only read and propose/.test(await panel.innerText()));
   check("Asking is not possible with an empty goal", await panel.getByRole("button", { name: "Ask the Tour Builder" }).isDisabled());
+  await panel.locator(".agent-recent a").first().waitFor({ timeout: 15000 }).catch(() => {});
   check("Recent runs are listed with a link to each", (await panel.locator(".agent-recent a").count()) === 1);
   await panel.getByLabel("What should the tour explain?").fill("Explain the upload");
   check("The goal counter counts", /18 of 500/.test(await panel.innerText()));

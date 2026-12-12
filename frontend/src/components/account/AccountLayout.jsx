@@ -7,6 +7,7 @@ import PageShell from "../PageShell.jsx";
 
 const LINKS = [
   { to: "/dashboard", label: "Dashboard" },
+  { to: "/make", label: "Make a video" },
   { to: "/tours", label: "Tours" },
   { to: "/diagrams", label: "Diagrams" },
   { to: "/profile", label: "Profile" },

@@ -779,7 +779,38 @@ try {
       made.push({ name: "18-exported-tour", title: "The published tour exported to a real MP4 by `npm run export-tour`", ok: true, extension: "mp4" });
       console.log("  saved: sample/18-exported-tour.mp4");
     } else failures.push(`export: ${(result.stderr || result.stdout || "").trim().split("\n").pop()}`);
-  }} catch (error) {
+  }  // 19. Recording on the stage ----------------------------------------------------------------------------------
+  await feature("19-record-on-the-stage", "Record a scene on the stage: live preview in the middle, your voice on the timeline, save or throw away, then watch it in the preview", async (page) => {
+    const tour = must(await service.from("tours").insert({ owner_id: user.id, repository_id: repo.id, title: "Record here" }).select("id").single(), "stage tour");
+    const diagramRow = must(await service.from("diagrams").insert({ owner_id: user.id, repository_id: repo.id, snapshot_id: snap.id, name: "Upload and clean", content: { nodes: [{ key: "node-1", label: "Upload", x: 0, y: 0, references: [] }, { key: "node-2", label: "Cleaner", x: 260, y: 0, references: [] }], edges: [{ key: "edge-1", from: "node-1", to: "node-2", label: "rows" }] } }).select("id").single(), "stage diagram");
+    must(await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 2, scenes: [{ key: "scene-1", title: "The upload arrives", notes: "", recording: null, diagram_id: diagramRow.id, highlights: [] }] } }), "stage draft");
+    await signIn(page, user);
+    await page.goto(`${APP}/tours/${tour.id}`);
+    await page.getByTestId("studio-stage").waitFor();
+    await beat(page, 2000);
+    await page.getByRole("button", { name: "Record this scene" }).click();
+    const recorder = page.getByTestId("stage-recorder");
+    await recorder.waitFor();
+    await page.waitForFunction(() => [...document.querySelectorAll("[data-testid=stage-recorder] button")].some((b) => b.textContent === "Start recording" && !b.disabled), null, { timeout: 20000 });
+    await beat(page, 1500);
+    await recorder.getByLabel("Camera", { exact: true }).check();
+    await recorder.locator("video").waitFor();
+    await recorder.locator("details.rec-look > summary").click();
+    await recorder.getByLabel("Camera look preset").selectOption("brighter");
+    await beat(page, 2000);
+    await page.mouse.click(5, 5);
+    await page.waitForFunction(() => [...document.querySelectorAll("[data-testid=stage-recorder] button")].some((b) => b.textContent === "Start recording" && !b.disabled), null, { timeout: 20000 });
+    await recorder.getByRole("button", { name: "Start recording" }).click();
+    await page.mouse.move(520, 330, { steps: 20 });
+    await beat(page, 3000);
+    await recorder.getByRole("button", { name: "Stop recording" }).click();
+    await recorder.getByRole("button", { name: "Save this recording" }).waitFor({ timeout: 20000 });
+    await beat(page, 2500);
+    await recorder.getByRole("button", { name: "Save this recording" }).click();
+    await recorder.waitFor({ state: "detached", timeout: 30000 });
+    await page.getByTestId("monitor").waitFor();
+    await beat(page, 3500);
+  });} catch (error) {
   failures.push(`setup: ${String(error.message).split("\n")[0]}`);
 } finally {
   await closeShared().catch((error) => failures.push(`closing the video: ${error.message}`));

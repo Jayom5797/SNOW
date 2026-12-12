@@ -135,7 +135,8 @@ try {
   check("Move up swaps a scene with the one above", (await titles(page)).join("|") === "Upload|Report|Clean the rows");
   await page.getByRole("button", { name: "Move Upload down" }).click();
   await waitSaved(page);
-  check("Move down swaps a scene with the one below", (await titles(page)).join("|") === "Report|Upload|Clean the rows");
+  const afterDown = (await titles(page)).join("|");
+  check("Move down swaps a scene with the one below", afterDown === "Report|Upload|Clean the rows", afterDown);
   check("The new order is what the database holds", (await sceneTitlesInDb(draftId)).join("|") === "Report|Upload|Clean the rows");
 
   // Deleting

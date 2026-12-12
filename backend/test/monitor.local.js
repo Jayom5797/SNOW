@@ -1,0 +1,158 @@
+// Browser test of the stage's preview monitor, LOCAL app only: a recorded scene opens on what a viewer will see
+// (the diagram with the part being discussed lit, the text, the presenter's camera), the Edit view brings back the
+// canvas, the choice is remembered, and a scene with nothing recorded opens on the canvas.
+// Run with the local stack up:  node test/monitor.local.js
+import { existsSync, readFileSync } from "node:fs";
+import { chromium } from "playwright-core";
+import { createClient } from "@aws-amplifygen3/backend-client-js";
+import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
+
+const state = JSON.parse(readFileSync(new URL("../../amplify.local.json", import.meta.url), "utf8")).local;
+const url = state?.endpoint;
+const APP = "http://localhost:3000";
+const isLocal = (value) => /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(value ?? "");
+if (!isLocal(url)) throw new Error("Refusing to run: the backend is not local.");
+const chromePath = [process.env.CHROME_PATH, "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe", "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe", "/usr/bin/google-chrome", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"].find((candidate) => candidate && existsSync(candidate));
+if (!chromePath) throw new Error("Chrome was not found. Set CHROME_PATH to its executable.");
+
+process.env.AWS_REGION ??= "us-east-1";
+const admin = createServerAdmin({ baseUrl: `${url}/auth` });
+const service = createClient(url, undefined, { awsCredentialsProvider: async () => ({ accessKeyId: "local", secretAccessKey: "local" }) });
+const run = Date.now();
+const results = [];
+const users = [];
+const consoleErrors = [];
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+function check(name, pass, detail = "") {
+  results.push({ name, pass });
+  console.log(`${pass ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
+}
+const must = (result, what) => {
+  if (result.error) throw new Error(`${what}: ${result.error.message}`);
+  return result.data;
+};
+async function makeUser(label) {
+  const email = `monitor-${label}-${run}@example.com`;
+  const password = `Monitor-${run}-${label}`;
+  const { data, error } = await admin.createUser({ email, password, name: `Monitor ${label}`, data: { emailVerified: true } });
+  if (error) throw new Error(`createUser ${label}: ${error.message}`);
+  const user = { email, password, id: (data.user ?? data).id };
+  users.push(user);
+  return user;
+}
+async function signIn(page, user) {
+  await page.goto(`${APP}/signin`);
+  await page.getByLabel("Email").fill(user.email);
+  await page.getByLabel("Password", { exact: true }).fill(user.password);
+  await page.getByRole("button", { name: "Sign in", exact: true }).click();
+  await page.waitForURL("**/dashboard");
+}
+const waitSaved = (page) => page.locator(".save-status", { hasText: "All changes saved" }).first().waitFor({ timeout: 20000 });
+
+const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
+try {
+  const user = await makeUser("a");
+  const repo = must(await service.from("repositories").insert({ owner_id: user.id, github_owner: "monitor", github_name: `demo-${run}` }).select("id").single(), "repo");
+  const snap = must(await service.from("snapshots").insert({ repository_id: repo.id, owner_id: user.id, commit_sha: "b".repeat(40), status: "ready", completed_at: new Date().toISOString() }).select("id").single(), "snapshot");
+  const diagram = must(
+    await service.from("diagrams").insert({ owner_id: user.id, repository_id: repo.id, snapshot_id: snap.id, name: "Flow", content: { nodes: [{ key: "node-1", label: "Upload", x: 0, y: 0, references: [] }, { key: "node-2", label: "Clean", x: 260, y: 0, references: [] }], edges: [{ key: "edge-1", from: "node-1", to: "node-2" }] } }).select("id").single(),
+    "diagram",
+  );
+  const tour = must(await service.from("tours").insert({ owner_id: user.id, repository_id: repo.id, title: "Monitor tour" }).select("id").single(), "tour");
+  const scene = (key, title, extra = {}) => ({ key, title, notes: "", recording: null, diagram_id: diagram.id, highlights: [], ...extra });
+  const draft = must(
+    await service.from("tour_drafts").insert({
+      tour_id: tour.id,
+      owner_id: user.id,
+      snapshot_id: snap.id,
+      content: { schema: 2, scenes: [scene("scene-1", "Intro", { highlights: [{ at_ms: 0, nodes: ["node-1"], edges: [] }], layers: [{ key: "layer-1", kind: "text", text: "Hello monitor", size: "large", style: "plain", x: 1000, y: 700, w: 8000 }] }), scene("scene-2", "Second")] },
+    }).select("id").single(),
+    "draft",
+  );
+
+  const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone", "camera"] });
+  const page = await context.newPage();
+  globalThis.__page = page;
+  page.on("pageerror", (error) => consoleErrors.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
+  });
+  await signIn(page, user);
+
+  // Record scene 1 with the camera, so the monitor has a face to show.
+  await page.goto(`${APP}/tours/${tour.id}/scenes/scene-1`);
+  await page.getByRole("button", { name: "Confirm the diagram" }).click();
+  await page.getByTestId("confirmed").waitFor();
+  await page.getByLabel("Audio and camera").check();
+  await page.getByRole("button", { name: "Turn on microphone and camera" }).click();
+  await page.getByRole("button", { name: "Start recording" }).click();
+  await sleep(2500);
+  await page.getByRole("button", { name: "Stop recording" }).click();
+  await page.getByRole("button", { name: "Save this recording" }).click();
+  await page.getByTestId("existing-recording").waitFor({ timeout: 30000 });
+  await waitSaved(page);
+
+  // A recorded scene opens on the monitor -------------------------------------------------------------------------------------
+  await page.goto(`${APP}/tours/${tour.id}`);
+  const monitor = page.getByTestId("monitor");
+  await monitor.waitFor({ timeout: 20000 });
+  check("A recorded scene opens on the preview monitor", (await page.getByRole("button", { name: "Preview", exact: true }).getAttribute("aria-pressed")) === "true");
+  check("The monitor is a 16 by 9 screen", await page.evaluate(() => { const box = document.querySelector(".monitor__screen").getBoundingClientRect(); return Math.abs(box.width / box.height - 16 / 9) < 0.03; }));
+  await page.waitForFunction(() => document.querySelectorAll(".monitor .react-flow__node").length === 2, null, { timeout: 15000 }).catch(() => {});
+  check("It draws the diagram", (await monitor.locator(".react-flow__node").count()) === 2);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/monitor.png` });
+  check("It has no editing canvas controls", (await page.locator("[data-testid=studio-stage] .react-flow__controls").count()) === 0);
+  check("It draws the scene's text", (await monitor.innerText()).includes("Hello monitor"));
+  await monitor.locator("video").waitFor({ timeout: 20000 });
+  check("It shows the presenter's camera", (await monitor.locator("video").getAttribute("src"))?.startsWith("blob:") === true);
+  check("The camera in the monitor makes no sound of its own", await monitor.locator("video").evaluate((video) => video.muted));
+  check("The tools that edit the diagram are not offered in the preview", (await page.getByRole("button", { name: "Add a node" }).count()) === 0 && (await page.getByRole("button", { name: "Add text" }).count()) === 1);
+  await page.waitForFunction(() => document.querySelectorAll(".monitor .react-flow__node.node-dim").length === 1, null, { timeout: 15000 });
+  check("The part being discussed at the playhead is lit and the rest dims", (await monitor.locator(".react-flow__node.node-dim").innerText()).includes("Clean"));
+
+  // The editing canvas comes back, and the choice sticks ---------------------------------------------------------------------------------
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.locator("[data-testid=studio-stage] .react-flow__controls").waitFor();
+  check("Edit brings back the canvas and its tools", (await page.getByRole("button", { name: "Add a node" }).count()) === 1 && (await monitor.count()) === 0);
+  await page.reload();
+  await page.locator("[data-testid=studio-stage] .react-flow__controls").waitFor();
+  check("The choice is remembered after a reload", (await page.getByRole("button", { name: "Edit", exact: true }).getAttribute("aria-pressed")) === "true");
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await monitor.waitFor();
+  check("Preview switches back", (await monitor.count()) === 1);
+
+  // A scene with nothing recorded opens on the canvas when no choice was made ---------------------------------------------------------------
+  await page.evaluate(() => window.localStorage.removeItem("codetrail.studio.monitor"));
+  await page.reload();
+  await monitor.waitFor();
+  await page.locator(".studio-left .scene-row").nth(1).locator(".scene-row__number").click();
+  await page.locator("[data-testid=studio-stage] .react-flow__controls").waitFor();
+  check("A scene with no recording opens on the canvas", (await page.getByRole("button", { name: "Edit", exact: true }).getAttribute("aria-pressed")) === "true");
+
+  // Phone ----------------------------------------------------------------------------------------------------------------------------------
+  const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });
+  const mobile = await phone.newPage();
+  await signIn(mobile, user);
+  await mobile.goto(`${APP}/tours/${tour.id}`);
+  await mobile.getByRole("button", { name: "Preview", exact: true }).waitFor();
+  const small = [];
+  for (const name of ["Preview", "Edit"]) {
+    const box = await mobile.getByRole("button", { name, exact: true }).boundingBox();
+    if (!box || box.height < 43.5) small.push(`${name} ${box?.height}`);
+  }
+  check("On a phone the Preview and Edit buttons are at least 44 px tall", small.length === 0, small.join(", "));
+  check("On a phone nothing scrolls sideways", (await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
+  await phone.close();
+  check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
+} catch (error) {
+  console.error(error);
+  check("The test ran to the end", false, String(error.message ?? error).slice(0, 200));
+  if (globalThis.__page && process.env.SHOTS_DIR) await globalThis.__page.screenshot({ path: `${process.env.SHOTS_DIR}/monitor-failure.png`, fullPage: true }).catch(() => {});
+} finally {
+  await browser.close();
+  for (const user of users) await admin.deleteUser({ userId: user.id }).catch(() => {});
+}
+const failed = results.filter((item) => !item.pass);
+console.log(`\n${results.length - failed.length} of ${results.length} checks passed`);
+process.exit(failed.length ? 1 : 0);

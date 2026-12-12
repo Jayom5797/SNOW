@@ -62,7 +62,7 @@ const storyboard = {
   title: "How an upload becomes a report",
   scenes: [
     { layout: "title", seconds: 3, lines: ["Report maker", "Upload a file, get a report"] },
-    { layout: "statement", seconds: 5, lines: ["Cleaning runs in the background", "The API answers at once", "The report appears when it is ready"] },
+    { layout: "statement", seconds: 5, lines: ["Cleaning runs in the background", "The API answers at once", "The report appears when it is ready"], narration: "The upload returns at once, and the cleaning happens in the background." },
     { layout: "diagram", seconds: 8, lines: ["The upload hands rows to the cleaner"], diagram },
     { layout: "end", seconds: 4, lines: ["Report maker", "Upload a file, get a report"] },
   ],
@@ -111,6 +111,7 @@ try {
   if (process.env.SHOTS_DIR) await first.screenshot({ path: `${process.env.SHOTS_DIR}/storyboard.png` });
   check("The run page shows the storyboard as scenes", (await first.getByTestId("storyboard-scene").count()) === 4);
   check("It says how many scenes and seconds, and that nothing is added until accepted", /4 scenes, 20 seconds/.test(await first.innerText()) && /Nothing is added to your account until you accept it/.test(await first.innerText()));
+  check("A scene shows what the presenter is to say", /says\s+the upload returns at once/i.test(await first.innerText()));
   check("Each scene says its kind, its length and its words", /1\. Title/.test(await first.innerText()) && /8 s/.test(await first.innerText()) && /The API answers at once/.test(await first.innerText()));
   check("A diagram scene draws its diagram and lists the code lines it cites", (await first.locator('[data-layout="diagram"] .react-flow__node').count()) === 2 && /app\/main\.py 3-5/.test(await first.innerText()));
   check("A scene's words are drawn on a small stage, as the player will draw them", (await first.locator('[data-layout="title"] .layer').count()) === 2);
@@ -130,6 +131,7 @@ try {
   check("The diagram scene points at it and the others at nothing", scenes[2].diagram_id === diagrams[0].id && [0, 1, 3].every((i) => scenes[i].diagram_id === null));
   check("The words became text layers, centered for the title", scenes[0].layers.length === 2 && scenes[0].layers.every((layer) => layer.kind === "text" && layer.align === "center") && scenes[1].layers.length === 3);
   const marked = must(await service.from("agent_suggestions").select("status").eq("id", good.id).single(), "suggestion");
+  check("The narration became the scene's script", scenes[1].notes === "The upload returns at once, and the cleaning happens in the background." && scenes[0].notes === "");
   check("The suggestion is marked accepted", marked.status === "accepted");
 
   // The result works as a tour -----------------------------------------------------------------------------------------

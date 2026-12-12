@@ -15,8 +15,12 @@ import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reord
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
+import { faceWidth, nearestSize, presetFace } from "../../lib/face.js";
+import CameraControls from "./CameraControls.jsx";
 import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
 import StageLayers from "./StageLayers.jsx";
+import StageMonitor from "./StageMonitor.jsx";
+import StageRecorder from "./StageRecorder.jsx";
 import SecondsInput from "./SecondsInput.jsx";
 
 const wrap = (diagram) => ({ diagram, highlights: [] });
@@ -38,7 +42,35 @@ function useSnapshotFiles(snapshotId, enabled) {
   return state;
 }
 
-function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segments, playheadMs, onAssign, onHighlight, onScene, disabled }) {
+// The stage shows the monitor (what a viewer sees at the playhead) or the editing canvas. The last choice is remembered;
+// without one, a recorded scene opens on the monitor and a scene with nothing recorded yet opens on the canvas.
+const MONITOR_KEY = "codetrail.studio.monitor";
+const storedView = () => {
+  try {
+    const value = window.localStorage.getItem(MONITOR_KEY);
+    return value === "edit" || value === "preview" ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled, autoRecord = null, onAutoRecord }) {
+  const [recordingOpen, setRecordingOpen] = useState(false);
+  const [chosenView, setChosenView] = useState(storedView);
+  const view = chosenView ?? (scene?.recording ? "preview" : "edit");
+  const chooseView = (next) => {
+    setChosenView(next);
+    try {
+      window.localStorage.setItem(MONITOR_KEY, next);
+    } catch {
+      // The choice just is not remembered.
+    }
+  };
+  const editing = view === "edit";
+  // The camera frame is styling kept with the scene (the scene's own layout, or the tour's). Dragging it merges into one undo step.
+  const setLayout = (next, group = `face:${scene?.key}`) => onScene((current) => ({ ...current, presenter: next }), group);
+  const hasFace = scene?.recording?.kind === "video";
+  const onFace = (patch) => setLayout(patch === null ? { ...presetFace(layout), size: nearestSize(faceWidth(layout)) } : { ...layout, ...patch });
   const flow = useReactFlow();
   const viewport = useRef(null);
   const nameInput = useRef(null);
@@ -62,12 +94,20 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
   const conflict = disabled || diagram.save === "conflict";
   const full = (content?.nodes.length ?? 0) >= TOUR_LIMITS.maxNodesPerScene;
 
-  // Another scene or another diagram starts with nothing selected.
+  // Another scene or another diagram starts with nothing selected, and closes the recorder.
   useEffect(() => {
+    setRecordingOpen(false);
     setSelected(null);
     setPicking(false);
     setMessage("");
   }, [scene?.key, diagramId]);
+  // Sent here to record this scene (from Make a video): open the recorder once, after the reset above.
+  useEffect(() => {
+    if (autoRecord && autoRecord === scene?.key) {
+      setRecordingOpen(true);
+      onAutoRecord?.();
+    }
+  }, [autoRecord, scene?.key]);
   // A removed node can't stay selected.
   useEffect(() => {
     if (selected?.kind === "layer") {
@@ -207,6 +247,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
     addAt(spot.x - 60, spot.y - 20, state.fromNode.id);
   }
   function onKeyDown(event) {
+    if (event.key === "Escape" && selected && !picking) {
+      setSelected(null);
+      return;
+    }
     if ((event.key !== "Delete" && event.key !== "Backspace") || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName) || !selected || conflict) return;
     event.preventDefault();
     if (selected.kind === "layer") onScene((current) => removeLayer(current, selected.key));
@@ -257,36 +301,54 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
   return (
     <div className="stage" data-testid="studio-stage" onKeyDown={onKeyDown}>
       <div className="stage-tools" role="toolbar" aria-label="Diagram tools">
-        {content ? (
+        <div className="stage-mode" role="group" aria-label="Stage view">
+          <button type="button" aria-pressed={!editing} onClick={() => chooseView("preview")} title="What a viewer sees at the playhead">
+            Preview
+          </button>
+          <button type="button" aria-pressed={editing} onClick={() => chooseView("edit")} title="Change the diagram, text and pictures">
+            Edit
+          </button>
+        </div>
+        <button type="button" className="studio-btn studio-btn--small stage-rec-btn" onClick={() => setRecordingOpen(true)} disabled={conflict} aria-label="Record this scene" title="Record your voice, and your camera, over this scene">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" /></svg>
+          Record
+        </button>
+        {!editing && hasFace ? <CameraControls layout={layout} onChange={(next) => setLayout(next, `camera:${scene.key}`)} disabled={conflict} opens="down" /> : null}
+        {content && editing ? (
           <>
-          <button type="button" className="studio-btn studio-btn--primary studio-btn--small" onClick={addInMiddle} disabled={full || conflict} title="Add a node. You can also double-click the canvas.">
+          <button type="button" className="studio-btn studio-btn--primary studio-btn--small" onClick={addInMiddle} disabled={full || conflict} aria-label="Add a node" title="Add a node. You can also double-click the canvas.">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
-            Add a node
+            Node
           </button>
-          <button type="button" className="studio-btn studio-btn--small" onClick={diagram.undo} disabled={!diagram.canUndo || conflict} aria-label="Undo the last diagram change">
-            Undo diagram
+          <button type="button" className="studio-icon-btn stage-tools__icon" onClick={diagram.undo} disabled={!diagram.canUndo || conflict} aria-label="Undo the last diagram change" title="Undo the last diagram change">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" /></svg>
           </button>
-          <button type="button" className="studio-btn studio-btn--small" onClick={diagram.redo} disabled={!diagram.canRedo || conflict} aria-label="Redo the diagram change">
-            Redo diagram
+          <button type="button" className="studio-icon-btn stage-tools__icon" onClick={diagram.redo} disabled={!diagram.canRedo || conflict} aria-label="Redo the diagram change" title="Redo the diagram change">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 14l5-5-5-5M20 9H10a6 6 0 000 12h3" /></svg>
           </button>
-          <span className="stage-tools__hint">Double-click the canvas to add a node. Drag from a node's dot onto empty space to add a connected one.</span>
           <span className="stage-tools__save" data-testid="diagram-save" data-state={diagram.save} role="status">
-            {{ saving: "Saving the diagram…", dirty: "Unsaved diagram changes", failed: "The diagram was not saved", conflict: "The diagram was changed in another tab", invalid: "The diagram has a problem" }[diagram.save] ?? "Diagram saved"}
+            {{ saving: "Saving…", dirty: "Unsaved", failed: "Not saved", conflict: "Changed in another tab", invalid: "Has a problem" }[diagram.save] ?? "Saved"}
           </span>
           <span className="stage-tools__name" title="The diagram this scene shows">
             {diagram.diagram.name}
             {usage > 1 ? ` · shared by ${usage} scenes` : ""}
           </span>
+          <span className="stage-tip">
+            <button type="button" className="studio-icon-btn stage-tools__icon" aria-label="Tips for the canvas" aria-describedby="stage-tip-text">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.5a2.5 2.5 0 114 2c-.9.6-1.5 1.1-1.5 2.2M12 17h.01" /></svg>
+            </button>
+            <span id="stage-tip-text" role="tooltip">Double-click the canvas to add a node. Drag from a node's dot onto empty space to add a connected one. Click a node or a connection to change it.</span>
+          </span>
           </>
         ) : null}
         <span className="stage-tools__sep" aria-hidden="true" />
-        <button type="button" className="studio-btn studio-btn--small" onClick={() => fileInput.current?.click()} disabled={conflict || uploading} title="Add a picture. You can also drop one on the stage or paste it.">
+        <button type="button" className="studio-btn studio-btn--small" onClick={() => fileInput.current?.click()} disabled={conflict || uploading} aria-label="Add image" title="Add a picture. You can also drop one on the stage or paste it.">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.8" /><path d="M21 16l-5-5-9 9" /></svg>
-          {uploading ? "Uploading…" : "Add image"}
+          {uploading ? "Uploading…" : "Image"}
         </button>
-        <button type="button" className="studio-btn studio-btn--small" onClick={addText} disabled={conflict}>
+        <button type="button" className="studio-btn studio-btn--small" onClick={addText} disabled={conflict} aria-label="Add text" title="Add a line of text">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg>
-          Add text
+          Text
         </button>
         <select className="stage-template" value="" onChange={(event) => { if (event.target.value) addTemplate(event.target.value); event.target.value = ""; }} disabled={conflict} aria-label="Add a template" title="Add a ready-made layout to this scene">
           <option value="">Template</option>
@@ -307,8 +369,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
         <input ref={replaceInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Choose a picture to replace this one" onChange={(event) => { if (event.target.files[0]) replacePicture(event.target.files[0]); event.target.value = ""; }} />
       </div>
 
-      {content || layer ? (
+      {editing && (content || layer) ? (
         <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
+          {layer || node || edge ? (
+            <button type="button" className="stage-inspector__close" onClick={() => setSelected(null)} aria-label="Close the properties" title="Close (Escape)">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+            </button>
+          ) : null}
           {layer ? (
             <>
               {layer.kind === "image" ? (
@@ -476,8 +543,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
         </div>
       ) : null}
 
-      <div className="stage__viewport" ref={viewport} onDoubleClick={onDoubleClick} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
-        {content ? (
+      <div className="stage__viewport" ref={viewport} onDoubleClick={editing ? onDoubleClick : undefined} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
+        {!editing ? (
+          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} />
+        ) : content ? (
           <ReactFlow
             nodes={flowNodes}
             edges={flowEdges}
@@ -533,6 +602,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
             {message ? <p role="alert">{message}</p> : null}
           </div>
         )}
+        {editing ? (
         <StageLayers
           layers={scene.layers ?? []}
           urls={urls}
@@ -543,6 +613,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
           onMove={(key, x, y) => onScene((current) => moveLayer(current, key, x, y), `layer-move:${key}`)}
           onResize={(key, w) => onScene((current) => resizeLayer(current, key, w), `layer-size:${key}`)}
         />
+        ) : null}
         {words.length > 0 ? (
           <p className="player__caption stage__caption" data-testid="stage-caption" aria-hidden="true">
             {words.map((word, i) => (
@@ -565,6 +636,24 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
           </div>
         ) : null}
       </div>
+      {recordingOpen ? (
+        <StageRecorder
+          tourId={tourId}
+          scene={scene}
+          diagram={content}
+          layout={layout}
+          sharedWith={sharedWith}
+          onLive={onLive}
+          onLayout={(next) => setLayout(next, `camera:${scene.key}`)}
+          onFace={onFace}
+          onNotes={(notes) => onScene((current) => ({ ...current, notes }), `notes:${scene.key}`)}
+          onClose={() => setRecordingOpen(false)}
+          onSaved={(recording) => {
+            onScene(({ trim: _trim, cuts: _cuts, ...rest }) => ({ ...rest, recording, ...(diagram.diagram?.revision ? { confirmed_revision: diagram.diagram.revision } : {}) }));
+            chooseView("preview");
+          }}
+        />
+      ) : null}
       <div className="stage__bar">
         <strong>
           {index + 1}. {scene.title || "Untitled scene"}

@@ -30,6 +30,7 @@ function SceneThumb({ scene, index }) {
           <li key={i}>{line}</li>
         ))}
       </ul>
+      {scene.narration ? <p className="sb-scene__say"><span>Says</span> {scene.narration}</p> : null}
       {scene.layout === "diagram" && scene.diagram ? (
         <ul className="sb-scene__refs">
           {scene.diagram.nodes.map((node) => (
@@ -49,7 +50,7 @@ function SceneThumb({ scene, index }) {
 }
 
 /** A suggested video: its scenes at a glance, and a button that turns it into a tour you can edit. */
-export default function StoryboardSuggestion({ suggestion, run, onDecide }) {
+export default function StoryboardSuggestion({ suggestion, run, onDecide, onAccepted }) {
   const checked = useMemo(() => checkStoryboard(suggestion.proposal), [suggestion.proposal]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -66,6 +67,7 @@ export default function StoryboardSuggestion({ suggestion, run, onDecide }) {
       setBusy(false);
       return setMessage(result.message);
     }
+    onAccepted?.(result.tourId);
     const decided = await onDecide(suggestion.id, "accepted");
     setBusy(false);
     if (!decided) setMessage("The tour was created, but this suggestion couldn't be marked as accepted. Reload the page.");

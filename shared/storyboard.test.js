@@ -89,6 +89,34 @@ describe("checkStoryboard", () => {
   });
 });
 
+describe("narration", () => {
+  const withNarration = (text, seconds = 5) => {
+    const input = good();
+    input.scenes[1].narration = text;
+    input.scenes[1].seconds = seconds;
+    return input;
+  };
+  it("is kept, tidied, and optional", () => {
+    expect(checkStoryboard(withNarration("  We clean   the rows first. ")).storyboard.scenes[1].narration).toBe("We clean the rows first.");
+    expect(checkStoryboard(good()).storyboard.scenes[1]).not.toHaveProperty("narration");
+  });
+  it("becomes the scene's script (its notes)", () => {
+    const scenes = storyboardToScenes(checkStoryboard(withNarration("We clean the rows first.")).storyboard, [null, null, null, null]);
+    expect(scenes[1].notes).toBe("We clean the rows first.");
+    expect(scenes[0].notes).toBe("");
+    expect(validateTour({ schema: 2, scenes }).ok).toBe(true);
+  });
+  it("is refused when too long, with dashes, or reading out a file path", () => {
+    expect(checkStoryboard(withNarration("x ".repeat(400))).problems.join(" ")).toMatch(/narration is at most 600/);
+    expect(checkStoryboard(withNarration("Fast \u2014 and clean.")).problems.join(" ")).toMatch(/dashes as punctuation in the narration/);
+    expect(checkStoryboard(withNarration("Open app/routers/jobs.py and read it.")).problems.join(" ")).toMatch(/file path aloud/);
+  });
+  it("must be sayable in the time the scene has", () => {
+    const talky = Array.from({ length: 60 }, () => "word").join(" ");
+    expect(checkStoryboard(withNarration(talky, 5)).problems.join(" ")).toMatch(/too many to say in 5 seconds/);
+    expect(checkStoryboard(withNarration(talky, 20)).ok).toBe(true);
+  });
+});
 describe("storyboardToScenes", () => {
   const scenes = () => storyboardToScenes(checkStoryboard(good()).storyboard, [null, null, "11111111-1111-4111-8111-111111111111", null]);
   it("makes scenes that pass the tour format", () => {
