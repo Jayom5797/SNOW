@@ -92,7 +92,7 @@ export default function NextSteps({ tourId, repositoryId, scene, diagram, words,
         ))}
         {scene && cards.length === 0 ? <li className="next-card"><span>This scene is ready.</span></li> : null}
       </ul>
-      {repositoryId ? <AgentPanel repositoryId={repositoryId} /> : null}
+      {repositoryId ? <AgentPanel repositoryId={repositoryId} folded /> : null}
     </div>
   );
 }

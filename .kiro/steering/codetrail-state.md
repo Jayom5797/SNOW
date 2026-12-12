@@ -404,3 +404,7 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 
 - `.kiro/skills/brag-slim/SKILL.md` and `LICENSE` (MIT, Copyright (c) 2026 Shunit Haviv Hakimi) copied from https://github.com/latent-spaces/brag (skills/brag-slim). I read the file first: plain instructions, no install scripts. Not installed with its `npx` installer. Only brag-slim, not the full `/brag` (that needs Hyperframes and bundles music under CC BY 4.0).
 - Use: tell the agent "let's /brag about this" (project) or "/brag-slim https://codetrail.amplify.app" (website). It writes `brag-output/` with a plan, `brag.mp4` (about 20 s), a poster and `share-copy.txt`, using Chrome and ffmpeg on this machine. Costs only agent credits, no AWS. NOT RUN YET. Different job from our own export tool: brag makes a short launch trailer; `export-tour.mjs` turns a narrated tour into a video.
+
+## 43. Update 2026-12-12: the studio is being made compact, then a real editor
+
+- Done (local): compact pass, see tasks.md 36a. Found: `font: 500 13px/1 inherit` is invalid CSS and was dropped, so buttons, inputs and selects used the browser's font. Fixed with `var(--st-font)` (Inter Tight). The rest of the plan is in tasks.md 36b to 38: preview monitor in the middle, recording on the same page, minimize buttons, voice and camera enhancers, the Start flow, and the creator's own voice (needs a decision: cost, consent, a third-party service).

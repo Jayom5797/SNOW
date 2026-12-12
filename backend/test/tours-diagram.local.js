@@ -277,8 +277,8 @@ try {
   await page.getByTestId("usage").waitFor();
   check("The editor warns that changes apply to every scene", (await page.getByTestId("usage").innerText()).includes("Used in 2 scenes. Changes here apply to every scene that uses it."));
   await page.goto(`${APP}/tours/${tour.id}`);
-  await page.getByText(/Diagram: Upload and cleaning flow \(1 node, 0 connections\)/).first().waitFor();
-  check("The tour lists the diagram name on each scene that uses it", (await page.getByText(/Diagram: Upload and cleaning flow/).count()) === 2);
+  await page.getByText(/Upload and cleaning flow, 1 node, 0 connections/).first().waitFor();
+  check("The tour lists the diagram name on each scene that uses it", (await page.getByText(/Upload and cleaning flow, 1 node/).count()) === 2);
 
   // A private copy for one scene --------------------------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}/scenes/scene-2`);

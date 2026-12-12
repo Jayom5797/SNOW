@@ -9,7 +9,18 @@ const STATUS = { running: "Working", succeeded: "Finished", stopped: "Stopped at
 const when = new Intl.DateTimeFormat("en-US", { dateStyle: "medium", timeStyle: "short" });
 
 // Starts a Tour Builder run on a repository and lists the recent ones.
-export default function AgentPanel({ repositoryId }) {
+// In the studio's side panel (`folded`) each helper is a closed section that opens on a click. On the repository page they are open.
+function Fold({ folded, title, children }) {
+  return folded ? (
+    <details className="agent-fold">
+      <summary>{title}</summary>
+      <div>{children}</div>
+    </details>
+  ) : (
+    <>{children}</>
+  );
+}
+export default function AgentPanel({ repositoryId, folded = false }) {
   const navigate = useNavigate();
   const [goal, setGoal] = useState("");
   const [brief, setBrief] = useState("");
@@ -51,8 +62,9 @@ export default function AgentPanel({ repositoryId }) {
     navigate(`/agent-runs/${answer.data.id}`);
   }
   return (
-    <section className="agent-panel" aria-labelledby="agent-title" data-testid="agent-panel">
-      <h3 id="agent-title">Tour Builder</h3>
+    <section className={`agent-panel${folded ? " agent-panel--folded" : ""}`} aria-labelledby="agent-title" data-testid="agent-panel">
+      <Fold folded={folded} title="Tour Builder">
+      <h3 id="agent-title" className={folded ? "visually-hidden" : undefined}>Tour Builder</h3>
       <p className="acct-note">An AI helper reads this import and proposes a diagram with exact code references. It can only read and propose. Nothing is added to your diagrams until you accept it. A run takes a few minutes, and you can start up to 10 a day.</p>
       <form onSubmit={start}>
         <div className="auth-field">
@@ -66,7 +78,9 @@ export default function AgentPanel({ repositoryId }) {
           {busy ? "Starting..." : "Ask the Tour Builder"}
         </button>
       </form>
-      <h3 id="storyboard-title">Video storyboard</h3>
+      </Fold>
+      <Fold folded={folded} title="Video storyboard">
+      <h3 id="storyboard-title" className={folded ? "visually-hidden" : undefined}>Video storyboard</h3>
       <p className="acct-note">Describe a short video about this repository, for a demo or a launch. The helper reads the code and plans scenes made of text cards and diagrams. It only uses facts from your description and the code, so write any numbers or names you want in it yourself. You review the plan, and accepting makes a normal tour you can edit, narrate and export.</p>
       <form onSubmit={startStoryboard} aria-labelledby="storyboard-title" data-testid="storyboard-form">
         <div className="auth-field">
@@ -80,6 +94,7 @@ export default function AgentPanel({ repositoryId }) {
           {busy ? "Starting..." : "Ask for a storyboard"}
         </button>
       </form>
+      </Fold>
       {error ? (
         <p className="auth-message auth-message--error" role="alert">
           {error}

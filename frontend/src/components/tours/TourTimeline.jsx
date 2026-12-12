@@ -62,6 +62,7 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
   const [note, setNote] = useState("");
   const [element, setElement] = useState(null);
   const [media, setMedia] = useState({ status: "none" });
+  const hasLayers = scenes.some((scene) => (scene.layers ?? []).length > 0);
   const [shownTracks, setShownTracks] = useState({ highlights: true, captions: true, media: true, narration: true });
   const [muted, setMuted] = useState(false);
 
@@ -267,18 +268,18 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
           {formatClock(playheadMs)} <i>/</i> {formatClock(layout.total)}
         </span>
         <span className="timeline__sep" aria-hidden="true" />
-        <button type="button" className="tl-btn" onClick={split} disabled={!markable || !insideWindow} title="Cut the selected scene in two at the playhead">
+        <button type="button" className="tl-btn" onClick={split} disabled={!markable || !insideWindow} aria-label="Split at playhead" title="Split at playhead: cut the selected scene in two">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M7 7l5 4M17 7l-5 4" /></svg>
-          Split at playhead
+          Split
         </button>
-        <button type="button" className="tl-btn" onClick={markStart} disabled={!markable} title="Start the selected scene at the playhead">
-          Start scene here
+        <button type="button" className="tl-btn" onClick={markStart} disabled={!markable} aria-label="Start scene here" title="Start scene here: the selected scene begins at the playhead">
+          Start here
         </button>
-        <button type="button" className="tl-btn" onClick={markEnd} disabled={!markable} title="End the selected scene at the playhead">
-          End scene here
+        <button type="button" className="tl-btn" onClick={markEnd} disabled={!markable} aria-label="End scene here" title="End scene here: the selected scene ends at the playhead">
+          End here
         </button>
-        <button type="button" className="tl-btn" onClick={() => changeSelected(resetTrim, null, "Trim removed. The whole recording plays.")} disabled={disabled || !trimmed} title="Play the whole recording again">
-          Reset trim
+        <button type="button" className="tl-btn" onClick={() => changeSelected(resetTrim, null, "Trim removed. The whole recording plays.")} disabled={disabled || !trimmed} aria-label="Reset trim" title="Reset trim: play the whole recording again">
+          Reset
         </button>
         {ready ? (
           <span className="timeline__source" title="Where the playhead is in the whole recording of the selected scene">
@@ -296,7 +297,7 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
           <button type="button" className="tl-btn tl-btn--icon" onClick={() => setScale((value) => Math.min(MAX_SCALE, Math.round(value * 1.5)))} aria-label="Zoom in" disabled={scale >= MAX_SCALE}>
             +
           </button>
-          <button type="button" className="tl-btn" onClick={() => box.current && setScale(Math.round(fitScale(layout.total, box.current.clientWidth - 24 - GUTTER)))}>
+          <button type="button" className="tl-btn" onClick={() => box.current && setScale(Math.round(fitScale(layout.total, box.current.clientWidth - 24 - GUTTER)))} title="Fit the whole tour in the window">
             Fit
           </button>
         </span>
@@ -313,7 +314,7 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
             <span>Scenes</span>
           </div>
           {TRACKS.map((track) => (
-            <div key={track.id} className="timeline__gutter-row" data-track={track.id} data-hidden={shownTracks[track.id] ? "false" : "true"}>
+            <div key={track.id} className="timeline__gutter-row" data-track={track.id} data-hidden={shownTracks[track.id] ? "false" : "true"} data-empty={track.id === "media" && !hasLayers ? "true" : "false"}>
               <span>{track.label}</span>
               <button type="button" aria-pressed={shownTracks[track.id]} aria-label={`${shownTracks[track.id] ? "Hide" : "Show"} the ${track.label.toLowerCase()} track`} onClick={() => setShownTracks((current) => ({ ...current, [track.id]: !current[track.id] }))}>
                 <EyeIcon on={shownTracks[track.id]} />
@@ -402,7 +403,7 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
             })}
           </ol>
           {TRACKS.map((track) => (
-            <div key={track.id} className={`timeline__lane timeline__lane--${track.id}`} data-track={track.id} data-hidden={shownTracks[track.id] ? "false" : "true"} data-testid={`lane-${track.id}`} aria-hidden="true">
+            <div key={track.id} className={`timeline__lane timeline__lane--${track.id}`} data-track={track.id} data-hidden={shownTracks[track.id] ? "false" : "true"} data-empty={track.id === "media" && !hasLayers ? "true" : "false"} data-testid={`lane-${track.id}`} aria-hidden="true">
               {shownTracks[track.id]
                 ? layout.clips.map((clip) => {
                     const scene = scenes[clip.index];

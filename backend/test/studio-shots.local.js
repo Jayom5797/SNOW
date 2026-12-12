@@ -127,7 +127,7 @@ try {
   const current = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content;
   must(await service.from("tour_drafts").update({ content: { ...current, scenes: current.scenes.map((scene) => (scene.key === "scene-1" ? { ...scene, highlights: [{ at_ms: 950, nodes: ["node-1"], edges: [] }, { at_ms: 3250, nodes: ["node-2"], edges: [] }], cuts: [{ start_ms: 2950, end_ms: 3450 }] } : scene)) } }).eq("id", draft.id), "scene");
   const out = process.env.SHOTS_DIR;
-  for (const [name, w, h] of [["studio-1920", 1920, 1080], ["studio-1280", 1280, 720], ["studio-1024", 1024, 520], ["studio-phone", 360, 740]]) {
+  for (const [name, w, h] of [["studio-1920", 1920, 1080], ["studio-1366", 1366, 640], ["studio-1092", 1092, 600], ["studio-1024", 1024, 520], ["studio-phone", 360, 740]]) {
     const shot = await browser.newPage({ viewport: { width: w, height: h } });
     await shot.goto(`${APP}/signin`);
     await shot.getByLabel("Email").fill(user.email);
@@ -143,6 +143,12 @@ try {
       await shot.waitForTimeout(400);
       await shot.screenshot({ path: `${out}/${name}-scenes.png` });
       await shot.mouse.click(340, 400);
+    }
+    if (w >= 1000) {
+      await shot.locator("[data-testid=studio-stage] .react-flow__node").first().click();
+      await shot.waitForTimeout(500);
+      await shot.screenshot({ path: `${out}/${name}-props.png` });
+      await shot.keyboard.press("Escape");
     }
     if (w >= 1000 && w < 1200) {
       await shot.getByRole("button", { name: "Show suggestions and publishing" }).click();
