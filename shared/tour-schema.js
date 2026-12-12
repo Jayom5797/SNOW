@@ -59,6 +59,8 @@ export const PRESENTER_OPTIONS = {
 // How the camera picture is adjusted when it is shown. 100 leaves a setting alone. It is styling, like the face layout: the
 // recording is never changed, so the look can be changed again at any time, and the video export has it too.
 export const LOOK_RANGE = { min: 50, max: 150 };
+// A camera placed by hand: x, y and w are tenths of a percent of the stage (0 to 10000). The width is 5% to 60% of the stage.
+export const FACE_RANGE = { minW: 500, maxW: 6000 };
 export const DEFAULT_PRESENTER = { shape: "round", corner: "bottom-right", size: "medium", mirror: true };
 export const RECORDING_KINDS = ["audio", "video", "ai"];
 const KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -186,7 +188,14 @@ function checkPresenter(value, path, errors) {
     errors.push({ path, message: "The face layout must be an object." });
     return;
   }
-  checkKeys(value, ["shape", "corner", "size", "mirror", "look"], path, errors);
+  checkKeys(value, ["shape", "corner", "size", "mirror", "look", "x", "y", "w"], path, errors);
+  // A free camera has all three of x, y and w (tenths of a percent of the stage). Without them it sits in its corner at its size.
+  const free = ["x", "y", "w"].filter((name) => value[name] !== undefined);
+  if (free.length > 0 && free.length < 3) errors.push({ path, message: "A freely placed camera needs x, y and w together." });
+  for (const name of free) {
+    const [min, max] = name === "w" ? [FACE_RANGE.minW, FACE_RANGE.maxW] : [0, 10000];
+    if (!isInt(value[name]) || value[name] < min || value[name] > max) errors.push({ path: `${path}.${name}`, message: `The camera's ${name === "w" ? "width" : name} must be a whole number from ${min} to ${max}.` });
+  }
   if (value.look !== undefined) {
     if (!isObject(value.look)) errors.push({ path: `${path}.look`, message: "The camera look must be an object." });
     else {

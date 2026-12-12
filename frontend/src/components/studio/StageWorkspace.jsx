@@ -15,7 +15,8 @@ import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reord
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
-import { withLook } from "../../lib/look.js";
+import { faceWidth, nearestSize, presetFace } from "../../lib/face.js";
+import CameraControls from "./CameraControls.jsx";
 import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
 import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
@@ -66,6 +67,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     }
   };
   const editing = view === "edit";
+  // The camera frame is styling kept with the scene (the scene's own layout, or the tour's). Dragging it merges into one undo step.
+  const setLayout = (next, group = `face:${scene?.key}`) => onScene((current) => ({ ...current, presenter: next }), group);
+  const hasFace = scene?.recording?.kind === "video";
+  const onFace = (patch) => setLayout(patch === null ? { ...presetFace(layout), size: nearestSize(faceWidth(layout)) } : { ...layout, ...patch });
   const flow = useReactFlow();
   const viewport = useRef(null);
   const nameInput = useRef(null);
@@ -301,6 +306,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" /></svg>
           Record
         </button>
+        {!editing && hasFace ? <CameraControls layout={layout} onChange={(next) => setLayout(next, `camera:${scene.key}`)} disabled={conflict} opens="down" /> : null}
         {content && editing ? (
           <>
           <button type="button" className="studio-btn studio-btn--primary studio-btn--small" onClick={addInMiddle} disabled={full || conflict} aria-label="Add a node" title="Add a node. You can also double-click the canvas.">
@@ -532,7 +538,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
 
       <div className="stage__viewport" ref={viewport} onDoubleClick={editing ? onDoubleClick : undefined} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
         {!editing ? (
-          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} />
+          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} />
         ) : content ? (
           <ReactFlow
             nodes={flowNodes}
@@ -631,7 +637,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           layout={layout}
           sharedWith={sharedWith}
           onLive={onLive}
-          onLook={(look) => onScene((current) => ({ ...current, presenter: withLook(current.presenter ?? layout, look) }))}
+          onLayout={(next) => setLayout(next, `camera:${scene.key}`)}
+          onFace={onFace}
           onClose={() => setRecordingOpen(false)}
           onSaved={(recording) => {
             onScene(({ trim: _trim, cuts: _cuts, ...rest }) => ({ ...rest, recording, ...(diagram.diagram?.revision ? { confirmed_revision: diagram.diagram.revision } : {}) }));

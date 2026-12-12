@@ -112,7 +112,7 @@ try {
   await page.waitForFunction(() => [...document.querySelectorAll("[data-testid=stage-recorder] button")].some((b) => b.textContent === "Start recording" && !b.disabled), null, { timeout: 20000 });
 
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/recorder-ready.png` });
-  await recorder.getByText("Camera look").click();
+  await recorder.locator("details.rec-look > summary").click();
   await recorder.getByLabel("Camera look preset").selectOption("brighter");
   await waitSaved(page);
   check("A camera look is stored with the scene's face layout", (await sceneInDb("scene-1")).presenter?.look?.brightness === 114);

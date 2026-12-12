@@ -50,13 +50,13 @@ function useMonitorFace(scene, ms, playing) {
  * discussed lit, the text and pictures, the presenter's camera in the chosen corner. It is a 16 by 9 screen
  * centred in the stage, like the monitor of a video editor. Nothing here can be changed; the Edit view is for that.
  */
-export default function StageMonitor({ scene, diagram, layout, lit, ms, playing, urls }) {
+export default function StageMonitor({ scene, diagram, layout, lit, ms, playing, urls, onFace = null }) {
   const face = useMonitorFace(scene, ms, playing);
   const layers = scene.layers ?? [];
   return (
     <div className="monitor" data-testid="monitor">
       <div className="monitor__screen">
-        <PresenterFrame layout={layout} face={face}>
+        <PresenterFrame layout={layout} face={face} onFace={onFace}>
           <DiagramPreview diagram={diagram} highlight={lit} label={scene.title || "Scene"} quiet={layers.length > 0} />
           <StageLayers layers={layers} urls={urls} ms={ms ?? 0} />
         </PresenterFrame>

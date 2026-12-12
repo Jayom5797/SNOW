@@ -795,7 +795,7 @@ try {
     await beat(page, 1500);
     await recorder.getByLabel("Camera", { exact: true }).check();
     await recorder.locator("video").waitFor();
-    await recorder.getByText("Camera look").click();
+    await recorder.locator("details.rec-look > summary").click();
     await recorder.getByLabel("Camera look preset").selectOption("brighter");
     await beat(page, 2000);
     await page.mouse.click(5, 5);

@@ -4,7 +4,7 @@ import { apiFetch } from "../../lib/api.js";
 import { PEN_COLORS, createAnnotationRecorder, sanitizeAnnotations } from "../../lib/annotations.js";
 import { backend } from "../../lib/backend.js";
 import { MAX_RECORD_MS, formatClock } from "../../lib/recorder.js";
-import { LOOK_PRESETS, normalizeLook, presetOf } from "../../lib/look.js";
+import CameraControls from "./CameraControls.jsx";
 import { deleteRecording, saveRecording } from "../../lib/recordings.js";
 import AnnotationCapture from "../tours/AnnotationCapture.jsx";
 import DiagramPreview from "../tours/DiagramPreview.jsx";
@@ -44,7 +44,7 @@ function Toggle({ label, hint, checked, onChange, disabled }) {
  *
  * `onSaved(recording)` puts the recording on the scene. `onLive({ active, elapsedMs, samples })` lets the timeline draw the voice.
  */
-export default function StageRecorder({ tourId, scene, diagram, layout, sharedWith = 0, onSaved, onClose, onLive, onLook }) {
+export default function StageRecorder({ tourId, scene, diagram, layout, sharedWith = 0, onSaved, onClose, onLive, onLayout, onFace }) {
   const recorder = useRecorder();
   const { state, stream, take, level } = recorder;
   const [settings, setSettings] = useState(loadSettings);
@@ -64,7 +64,6 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
     }
     return next;
   };
-  const look = normalizeLook(layout?.look);
 
   // Open the devices when the recorder opens, and again when the camera or the voice options change before a take.
   useEffect(() => {
@@ -149,7 +148,7 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
         ) : (
           <div className="monitor">
             <div className="monitor__screen">
-              <PresenterFrame layout={layout} face={face}>
+              <PresenterFrame layout={layout} face={face} onFace={face ? onFace : null}>
                 <DiagramPreview diagram={diagram} label={scene.title || "Scene"} />
                 {settings.pointing && live ? <AnnotationCapture recorder={annotations.current} getElapsedMs={recorder.getElapsedMs} recording={state.phase === "recording"} tool={tool} color={color} /> : null}
               </PresenterFrame>
@@ -192,30 +191,7 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
               <Toggle label="Clean up my voice" hint="The browser's noise suppression, echo cancellation and level control" checked={settings.clean} onChange={(clean) => change({ clean })} disabled={state.phase === "recording" || busy} />
               <Toggle label="Even out my voice" hint="Cuts low rumble, evens loud and quiet words, lifts the level" checked={settings.polish} onChange={(polish) => change({ polish })} disabled={state.phase === "recording" || busy} />
               <Toggle label="Pointer and pen" hint="Show viewers your mouse pointer, clicks and drawing" checked={settings.pointing} onChange={(pointing) => change({ pointing })} disabled={state.phase === "recording"} />
-              {settings.camera ? (
-                <details className="rec-look">
-                  <summary>Camera look</summary>
-                  <div className="rec-look__panel">
-                    <label>
-                      <span>Preset</span>
-                      <select value={presetOf(look)} onChange={(event) => { const preset = LOOK_PRESETS.find((item) => item.id === event.target.value); if (preset) onLook?.(preset.look); }} aria-label="Camera look preset">
-                        {presetOf(look) === "custom" ? <option value="custom">Custom</option> : null}
-                        {LOOK_PRESETS.map((item) => (
-                          <option key={item.id} value={item.id}>
-                            {item.name}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    {[["brightness", "Brightness"], ["contrast", "Contrast"], ["saturation", "Colour"]].map(([name, label]) => (
-                      <label key={name}>
-                        <span>{label}</span>
-                        <input type="range" min="50" max="150" step="2" value={look[name]} onChange={(event) => onLook?.({ ...look, [name]: Number(event.target.value) })} aria-label={label} />
-                      </label>
-                    ))}
-                  </div>
-                </details>
-              ) : null}
+              {settings.camera ? <CameraControls layout={layout} onChange={(next) => onLayout?.(next)} opens="up" /> : null}
               {settings.pointing ? (
                 <span className="rec-tools">
                   <button type="button" aria-pressed={tool === "pointer"} onClick={() => setTool("pointer")}>Pointer</button>
