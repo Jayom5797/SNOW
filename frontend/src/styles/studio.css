@@ -657,3 +657,12 @@
 .board .react-flow__edge-path { stroke: #8d887e; stroke-width: 2; }
 .board .react-flow__node { border-radius: 12px; }
 @media (max-width: 760px), (pointer: coarse) { .board__bar .studio-btn--small { height: 44px; } .board__tip { margin-left: 0; } }
+
+/* Lighting looks: soft overlays on the camera picture, clipped by the frame's shape. */
+.stage__face { isolation: isolate; }
+.stage--side .stage__face { position: relative; }
+.stage__light { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
+.rec-look__note { margin: 0; max-width: 28ch; font-size: 11px; line-height: 1.35; color: var(--st-muted, #8d887e); }
+.rec-select { display: inline-flex; align-items: center; gap: 6px; }
+.rec-select select { height: 24px; border-radius: 6px; border: 1px solid #ffffff2b; background: var(--st-panel, #1b1a18); color: inherit; font: var(--st-font); font-size: 12px; }
+@media (max-width: 760px), (pointer: coarse) { .rec-select select { height: 44px; } }

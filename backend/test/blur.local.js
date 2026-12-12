@@ -76,6 +76,27 @@ const detail = (page) =>
     return total / frames;
   });
 
+// The average brightness and the average red and blue of the self-view right now, from a small copy of it.
+const colour = (page) =>
+  page.evaluate(async () => {
+    const video = document.querySelector('[data-testid="stage-recorder"] video[aria-label^="Your camera"]');
+    if (!video || !video.videoWidth) return null;
+    const canvas = Object.assign(document.createElement("canvas"), { width: 64, height: 36 });
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const total = { r: 0, g: 0, b: 0 };
+    for (let f = 0; f < 4; f += 1) {
+      context.drawImage(video, 0, 0, 64, 36);
+      const { data } = context.getImageData(0, 0, 64, 36);
+      for (let i = 0; i < data.length; i += 4) {
+        total.r += data[i];
+        total.g += data[i + 1];
+        total.b += data[i + 2];
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const n = 4 * 64 * 36;
+    return { r: total.r / n, g: total.g / n, b: total.b / n, luma: (total.r * 0.3 + total.g * 0.59 + total.b * 0.11) / n };
+  });
 const browser = await chromium.launch({ executablePath: chromePath, headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream", "--autoplay-policy=no-user-gesture-required"] });
 try {
   const user = await makeUser("a");
@@ -162,7 +183,28 @@ try {
   await sleep(1500);
   const again = await detail(page);
   check("Turning it off returns the plain camera", again !== null && blurred !== null && again > blurred * 1.05, `${again?.toFixed(2)} against ${blurred?.toFixed(2)}`);
-  check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
+  // Studio looks: a dark room with a rim light, and a golden silhouette. They need the person finder, like the blur ----------------------------
+  const lookPanel = page.getByTestId("stage-recorder");
+  await lookPanel.getByLabel("Blur my background").uncheck();
+  await lookPanel.getByLabel("Studio light").selectOption("none");
+  await sleep(2500);
+  const normal = await colour(page);
+  check("While a studio look is chosen the blur switch is off and cannot be used", await (async () => { await lookPanel.getByLabel("Studio light").selectOption("rim"); return lookPanel.getByLabel("Blur my background").isDisabled(); })());
+  await page.waitForFunction(() => /fake/i.test(document.querySelector('[data-testid="stage-recorder"] video[aria-label^="Your camera"]')?.srcObject?.getVideoTracks?.()[0]?.label ?? "x") === false, null, { timeout: 60000 }).catch(() => {});
+  await sleep(2000);
+  const rimmed = await colour(page);
+  check("Rim light: the room goes almost black", normal && rimmed && rimmed.luma < normal.luma * 0.55, `${rimmed?.luma?.toFixed(1)} against ${normal?.luma?.toFixed(1)}`);
+  check("Rim light starts without an error message", (await page.getByTestId("blur-problem").count()) === 0);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/studio-rim.png` });
+  await lookPanel.getByLabel("Studio light").selectOption("silhouette");
+  await sleep(4500);
+  const gold = await colour(page);
+  check("Golden silhouette: the picture turns warm, with more red than blue", gold && gold.r > gold.b * 1.25, `r ${gold?.r?.toFixed(0)} b ${gold?.b?.toFixed(0)}`);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/studio-silhouette.png` });
+  await lookPanel.getByLabel("Studio light").selectOption("none");
+  await sleep(2500);
+  const back = await colour(page);
+  check("None returns the plain camera", back && normal && Math.abs(back.luma - normal.luma) < normal.luma * 0.5, `${back?.luma?.toFixed(1)} against ${normal?.luma?.toFixed(1)}`);  check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 } catch (error) {
   console.error(error);
   check("The test ran to the end", false, String(error.message ?? error).slice(0, 220));

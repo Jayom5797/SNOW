@@ -115,7 +115,7 @@ export default function useRecorder() {
   );
 
   const openNow = useCallback(
-    async ({ camera, clean = true, polish = false, blur = false, autoRetry = false }, mine) => {
+    async ({ camera, clean = true, polish = false, blur = false, studio = "none", autoRetry = false }, mine) => {
       clearTake();
       release();
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -151,9 +151,11 @@ export default function useRecorder() {
       // the plain camera is used and the state says why, so the take is never lost to a missing model.
       let videoTracks = media.getVideoTracks();
       let blurProblem = "";
-      if (blur && videoTracks.length > 0) {
+      // A studio look (rim light, golden silhouette) uses the same person finder as the blur, and replaces it.
+      const effect = studio !== "none" ? studio : blur ? "blur" : null;
+      if (effect && videoTracks.length > 0) {
         try {
-          const blurred = await startBackgroundBlur(videoTracks[0]);
+          const blurred = await startBackgroundBlur(videoTracks[0], { mode: effect });
           if (mine !== refs.current.openId) {
             blurred.stop();
             media.getTracks().forEach((track) => track.stop());
@@ -162,7 +164,7 @@ export default function useRecorder() {
           refs.current.blur = blurred;
           videoTracks = [blurred.track];
         } catch (error) {
-          blurProblem = `The background blur could not start (${String(error?.message ?? error).slice(0, 120)}).`;
+          blurProblem = `The ${effect === "blur" ? "background blur" : "studio light"} could not start (${String(error?.message ?? error).slice(0, 120)}).`;
         }
       }
       let sent = refs.current.blur ? new MediaStream([...videoTracks, ...media.getAudioTracks()]) : media;
@@ -186,7 +188,7 @@ export default function useRecorder() {
           dispatch({ type: "failed", message: "The camera stopped by itself. Check that no other program is using it, then try again." });
           return;
         }
-        setTimeout(() => refs.current.again?.({ camera, clean, polish, blur, autoRetry: true }), 400);
+        setTimeout(() => refs.current.again?.({ camera, clean, polish, blur, studio, autoRetry: true }), 400);
       });
     },
     [clearTake, release, startMeter],

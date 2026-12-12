@@ -12,7 +12,7 @@
 // `onFace(patch)` is called with the new layout fields, and `onFace(null)` asks for the preset corner again.
 import { useRef, useState } from "react";
 import { boxFromRects, isFree, placeFace, resizeFace } from "../../lib/face.js";
-import { faceFilter } from "../../lib/look.js";
+import { faceFilterFor, lightLayers } from "../../lib/light.js";
 
 const STEP = 100; // a tenth of a percent of the stage times 100: one percent per arrow key press
 
@@ -70,7 +70,8 @@ export default function PresenterFrame({ layout, face = null, onFace = null, chi
     onFace({ x: next.x, y: next.y, w: next.w });
   }
 
-  const filter = faceFilter(layout.look);
+  const filter = faceFilterFor(layout);
+  const overlays = lightLayers(layout);
   const style = {
     ...(filter ? { "--face-filter": filter } : {}),
     ...(free ? { left: `${layout.x / 100}%`, top: `${layout.y / 100}%`, width: `${layout.w / 100}%`, right: "auto", bottom: "auto", minWidth: 0, margin: 0 } : {}),
@@ -100,6 +101,9 @@ export default function PresenterFrame({ layout, face = null, onFace = null, chi
             : {})}
         >
           {face}
+          {overlays.map((layer, index) => (
+            <span key={index} className="stage__light" data-testid="face-light" aria-hidden="true" style={layer} />
+          ))}
           {editable ? <span className="stage__face-handle" data-testid="face-handle" onPointerDown={(event) => begin(event, "resize")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} aria-hidden="true" /> : null}
         </div>
       ) : null}

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { outputSize, personAlpha, pickPersonMask } from "./blur.js";
+import { STUDIO, STUDIO_MODES, outputSize, personAlpha, pickPersonMask, studioShifts } from "./blur.js";
 
 describe("personAlpha", () => {
   it("treats low probability as background, high as person, and ramps between", () => {
@@ -41,5 +41,23 @@ describe("outputSize", () => {
   it("keeps the camera's shape and caps the width", () => {
     expect(outputSize(1920, 1080)).toEqual({ width: 960, height: 540 });
     expect(outputSize(640, 480)).toEqual({ width: 640, height: 480 });
+  });
+});
+
+describe("the studio looks", () => {
+  it("are a rim light and a golden silhouette", () => {
+    expect(STUDIO_MODES).toEqual(["rim", "silhouette"]);
+    expect(STUDIO.silhouette.darken).toBeGreaterThan(STUDIO.rim.darken);
+  });
+  it("find the edge by moving the person: right and top for the rim, all four sides for the silhouette", () => {
+    expect(studioShifts("rim", 960)).toEqual([[-9, 0], [0, 9]]);
+    expect(studioShifts("silhouette", 960)).toHaveLength(4);
+    expect(studioShifts("silhouette", 960).map(([dx, dy]) => `${Math.sign(dx)}${Math.sign(dy)}`).sort()).toEqual(["-10", "01", "0-1", "10"].sort());
+  });
+  it("move by at least two pixels, even for a small picture", () => {
+    expect(studioShifts("rim", 100)[0][0]).toBe(-2);
+  });
+  it("have no edges for the plain blur", () => {
+    expect(studioShifts("blur", 960)).toEqual([]);
   });
 });

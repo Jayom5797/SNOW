@@ -59,6 +59,8 @@ export const PRESENTER_OPTIONS = {
 // How the camera picture is adjusted when it is shown. 100 leaves a setting alone. It is styling, like the face layout: the
 // recording is never changed, so the look can be changed again at any time, and the video export has it too.
 export const LOOK_RANGE = { min: 50, max: 150 };
+// A lighting look is a named set of overlays on the camera picture (see frontend/src/lib/light.js). Only the name is stored.
+export const LIGHT_IDS = ["window", "warm", "neon", "night", "green", "golden"];
 // A camera placed by hand: x, y and w are tenths of a percent of the stage (0 to 10000). The width is 5% to 60% of the stage.
 export const FACE_RANGE = { minW: 500, maxW: 6000 };
 export const DEFAULT_PRESENTER = { shape: "round", corner: "bottom-right", size: "medium", mirror: true };
@@ -188,7 +190,8 @@ function checkPresenter(value, path, errors) {
     errors.push({ path, message: "The face layout must be an object." });
     return;
   }
-  checkKeys(value, ["shape", "corner", "size", "mirror", "look", "x", "y", "w"], path, errors);
+  checkKeys(value, ["shape", "corner", "size", "mirror", "look", "light", "x", "y", "w"], path, errors);
+  if (value.light !== undefined && !LIGHT_IDS.includes(value.light)) errors.push({ path: `${path}.light`, message: `The lighting look must be one of: ${LIGHT_IDS.join(", ")}.` });
   // A free camera has all three of x, y and w (tenths of a percent of the stage). Without them it sits in its corner at its size.
   const free = ["x", "y", "w"].filter((name) => value[name] !== undefined);
   if (free.length > 0 && free.length < 3) errors.push({ path, message: "A freely placed camera needs x, y and w together." });
