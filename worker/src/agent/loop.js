@@ -19,6 +19,12 @@ export const DEFAULT_LIMITS = { maxSteps: 20, maxTokens: 200_000, maxMillis: 5 *
 // Prices in USD per 1,000 tokens, for the cost estimate only.
 export const PRICES = {
   "us.amazon.nova-pro-v1:0": { input: 0.0008, output: 0.0032 },
+  // Anthropic's published prices (platform.claude.com pricing page, prompts up to 100,000 tokens). Bedrock sets its own
+  // prices, so these are a guide until the first bill shows the real line.
+  "us.anthropic.claude-haiku-4-5-20251001-v1:0": { input: 0.001, output: 0.005 },
+  "us.anthropic.claude-sonnet-4-6": { input: 0.003, output: 0.015 },
+  "us.anthropic.claude-haiku-5-5": { input: 0.0001, output: 0.0005 },
+  "us.anthropic.claude-sonnet-5-5": { input: 0.002, output: 0.01 },
 };
 
 export function estimateCost(model, inputTokens, outputTokens) {
@@ -39,6 +45,9 @@ export function asData(toolName, text, maxChars) {
 }
 
 const MODEL_ATTEMPTS = 3;
+// A model that is sent the same refusal again and again (a quote that never matches, a tool that does not exist) is stuck. After this many
+// tool calls in a row that all failed, the run stops, so a stuck model costs a few cents and not the whole token limit.
+export const MAX_FAILED_IN_A_ROW = 5;
 // Amazon's guidance for tool use with Nova is greedy decoding: topK 1 next to temperature 0.
 const greedyFields = (model) => (/nova/i.test(model) ? { additionalModelRequestFields: { inferenceConfig: { topK: 1 } } } : {});
 
@@ -62,6 +71,7 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
   const toolConfig = { tools: tools.map((tool) => ({ toolSpec: { name: tool.name, description: tool.description, inputSchema: { json: tool.schema } } })) };
   const messages = [{ role: "user", content: [{ text: goal }] }];
   let steps = 0;
+  let failedInARow = 0;
   let inputTokens = 0;
   let outputTokens = 0;
   let text = "";
@@ -107,6 +117,7 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
     }
 
     const results = [];
+    let stuck = false;
     for (const call of calls) {
       if (await isCancelled()) return done("cancelled");
       const tool = byName.get(call.name);
@@ -124,9 +135,12 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
           output = `The tool failed: ${String(error?.message ?? error).slice(0, 500)}`;
         }
       }
+      failedInARow = isError ? failedInARow + 1 : 0;
+      if (failedInARow >= MAX_FAILED_IN_A_ROW) stuck = true;
       await onStep({ kind: "tool", step: steps, tool: call.name, input: JSON.stringify(call.input ?? {}), output: String(output ?? ""), isError, latencyMs: now() - ranAt });
       results.push({ toolResult: { toolUseId: call.toolUseId, content: [{ text: asData(call.name, output, max.maxToolResultChars) }], status: isError ? "error" : "success" } });
     }
     messages.push({ role: "user", content: results });
+    if (stuck) return done("stuck");
   }
 }

@@ -11,11 +11,12 @@ import { createTourBuilderTools } from "./tools.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const GOAL_MAX = 500;
 export const STORYBOARD_GOAL_MAX = 800;
-const STATUS_FOR = { finished: "succeeded", step_limit: "stopped", token_limit: "stopped", time_limit: "stopped", cancelled: "cancelled", error: "failed" };
+const STATUS_FOR = { finished: "succeeded", step_limit: "stopped", token_limit: "stopped", time_limit: "stopped", stuck: "stopped", cancelled: "cancelled", error: "failed" };
 const STOP_SENTENCE = {
   step_limit: "The agent used all of its steps before it finished.",
   token_limit: "The agent reached its size limit before it finished.",
   time_limit: "The agent ran out of time before it finished.",
+  stuck: "The agent kept sending answers that failed the checks, so the run was stopped early.",
 };
 const clip = (text, length) => String(text ?? "").slice(0, length);
 
