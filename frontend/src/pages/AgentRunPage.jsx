@@ -11,6 +11,7 @@ const STOP_TEXT = {
   finished: "The Tour Builder finished.",
   step_limit: "It stopped at its limit of 20 steps.",
   token_limit: "It stopped at its limit on how much text it may read and write.",
+  stuck: "It kept sending answers that failed the checks, so it was stopped early to save cost. Try again, or word the goal more simply.",
   time_limit: "It stopped at its time limit of 5 minutes.",
   cancelled: "You cancelled this run.",
   error: "It stopped because of an error.",

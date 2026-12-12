@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LIMITS, asData, estimateCost, runAgentLoop } from "../src/agent/loop.js";
+import { DEFAULT_LIMITS, MAX_FAILED_IN_A_ROW, asData, estimateCost, runAgentLoop } from "../src/agent/loop.js";
 
 const say = (text, usage = { inputTokens: 100, outputTokens: 20 }, stopReason = "end_turn") => ({ output: { message: { role: "assistant", content: [{ text }] } }, stopReason, usage });
 const ask = (...calls) => ({ output: { message: { role: "assistant", content: calls.map(([name, input], i) => ({ toolUse: { toolUseId: `t${i}`, name, input } })) } }, stopReason: "tool_use", usage: { inputTokens: 100, outputTokens: 20 } });
@@ -115,6 +115,22 @@ describe("runAgentLoop", () => {
     const result = await runAgentLoop(base({ converse, limits: { maxSteps: 3 } }));
     expect(result).toMatchObject({ stopReason: "step_limit", steps: 3 });
     expect(requests).toHaveLength(3);
+  });
+
+  it("stops early when every tool call in a row fails, so a stuck model costs little", async () => {
+    const failing = { ...echo, run: () => { throw new Error("The quote is not in those lines."); } };
+    const { converse, requests } = scripted(Array.from({ length: 12 }, () => ask(["echo", {}])));
+    const result = await runAgentLoop(base({ converse, tools: [failing], limits: { maxSteps: 20 } }));
+    expect(result.stopReason).toBe("stuck");
+    expect(requests).toHaveLength(MAX_FAILED_IN_A_ROW);
+  });
+
+  it("does not count failures that are separated by a tool call that worked", async () => {
+    let calls = 0;
+    const flaky = { ...echo, run: () => { calls += 1; if (calls % 3 !== 0) throw new Error("no"); return "fine"; } };
+    const { converse } = scripted([...Array.from({ length: 8 }, () => ask(["echo", {}])), say("done")]);
+    const result = await runAgentLoop(base({ converse, tools: [flaky], limits: { maxSteps: 20 } }));
+    expect(result.stopReason).toBe("finished");
   });
 
   it("stops at the token limit, adding input and output over the whole run", async () => {

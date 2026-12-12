@@ -45,6 +45,9 @@ export function asData(toolName, text, maxChars) {
 }
 
 const MODEL_ATTEMPTS = 3;
+// A model that is sent the same refusal again and again (a quote that never matches, a tool that does not exist) is stuck. After this many
+// tool calls in a row that all failed, the run stops, so a stuck model costs a few cents and not the whole token limit.
+export const MAX_FAILED_IN_A_ROW = 5;
 // Amazon's guidance for tool use with Nova is greedy decoding: topK 1 next to temperature 0.
 const greedyFields = (model) => (/nova/i.test(model) ? { additionalModelRequestFields: { inferenceConfig: { topK: 1 } } } : {});
 
@@ -68,6 +71,7 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
   const toolConfig = { tools: tools.map((tool) => ({ toolSpec: { name: tool.name, description: tool.description, inputSchema: { json: tool.schema } } })) };
   const messages = [{ role: "user", content: [{ text: goal }] }];
   let steps = 0;
+  let failedInARow = 0;
   let inputTokens = 0;
   let outputTokens = 0;
   let text = "";
@@ -113,6 +117,7 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
     }
 
     const results = [];
+    let stuck = false;
     for (const call of calls) {
       if (await isCancelled()) return done("cancelled");
       const tool = byName.get(call.name);
@@ -130,9 +135,12 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
           output = `The tool failed: ${String(error?.message ?? error).slice(0, 500)}`;
         }
       }
+      failedInARow = isError ? failedInARow + 1 : 0;
+      if (failedInARow >= MAX_FAILED_IN_A_ROW) stuck = true;
       await onStep({ kind: "tool", step: steps, tool: call.name, input: JSON.stringify(call.input ?? {}), output: String(output ?? ""), isError, latencyMs: now() - ranAt });
       results.push({ toolResult: { toolUseId: call.toolUseId, content: [{ text: asData(call.name, output, max.maxToolResultChars) }], status: isError ? "error" : "success" } });
     }
     messages.push({ role: "user", content: results });
+    if (stuck) return done("stuck");
   }
 }
