@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import useTranscript from "../../hooks/useTranscript.js";
 import { formatClock } from "../../lib/recorder.js";
+import Orb from "../ui/Orb.jsx";
 
 const MAX_SEGMENT_LENGTH = 2000;
 
@@ -87,8 +88,11 @@ export default function TranscriptPanel({ recordingId, autoStart = false }) {
       ) : null}
       {transcript.phase === "starting" || transcript.phase === "working" ? (
         <div role="status" aria-busy="true">
-          <p>
-            {transcript.message || "Working"} ({transcript.progress}%)
+          <p className="orb-line">
+            <Orb state="listening" size={20} label="Writing the transcript" decorative />
+            <span>
+              {transcript.message || "Working"} ({transcript.progress}%)
+            </span>
           </p>
           <progress max="100" value={transcript.progress} aria-label="Transcript progress" />
         </div>

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Access-rule tests for publishing against the LOCAL Amplify backend.
 // Run with the local stack up: `aws amplifygen3 local run`, then `npm run test:versions -w backend`.
 // It checks what the owner, another user and a signed-out visitor can do with tour versions:
@@ -22,7 +23,7 @@ function check(name, pass, detail = "") {
 }
 async function makeUser(label) {
   const email = `versions-${label}-${run}@example.test`;
-  const password = `Versions-test-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Versions ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   createdUsers.push(data.user ?? data);

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the tour timeline (trim, split, reorder) and undo and redo, LOCAL app only.
 // Run with the local stack up (`aws amplifygen3 local run`):  node test/timeline.local.js
 //
@@ -38,7 +39,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `player-${label}-${run}@example.com`;
-  const password = `Player-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Player ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
@@ -147,7 +148,7 @@ try {
   await page.getByLabel("Title of scene 1").focus();
   await page.getByText("1. Upload").waitFor();
   check("Focusing a scene in the list selects it on the stage and on the timeline", (await page.getByTestId("clip-scene-1").getAttribute("aria-current")) === "true");
-  check("The editor sections rail has its links", (await page.getByRole("navigation", { name: "Editor sections" }).getByRole("button").count()) === 2);
+  check("The editor sections rail has its links (scenes, board, diagrams)", (await page.getByRole("navigation", { name: "Editor sections" }).getByRole("button").count()) === 3);
   check("Open this scene goes to the scene page", (await stage.getByRole("link", { name: "Open this scene" }).getAttribute("href")) === `/tours/${tour.id}/scenes/scene-1`);
   const clipBox = async (key) => page.getByTestId(`clip-${key}`).boundingBox();
   const b1 = await clipBox("scene-1");
@@ -296,7 +297,7 @@ try {
   const firstKey = fresh.scenes[0].key;
   const shortened = { ...fresh, scenes: fresh.scenes.map((x) => (x.key === firstKey ? { ...x, trim: { start_ms: 1000, end_ms: 3000 } } : x)) };
   must(await service.from("tour_drafts").update({ content: shortened }).eq("id", draft.id), "trim in db");
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   await page.waitForFunction(() => document.querySelector("audio, video")?.readyState >= 1);
   check("The player shows the trimmed length", /\/ 0:02$/.test((await page.getByTestId("time").innerText()).trim()), await page.getByTestId("time").innerText());

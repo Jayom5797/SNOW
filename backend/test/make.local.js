@@ -3,7 +3,7 @@
 // make it a tour, be sent to record a scene, come back and see progress, and find the share links.
 // Run with the local stack up:  node test/make.local.js
 import { existsSync, readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { createClient } from "@aws-amplifygen3/backend-client-js";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
@@ -34,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `make-${label}-${run}@example.com`;
-  const password = `Make-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Make ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
@@ -133,6 +133,17 @@ try {
   const started = must(await service.from("jobs").select("input").eq("owner_id", user.id).order("created_at", { ascending: false }).limit(1), "latest job")[0];
   check("Starting sends a storyboard run with the brief as the goal", started.input.mode === "storyboard" && started.input.goal === "A short demo" && started.input.repository_id === repo.id);
   check("The next page shows the plan step as the current one", (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Plan"));
+
+  // A run in progress shows a moving orb, what the helper is doing and a Cancel button -------------------------------------------------
+  const running = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status: "running", message: "Reading the code", input: { agent: "tour_builder", mode: "storyboard" } }).select("id").single(), "running job");
+  await page.goto(`${APP}/make/${running.id}`);
+  await page.getByTestId("agent-progress").waitFor();
+  check("A running plan shows the orb, a heading, and how long it has been going", (await page.locator("[data-testid=agent-progress] canvas").count()) === 1 && /Getting started|Reading|Looking/.test(await page.locator(".agent-progress__heading").innerText()) && /\d:\d\d so far/.test(await page.getByTestId("agent-progress-meta").innerText()));
+  check("The status sentence is still there for screen readers", /reading the code and planning the scenes/.test(await page.getByTestId("make-status").innerText()) && (await page.getByTestId("make-status").boundingBox().then((box) => !box || box.width <= 2)));
+  check("A running plan can be cancelled from the progress card", (await page.getByTestId("agent-progress").getByRole("button", { name: "Cancel" }).count()) === 1);
+  await page.getByTestId("agent-progress").getByRole("button", { name: "Cancel" }).click();
+  await page.getByText("You cancelled this run.").first().waitFor({ timeout: 15000 });
+  check("Cancelling stops the run and the orb goes away", (await page.getByTestId("agent-progress").count()) === 0 && must(await service.from("jobs").select("status").eq("id", running.id).single(), "job").status === "cancelled");
 
   // Runs that did not end in a plan ----------------------------------------------------------------------------------------------
   await page.goto(`${APP}/make/${failed.job.id}`);

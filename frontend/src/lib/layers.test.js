@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateTour } from "../../../shared/tour-schema.js";
-import { addImageLayer, addTextLayer, imageAssets, layerVisible, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, updateLayer } from "./layers.js";
+import { addImageLayer, addTextLayer, imageAssets, layerVisible, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, updateLayer, stackingOf } from "./layers.js";
 
 const ASSET = "5b1f0d6e-0000-4000-8000-0000000000aa";
 const scene = (extra = {}) => ({ key: "s1", title: "S", notes: "", recording: null, diagram_id: null, highlights: [], ...extra });
@@ -73,7 +73,8 @@ describe("changing layers", () => {
   it("brings a layer forward or sends it back", () => {
     const two = addTextLayer(base()).scene;
     expect(reorderLayer(two, "layer-1", 1).layers.map((l) => l.key)).toEqual(["layer-2", "layer-1"]);
-    expect(reorderLayer(two, "layer-1", -1)).toBe(two);
+    // a layer already at the bottom of the front group goes behind the diagram
+    expect(reorderLayer(two, "layer-1", -1).layers[0]).toMatchObject({ key: "layer-1", behind: true });
   });
   it("lists the pictures a scene uses once each", () => {
     const two = addImageLayer(base(), { asset: ASSET }).scene;
@@ -122,5 +123,43 @@ describe("what the format refuses", () => {
   });
   it("rejects layers that are not a list", () => {
     expect(errors(scene({ layers: "all" }))).toMatch(/must be a list/);
+  });
+});
+
+describe("stacking: behind the diagram, in front of it", () => {
+  const layer = (key, behind = false) => ({ key, kind: "text", text: key, x: 0, y: 0, w: 1000, ...(behind ? { behind: true } : {}) });
+  const scene = (...layers) => ({ key: "s", layers });
+  const keys = (s) => s.layers.map((item) => `${item.key}${item.behind ? "*" : ""}`).join(",");
+
+  it("swaps with the neighbour in the same group", () => {
+    expect(keys(reorderLayer(scene(layer("a"), layer("b")), "a", 1))).toBe("b,a");
+    expect(keys(reorderLayer(scene(layer("a"), layer("b")), "b", -1))).toBe("b,a");
+  });
+  it("sends the bottom layer of the front group behind the diagram", () => {
+    expect(keys(reorderLayer(scene(layer("a")), "a", -1))).toBe("a*");
+    expect(keys(reorderLayer(scene(layer("a"), layer("b")), "a", -1))).toBe("a*,b");
+  });
+  it("puts a layer sent behind directly under the diagram, above the layers already behind", () => {
+    expect(keys(reorderLayer(scene(layer("old", true), layer("a")), "a", -1))).toBe("old*,a*");
+  });
+  it("brings the top layer of the behind group in front of the diagram, under the other front layers", () => {
+    expect(keys(reorderLayer(scene(layer("a", true), layer("b")), "a", 1))).toBe("a,b");
+    expect(keys(reorderLayer(scene(layer("a", true), layer("front1"), layer("front2")), "a", 1))).toBe("a,front1,front2");
+  });
+  it("does nothing at the very front, and a behind layer at the very back has nowhere to go", () => {
+    const front = scene(layer("a"), layer("b"));
+    expect(reorderLayer(front, "b", 1)).toBe(front);
+    const back = scene(layer("a", true));
+    expect(reorderLayer(back, "a", -1)).toBe(back);
+  });
+  it("ignores a layer that is not there", () => {
+    const s = scene(layer("a"));
+    expect(reorderLayer(s, "zzz", 1)).toBe(s);
+  });
+  it("says what each button can do", () => {
+    expect(stackingOf(scene(layer("a"), layer("b")), "a")).toEqual({ behind: false, canBack: true, canForward: true, position: "front" });
+    expect(stackingOf(scene(layer("a"), layer("b")), "b")).toMatchObject({ canForward: false, canBack: true });
+    expect(stackingOf(scene(layer("a", true), layer("b", true)), "a")).toMatchObject({ behind: true, canBack: false, canForward: true, position: "behind" });
+    expect(stackingOf(scene(layer("a")), "gone")).toMatchObject({ canBack: false, canForward: false });
   });
 });

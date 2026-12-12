@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the presenter's pointer, clicks and pen, LOCAL app only.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:pointer -w backend
 //
@@ -40,7 +41,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `pointer-${label}-${run}@example.com`;
-  const password = `Pointer-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Pointer ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
@@ -179,7 +180,7 @@ try {
   const visitorContext = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
   const visitor = await visitorContext.newPage();
   watch(visitor);
-  await visitor.goto(`${APP}/t/${tour.slug}`);
+  await visitor.goto(`${APP}/t/${tour.slug}?chapters=1`);
   await visitor.getByTestId("player").waitFor();
   await visitor.waitForFunction(() => document.querySelector("audio, video")?.readyState >= 1, null, { timeout: 15000 });
   await visitor.getByRole("button", { name: "Play", exact: true }).click();

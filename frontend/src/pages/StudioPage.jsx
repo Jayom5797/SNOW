@@ -4,25 +4,97 @@ import { TOUR_LIMITS, emptyScene, nextKey, presenterFor } from "../../../shared/
 import BrandMark from "../components/BrandMark.jsx";
 import { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
 import StageWorkspace from "../components/studio/StageWorkspace.jsx";
+import TourBoard from "../components/studio/TourBoard.jsx";
+import FeedbackPanel from "../components/tours/FeedbackPanel.jsx";
 import NextSteps from "../components/tours/NextSteps.jsx";
 import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
+import { useFeedbackPins } from "../hooks/useFeedback.js";
 import useDraft from "../hooks/useDraft.js";
 import useSession from "../hooks/useSession.js";
 import useTimelineData from "../hooks/useTimelineData.js";
 import useTranscriptWords from "../hooks/useTranscriptWords.js";
 import { backend } from "../lib/backend.js";
 import { activeHighlight, addHighlight } from "../lib/playback.js";
+import { openCount } from "../lib/feedback.js";
+import { moveClip } from "../lib/timeline.js";
 import { SceneWorkflow } from "./SceneEditorPage.jsx";
 import "../styles/studio.css";
 
 const TIMELINE_KEY = "codetrail.studio.timeline";
 const PANELS_KEY = "codetrail.studio.panel";
+const BOARD_KEY = "codetrail.studio.board";
 const MIN_TIMELINE = 190;
-const clampTimeline = (height) => Math.min(Math.max(height, MIN_TIMELINE), Math.max(MIN_TIMELINE, Math.round(window.innerHeight * 0.5)));
+// The timeline never takes more than 340 px or 40% of the window, so the stage above it always has room.
+const MAX_TIMELINE = 340;
+const clampTimeline = (height) => Math.min(Math.max(height, MIN_TIMELINE), Math.max(MIN_TIMELINE, Math.min(MAX_TIMELINE, Math.round(window.innerHeight * 0.4))));
+const PANEL_LIMITS = { left: { min: 200, max: 420, start: 232 }, dock: { min: 260, max: 520, start: 300 } };
+const clampPanel = (name, width) => Math.round(Math.min(Math.max(width, PANEL_LIMITS[name].min), PANEL_LIMITS[name].max));
+/** A column width that is dragged with the pointer or changed with the arrow keys, and remembered. */
+function useColumnWidth(name) {
+  const key = `${PANELS_KEY}.width.${name}`;
+  const [width, setWidth] = useState(() => {
+    const saved = Number(window.localStorage.getItem(key));
+    return Number.isFinite(saved) && saved > 0 ? clampPanel(name, saved) : PANEL_LIMITS[name].start;
+  });
+  const remember = (value) => window.localStorage.setItem(key, String(value));
+  function begin(event, direction) {
+    // direction is 1 when the handle sits on the right edge of its column and -1 when on the left edge
+    event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const startX = event.clientX;
+    const startWidth = width;
+    let latest = width;
+    const move = (e) => {
+      latest = clampPanel(name, startWidth + direction * (e.clientX - startX));
+      setWidth(latest);
+    };
+    const stop = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", stop);
+      target.removeEventListener("pointercancel", stop);
+      remember(latest);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", stop);
+    target.addEventListener("pointercancel", stop);
+  }
+  function keys(event, direction) {
+    const step = event.shiftKey ? 48 : 16;
+    let next = null;
+    if (event.key === "ArrowRight") next = width + direction * step;
+    else if (event.key === "ArrowLeft") next = width - direction * step;
+    else if (event.key === "Home") next = PANEL_LIMITS[name].start;
+    if (next === null) return;
+    event.preventDefault();
+    const clamped = clampPanel(name, next);
+    setWidth(clamped);
+    remember(clamped);
+  }
+  return { width, begin, keys };
+}
+function ColumnHandle({ column, side, label, direction }) {
+  const limits = PANEL_LIMITS[column.name];
+  return (
+    <div
+      className={`studio-split studio-split--${side}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={limits.min}
+      aria-valuemax={limits.max}
+      aria-valuenow={column.width}
+      tabIndex={0}
+      data-testid={`split-${column.name}`}
+      onPointerDown={(event) => column.begin(event, direction)}
+      onKeyDown={(event) => column.keys(event, direction)}
+    />
+  );
+}
 
 const Icon = ({ children }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -124,10 +196,11 @@ function Studio({ tourId, sceneKey }) {
   const navigate = useNavigate();
   const draft = useDraft(tourId);
   const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
+  const feedback = useFeedbackPins(tourId);
   const [params, setParams] = useSearchParams();
   // From the Make a video page: ?record=<scene> selects that scene and opens the recorder on it.
   const recordKey = params.get("record");
-  const [selectedKey, setSelectedKey] = useState(sceneKey ?? recordKey ?? undefined);
+  const [selectedKey, setSelectedKey] = useState(sceneKey ?? recordKey ?? params.get("scene") ?? undefined);
   const [leftTab, setLeftTab] = useState("scenes");
   const [rightTab, setRightTab] = useState(params.get("panel") === "publish" ? "publish" : "steps");
   const [drawer, setDrawer] = useState(null);
@@ -135,6 +208,14 @@ function Studio({ tourId, sceneKey }) {
   const [leftOpen, setLeftOpen] = useState(() => window.localStorage.getItem(PANELS_KEY + ".left") !== "closed");
   const [dockOpen, setDockOpen] = useState(() => params.get("panel") === "publish" || (window.localStorage.getItem(PANELS_KEY + ".dock") ?? (window.innerWidth >= 1280 ? "open" : "closed")) === "open");
   const [live, setLive] = useState(null); // the voice being recorded, drawn on the narration track
+  // The board shows the scenes as cards on a canvas, in place of the stage. The choice is remembered.
+  const [boardOpen, setBoardOpen] = useState(() => window.localStorage.getItem(BOARD_KEY) === "open");
+  const chooseBoard = (open) => {
+    setBoardOpen(open);
+    window.localStorage.setItem(BOARD_KEY, open ? "open" : "closed");
+  };
+  const leftColumn = { ...useColumnWidth("left"), name: "left" };
+  const dockColumn = { ...useColumnWidth("dock"), name: "dock" };
   const [timelineMin, setTimelineMin] = useState(() => window.localStorage.getItem(PANELS_KEY + ".timeline") === "closed");
   const toggleTimeline = () => {
     const next = !timelineMin;
@@ -241,6 +322,17 @@ function Studio({ tourId, sceneKey }) {
       [next[index], next[target]] = [next[target], next[index]];
       return { ...current, scenes: next };
     });
+  }
+  // Dropping a card on another place on the board moves the scene to that place in the order.
+  function moveTo(key, index) {
+    draft.edit((current) => {
+      const from = current.scenes.findIndex((scene) => scene.key === key);
+      return from < 0 ? current : { ...current, scenes: moveClip(current.scenes, from, index) };
+    });
+  }
+  function openFromBoard(key) {
+    setSelectedKey(key);
+    chooseBoard(false);
   }
   function remove(key) {
     draft.edit((current) => ({ ...current, scenes: current.scenes.filter((scene) => scene.key !== key) }));
@@ -357,11 +449,15 @@ function Studio({ tourId, sceneKey }) {
       ) : null}
       <SaveBanner save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
 
-      <div className="studio-body" data-left={leftOpen ? "open" : "closed"} data-dock={dockOpen && !inScene ? "open" : "closed"}>
+      <div className="studio-body" data-left={leftOpen ? "open" : "closed"} data-dock={dockOpen && !inScene ? "open" : "closed"} style={{ ...(leftOpen ? { "--w-left": `${leftColumn.width}px` } : {}), ...(dockOpen && !inScene ? { "--w-dock": `${dockColumn.width}px` } : {}) }}>
         <nav className="studio-rail" aria-label="Editor sections">
           <button type="button" className="studio-rail__item" aria-pressed={leftOpen && leftTab === "scenes"} onClick={() => toggleLeft("scenes")} title={leftOpen && leftTab === "scenes" ? "Hide the scene list" : "Show the scene list"}>
             <Icon><rect x="3" y="5" width="18" height="5" rx="1.5" /><rect x="3" y="14" width="18" height="5" rx="1.5" /></Icon>
             <span>Scenes</span>
+          </button>
+          <button type="button" className="studio-rail__item" aria-pressed={boardOpen && !inScene} onClick={() => { if (inScene) navigate(`/tours/${tourId}`); chooseBoard(!(boardOpen && !inScene)); }} title={boardOpen && !inScene ? "Back to the stage" : "See the scenes as cards on a board"}>
+            <Icon><rect x="3" y="4" width="8" height="7" rx="1.5" /><rect x="13" y="4" width="8" height="7" rx="1.5" /><rect x="8" y="14" width="8" height="7" rx="1.5" /></Icon>
+            <span>Board</span>
           </button>
           <button type="button" className="studio-rail__item" aria-pressed={leftOpen && leftTab === "diagrams"} onClick={() => toggleLeft("diagrams")} title={leftOpen && leftTab === "diagrams" ? "Hide the diagram library" : "Show the diagram library"}>
             <Icon><rect x="3" y="3" width="7" height="6" rx="1.5" /><rect x="14" y="15" width="7" height="6" rx="1.5" /><path d="M10 6h4v12" /></Icon>
@@ -370,6 +466,7 @@ function Studio({ tourId, sceneKey }) {
         </nav>
 
         <aside className="studio-left" aria-label={leftTab === "scenes" ? "Scenes" : "Diagram library"} data-open={drawer === "left"}>
+          <ColumnHandle column={leftColumn} side="right" label="Resize the left panel. Arrow keys change its width, Home resets it." direction={1} />
           {leftTab === "scenes" ? (
             <section className="editor__scenes" aria-labelledby="scenes-title">
               <div className="studio-panel__head">
@@ -450,6 +547,20 @@ function Studio({ tourId, sceneKey }) {
             <div className="studio-center__scroll">
               <SceneWorkflow tourId={tourId} sceneKey={sceneKey} draft={draft} library={library} />
             </div>
+          ) : boardOpen ? (
+            <section className="studio__stage studio__board" aria-label="Scene board">
+              <TourBoard
+                scenes={scenes}
+                selectedKey={selected?.key ?? null}
+                diagrams={library.diagrams}
+                segments={extra.segments}
+                disabled={conflict}
+                onSelect={setSelectedKey}
+                onOpen={openFromBoard}
+                onMoveTo={moveTo}
+                onAdd={addScene}
+              />
+            </section>
           ) : (
             <section className="studio__stage" aria-label="The selected scene">
               <StageWorkspace
@@ -479,6 +590,7 @@ function Studio({ tourId, sceneKey }) {
 
         {!inScene ? (
           <aside className="studio-right" aria-label="Suggestions and publishing" data-open={drawer === "right"}>
+            <ColumnHandle column={dockColumn} side="left" label="Resize the right panel. Arrow keys change its width, Home resets it." direction={-1} />
             <div className="studio-tabs" role="tablist">
               <button type="button" role="tab" id="tab-steps" aria-selected={rightTab === "steps"} aria-controls="panel-right" onClick={() => setRightTab("steps")}>
                 Next steps
@@ -486,13 +598,21 @@ function Studio({ tourId, sceneKey }) {
               <button type="button" role="tab" id="tab-publish" aria-selected={rightTab === "publish"} aria-controls="panel-right" onClick={() => setRightTab("publish")}>
                 Publish
               </button>
+              <button type="button" role="tab" id="tab-notes" aria-selected={rightTab === "notes"} aria-controls="panel-right" onClick={() => setRightTab("notes")}>
+                {openCount(feedback.pins) > 0 ? `Notes (${openCount(feedback.pins)})` : "Notes"}
+              </button>
               <button type="button" className="studio-tabs__fold" onClick={() => toggleDock(false)} aria-label="Hide the side panel" title="Hide the side panel">
                 <Icon><path d="M9 6l6 6-6 6" /></Icon>
               </button>
             </div>
-            <div className="studio-panel__scroll" role="tabpanel" id="panel-right" aria-labelledby={rightTab === "steps" ? "tab-steps" : "tab-publish"}>
+            <div className="studio-panel__scroll" role="tabpanel" id="panel-right" aria-labelledby={`tab-${rightTab}`}>
               {rightTab === "steps" ? (
                 <NextSteps tourId={tourId} repositoryId={tour.repository_id} scene={selected} diagram={selectedDiagram} words={words.words} wordsStatus={words.status} edit={draft.edit} disabled={conflict} />
+              ) : rightTab === "notes" ? (
+                <section className="editor__publish" aria-labelledby="notes-title">
+                  <h2 id="notes-title">Notes from viewers</h2>
+                  <FeedbackPanel tourId={tourId} scenes={scenes} feedback={feedback} />
+                </section>
               ) : (
                 <section className="editor__publish" aria-labelledby="publish-title">
                   <h2 id="publish-title">Publish</h2>

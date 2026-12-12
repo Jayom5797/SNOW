@@ -5,13 +5,14 @@ import { Link } from "react-router-dom";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
 import useDiagram from "../../hooks/useDiagram.js";
 import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
-import { addEdge, addNodeAt, addNodeFrom, addReference, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode } from "../../lib/diagram.js";
+import { addEdge, addNodeAt, addNodeFrom, addReference, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode, tidyDiagram } from "../../lib/diagram.js";
+import { flowNode, nodeTypes } from "../tours/CodeNode.jsx";
 import { createDiagram, duplicateDiagram } from "../../lib/diagramLibrary.js";
 import { backend } from "../../lib/backend.js";
 import { loadAllFiles } from "../../pages/RepositoryPage.jsx";
 import ReferencePicker from "../tours/ReferencePicker.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
-import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, setSceneLength, updateLayer } from "../../lib/layers.js";
+import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, setSceneLength, stackingOf, updateLayer } from "../../lib/layers.js";
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
@@ -22,7 +23,10 @@ import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
 import StageRecorder from "./StageRecorder.jsx";
 import SecondsInput from "./SecondsInput.jsx";
+import ModalPanel from "./ModalPanel.jsx";
 
+// React Flow reads a plain number as pixels (0.3 meant no margin at all), so the margin is a percentage of the canvas.
+const FIT_PADDING = "12%";
 const wrap = (diagram) => ({ diagram, highlights: [] });
 const NONE = "none"; // not a diagram id: the hook answers "missing" without asking the server
 
@@ -73,7 +77,21 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const onFace = (patch) => setLayout(patch === null ? { ...presetFace(layout), size: nearestSize(faceWidth(layout)) } : { ...layout, ...patch });
   const flow = useReactFlow();
   const viewport = useRef(null);
+  const fitAfterChange = useRef(false);
   const nameInput = useRef(null);
+  const edgeInput = useRef(null);
+  // The options of the box or connection the pointer is over float next to it, so nothing needs to be selected first.
+  const [hover, setHover] = useState(null);
+  const hoverTimer = useRef(null);
+  const showHover = (info) => {
+    clearTimeout(hoverTimer.current);
+    setHover(info);
+  };
+  const hideHover = () => {
+    clearTimeout(hoverTimer.current);
+    hoverTimer.current = setTimeout(() => setHover(null), 220);
+  };
+  useEffect(() => () => clearTimeout(hoverTimer.current), []);
   const diagramId = scene?.diagram_id ?? null;
   const diagram = useDiagram(diagramId ?? NONE);
   const content = diagram.status === "ready" ? diagram.content : null;
@@ -131,8 +149,30 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const classFor = (key, kind) => (lit && (lit.nodes.length || lit.edges.length) ? ((kind === "node" ? lit.nodes : lit.edges).includes(key) ? (kind === "node" ? "node-on" : "edge-on") : kind === "node" ? "node-dim" : "edge-dim") : undefined);
   useEffect(() => {
     if (!content) return;
-    setFlowNodes(content.nodes.map((node) => ({ id: node.key, position: { x: node.x, y: node.y }, data: { label: node.label }, selected: selected?.kind === "node" && selected.key === node.key, className: classFor(node.key, "node") })));
+    setFlowNodes(content.nodes.map((node) => flowNode(node, { selected: selected?.kind === "node" && selected.key === node.key, className: classFor(node.key, "node") }, true)));
   }, [content, selected, lit]);
+  // After "Tidy up" the boxes have new places: fit the view to them once they are drawn.
+  useEffect(() => {
+    if (!fitAfterChange.current || !content) return undefined;
+    fitAfterChange.current = false;
+    const timer = setTimeout(() => flow.fitView({ padding: FIT_PADDING, maxZoom: 1.1, duration: 200 }), 120);
+    return () => clearTimeout(timer);
+  }, [content, flow]);
+  // When the canvas gets narrower (the properties column opens) and a box would end up out of sight, fit the view again.
+  useEffect(() => {
+    const element = viewport.current;
+    if (!element || !editing || !content) return undefined;
+    const observer = new ResizeObserver(() => {
+      const current = flow.getNodes();
+      if (current.length === 0) return;
+      const { x, y, zoom } = flow.getViewport();
+      const box = flow.getNodesBounds(current);
+      const hidden = box.x * zoom + x < 0 || box.y * zoom + y < 0 || (box.x + box.width) * zoom + x > element.clientWidth || (box.y + box.height) * zoom + y > element.clientHeight;
+      if (hidden) flow.fitView({ padding: FIT_PADDING, maxZoom: 1.1, duration: 150 });
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [flow, editing, Boolean(content)]);
   const flowEdges = useMemo(
     () => (content ? content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, selected: selected?.kind === "edge" && selected.key === edge.key, markerEnd: { type: "arrowclosed" }, className: classFor(edge.key, "edge"), animated: Boolean(lit?.edges.includes(edge.key)) })) : []),
     [content, selected, lit],
@@ -151,6 +191,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const edge = selected?.kind === "edge" ? content?.edges.find((item) => item.key === selected.key) : null;
   const labelOf = (key) => content?.nodes.find((item) => item.key === key)?.label ?? key;
   const layer = selected?.kind === "layer" ? (scene.layers ?? []).find((item) => item.key === selected.key) : null;
+  const stacking = layer ? stackingOf(scene, layer.key) : null;
   const when = layer ? (layer.start_ms === undefined && layer.end_ms === undefined ? "all scene" : `${layer.start_ms !== undefined ? `from ${formatClock(layer.start_ms)}` : "from the start"}${layer.end_ms !== undefined ? ` to ${formatClock(layer.end_ms)}` : " to the end"}`) : "";
 
   // Pictures: chosen, dropped on the stage, or pasted. Each is uploaded, then laid on the scene.
@@ -221,6 +262,12 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     return () => document.removeEventListener("paste", onPaste);
   });
 
+  // Lays the boxes out left to right, then fits the view once the new positions have been drawn.
+  function tidy() {
+    if (!content || content.nodes.length < 2) return;
+    fitAfterChange.current = true;
+    diagram.edit(() => tidyDiagram(content));
+  }
   function addAt(x, y, from = null) {
     if (!content || full || conflict) return;
     const made = from ? addNodeFrom(wrap(content), from, x, y) : addNodeAt(wrap(content), x, y);
@@ -320,6 +367,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
             Node
           </button>
+          <button type="button" className="studio-btn studio-btn--small stage-tidy" onClick={tidy} disabled={conflict || content.nodes.length < 2} aria-label="Tidy up" title="Tidy up: arrange the boxes left to right, following the connections">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="9" width="5" height="6" rx="1" /><rect x="9.5" y="4" width="5" height="6" rx="1" /><rect x="9.5" y="14" width="5" height="6" rx="1" /><rect x="16.5" y="9" width="5" height="6" rx="1" /><path d="M7.5 12h2M14.5 7l2 5M14.5 17l2-5" /></svg>
+            <span className="stage-tidy__text">Tidy up</span>
+          </button>
           <button type="button" className="studio-icon-btn stage-tools__icon" onClick={diagram.undo} disabled={!diagram.canUndo || conflict} aria-label="Undo the last diagram change" title="Undo the last diagram change">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14L4 9l5-5M4 9h10a6 6 0 010 12h-3" /></svg>
           </button>
@@ -344,11 +395,11 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
         <span className="stage-tools__sep" aria-hidden="true" />
         <button type="button" className="studio-btn studio-btn--small" onClick={() => fileInput.current?.click()} disabled={conflict || uploading} aria-label="Add image" title="Add a picture. You can also drop one on the stage or paste it.">
           <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="9" cy="10" r="1.8" /><path d="M21 16l-5-5-9 9" /></svg>
-          {uploading ? "Uploading…" : "Image"}
+          {uploading ? "Uploading…" : <span className="stage-btn-text">Image</span>}
         </button>
         <button type="button" className="studio-btn studio-btn--small" onClick={addText} disabled={conflict} aria-label="Add text" title="Add a line of text">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg>
-          Text
+          <span className="stage-btn-text">Text</span>
         </button>
         <select className="stage-template" value="" onChange={(event) => { if (event.target.value) addTemplate(event.target.value); event.target.value = ""; }} disabled={conflict} aria-label="Add a template" title="Add a ready-made layout to this scene">
           <option value="">Template</option>
@@ -440,12 +491,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                     Replace
                   </button>
                 ) : null}
-                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, 1))} disabled={conflict}>
+                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, 1))} disabled={conflict || !stacking.canForward} title={stacking.behind ? "Bring it in front of the diagram" : "Move it one step toward the front"}>
                   Bring forward
                 </button>
-                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, -1))} disabled={conflict}>
+                <button type="button" className="studio-btn studio-btn--small" onClick={() => onScene((current) => reorderLayer(current, layer.key, -1))} disabled={conflict || !stacking.canBack} title={stacking.behind ? "Move it one step further back" : "Move it back, and behind the diagram once it is at the bottom"}>
                   Send back
                 </button>
+                <span className="stage-field__note" data-testid="layer-position">{stacking.behind ? "Behind the diagram" : "In front of the diagram"}</span>
                 <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { onScene((current) => removeLayer(current, layer.key)); setSelected(null); }} disabled={conflict}>
                   Delete {layer.kind === "image" ? "picture" : "text"}
                 </button>
@@ -503,7 +555,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
               </p>
               <label className="stage-field">
                 <span>Label</span>
-                <input type="text" value={edge.label ?? ""} maxLength={TOUR_LIMITS.labelLength} placeholder="For example: sends rows" onChange={(event) => change((current) => renameEdge(current, edge.key, event.target.value), `edge-label:${edge.key}`)} autoComplete="off" disabled={conflict} aria-label="Connection label" />
+                <input ref={edgeInput} type="text" value={edge.label ?? ""} maxLength={TOUR_LIMITS.labelLength} placeholder="For example: sends rows" onChange={(event) => change((current) => renameEdge(current, edge.key, event.target.value), `edge-label:${edge.key}`)} autoComplete="off" disabled={conflict} aria-label="Connection label" />
               </label>
               <div className="stage-field stage-field--row stage-field--end">
                 <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { change((current) => removeEdge(current, edge.key)); setSelected(null); }} disabled={conflict}>
@@ -547,13 +599,28 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
         {!editing ? (
           <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} />
         ) : content ? (
+          <>
           <ReactFlow
             nodes={flowNodes}
             edges={flowEdges}
             className="dark"
+            nodeTypes={nodeTypes}
             fitView
-            fitViewOptions={{ padding: 0.3, maxZoom: 1.1 }}
+            fitViewOptions={{ padding: FIT_PADDING, maxZoom: 1.1 }}
             onNodesChange={onNodesChange}
+            onNodeMouseEnter={(event, entered) => {
+              const box = viewport.current?.getBoundingClientRect();
+              const rect = event.currentTarget.getBoundingClientRect();
+              if (box) showHover({ kind: "node", key: entered.id, x: rect.left + rect.width / 2 - box.left, top: rect.top - box.top, bottom: rect.bottom - box.top });
+            }}
+            onNodeMouseLeave={hideHover}
+            onEdgeMouseEnter={(event, entered) => {
+              const box = viewport.current?.getBoundingClientRect();
+              if (box) showHover({ kind: "edge", key: entered.id, x: event.clientX - box.left, top: event.clientY - box.top - 8, bottom: event.clientY - box.top + 8 });
+            }}
+            onEdgeMouseLeave={hideHover}
+            onNodeDragStart={() => setHover(null)}
+            onMoveStart={() => setHover(null)}
             onNodeClick={(_event, clicked) => setSelected({ kind: "node", key: clicked.id })}
             onEdgeClick={(_event, clicked) => setSelected({ kind: "edge", key: clicked.id })}
             onPaneClick={() => setSelected(null)}
@@ -572,6 +639,51 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             <Background />
             <Controls showInteractive={false} />
           </ReactFlow>
+          {hover && !conflict && !(selected?.kind === hover.kind && selected.key === hover.key) ? (() => {
+            const hoveredNode = hover.kind === "node" ? content.nodes.find((item) => item.key === hover.key) : null;
+            const hoveredEdge = hover.kind === "edge" ? content.edges.find((item) => item.key === hover.key) : null;
+            if (!hoveredNode && !hoveredEdge) return null;
+            const below = hover.top < 46;
+            const style = { left: Math.max(8, hover.x), top: below ? hover.bottom + 6 : hover.top - 6, transform: below ? "translate(-50%, 0)" : "translate(-50%, -100%)" };
+            const focusLater = (ref) => setTimeout(() => { ref.current?.focus(); ref.current?.select?.(); }, 60);
+            return (
+              <div className="hover-tools" role="toolbar" aria-label={hoveredNode ? `Options for ${hoveredNode.label}` : "Options for this connection"} style={style} data-testid="hover-tools" data-kind={hover.kind} onMouseEnter={() => showHover(hover)} onMouseLeave={hideHover}>
+                {hoveredNode ? (
+                  <>
+                    <button type="button" className="studio-btn studio-btn--small" onClick={() => { setSelected({ kind: "node", key: hoveredNode.key }); focusLater(nameInput); setHover(null); }}>
+                      Rename
+                    </button>
+                    <button type="button" className="studio-btn studio-btn--small" disabled={hoveredNode.references.length >= TOUR_LIMITS.maxReferencesPerNode} onClick={() => { setSelected({ kind: "node", key: hoveredNode.key }); setPicking(true); setHover(null); }}>
+                      Add code
+                    </button>
+                    {scene.recording ? (
+                      <button type="button" className="studio-btn studio-btn--small" onClick={() => { onHighlight(hoveredNode.key); setHover(null); }} title="Point the narration at this box from the playhead on">
+                        Highlight
+                      </button>
+                    ) : null}
+                    <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { change((current) => removeNode(current, hoveredNode.key)); setSelected(null); setHover(null); }}>
+                      Delete
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <button type="button" className="studio-btn studio-btn--small" onClick={() => { setSelected({ kind: "edge", key: hoveredEdge.key }); focusLater(edgeInput); setHover(null); }}>
+                      Label
+                    </button>
+                    <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { change((current) => removeEdge(current, hoveredEdge.key)); setSelected(null); setHover(null); }}>
+                      Delete
+                    </button>
+                  </>
+                )}
+              </div>
+            );
+          })() : null}
+          {content.nodes.length === 0 ? (
+            <p className="stage__hint" data-testid="canvas-hint">
+              Double-click here to add the first box. Drag from a box's dot to another box to connect them.
+            </p>
+          ) : null}
+          </>
         ) : diagramId && diagram.status === "loading" ? (
           <p className="stage__empty" role="status">Loading the diagram…</p>
         ) : diagramId && diagram.status !== "ready" ? (
@@ -624,7 +736,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           </p>
         ) : null}
         {picking && node ? (
-          <div className="stage-picker" role="dialog" aria-label={`Point ${node.label} at code`}>
+          <ModalPanel label={`Point ${node.label} at code`} onClose={() => setPicking(false)} wide>
             {files.status === "loading" ? <p role="status">Loading the repository's files…</p> : null}
             {files.status === "error" ? <p role="alert">The repository's files didn't load.</p> : null}
             {files.status === "ready" ? <ReferencePicker snapshotId={diagram.diagram.snapshot_id} files={files.files} nodeLabel={node.label} onAdd={addRef} onCancel={() => setPicking(false)} /> : null}
@@ -633,7 +745,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                 Close
               </button>
             ) : null}
-          </div>
+          </ModalPanel>
         ) : null}
       </div>
       {recordingOpen ? (

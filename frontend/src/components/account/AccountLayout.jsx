@@ -10,16 +10,16 @@ const LINKS = [
   { to: "/make", label: "Make a video" },
   { to: "/tours", label: "Tours" },
   { to: "/diagrams", label: "Diagrams" },
-  { to: "/profile", label: "Profile" },
-  { to: "/settings", label: "Settings" },
-  { to: "/help", label: "Help" },
+  { to: "/profile", label: "Profile", secondary: true },
+  { to: "/settings", label: "Settings", secondary: true },
+  { to: "/help", label: "Help", secondary: true },
 ];
 
 export function AccountNav() {
   return (
     <nav className="acct-nav" aria-label="Account">
       {LINKS.map((link) => (
-        <NavLink key={link.to} to={link.to} className="acct-nav__link">
+        <NavLink key={link.to} to={link.to} className={`acct-nav__link${link.secondary ? " acct-nav__link--secondary" : ""}`}>
           {link.label}
         </NavLink>
       ))}

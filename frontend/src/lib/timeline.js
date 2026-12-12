@@ -5,6 +5,7 @@
 // it plays; highlights, transcript lines and pointer events keep their recording times. A scene
 // without a recording takes a placeholder width so it can still be seen and moved.
 import { TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
+import { cutWithin } from "./pauses.js";
 
 export const PLACEHOLDER_MS = 3000;
 export const MIN_MS = TOUR_LIMITS.minTrimMs;
@@ -22,13 +23,30 @@ export function playWindow(scene) {
   return { start, end, length: Math.max(end - start, 0), raw, recorded: true, timed: true };
 }
 
-/** Each scene's place on the timeline: [{ key, index, at, length, window }] and the total length. */
+/**
+ * How long the scene plays: its playing part less the parts that are cut. The timeline draws this length, so
+ * a cut closes up: the parts that are kept sit next to each other and nothing is drawn for what is skipped.
+ */
+export function playedLength(scene) {
+  const w = playWindow(scene);
+  return w.recorded ? Math.max(w.length - cutWithin(scene.cuts ?? [], w.start, w.end), 0) : w.length;
+}
+
+/** How much of the scene has played by `rawMs` (recording time): the time since the start of its playing part, without the cuts. */
+export function playedOffset(scene, rawMs) {
+  const w = playWindow(scene);
+  if (!w.recorded) return 0;
+  const at = Math.min(Math.max(rawMs, w.start), w.end);
+  return at - w.start - cutWithin(scene.cuts ?? [], w.start, at);
+}
+
+/** Each scene's place on the timeline: [{ key, index, at, length, window }] and the total length. `length` is the played length. */
 export function layoutClips(scenes) {
   let at = 0;
   const clips = scenes.map((scene, index) => {
     const window = playWindow(scene);
-    const clip = { key: scene.key, index, at, length: window.length, window };
-    at += window.length;
+    const clip = { key: scene.key, index, at, length: playedLength(scene), window };
+    at += clip.length;
     return clip;
   });
   return { clips, total: at };
@@ -128,6 +146,48 @@ export function splitScene(scenes, key, rawMs) {
   return { ok: true, scenes: next, newKey };
 }
 
+/**
+ * Turns the skipped parts of a scene into real cuts: the scene becomes one scene for each part that is kept, in order.
+ * Every new scene shares the recording, the diagram and the face layout, plays only its own part (a trim), and has no
+ * skipped parts left. Highlights go to the part they fall in, and the highlight in force at the start of a part is
+ * repeated at its start. Kept parts shorter than the shortest trim are dropped.
+ * @returns {{ok: true, scenes: object[], keys: string[]} | {ok: false, message: string}}
+ */
+export function splitAtCuts(scenes, key) {
+  const index = scenes.findIndex((scene) => scene.key === key);
+  const scene = scenes[index];
+  if (!scene?.recording) return { ok: false, message: "Only a recorded scene can be split." };
+  const cuts = [...(scene.cuts ?? [])].sort((a, b) => a.start_ms - b.start_ms);
+  if (cuts.length === 0) return { ok: false, message: "This scene has no skipped parts to split at." };
+  const w = playWindow(scene);
+  const kept = [];
+  let from = w.start;
+  for (const cut of cuts) {
+    const start = Math.max(cut.start_ms, w.start);
+    const end = Math.min(cut.end_ms, w.end);
+    if (end <= start) continue;
+    if (start - from >= MIN_MS) kept.push([from, start]);
+    from = Math.max(from, end);
+  }
+  if (w.end - from >= MIN_MS) kept.push([from, w.end]);
+  if (kept.length === 0) return { ok: false, message: "Everything in this scene is skipped." };
+  if (scenes.length - 1 + kept.length > TOUR_LIMITS.maxScenes) return { ok: false, message: `That would make ${scenes.length - 1 + kept.length} scenes. A tour can have up to ${TOUR_LIMITS.maxScenes}.` };
+  const highlights = scene.highlights ?? [];
+  const used = scenes.map((item) => item.key);
+  const made = kept.map(([start, end], at) => {
+    const inside = highlights.filter((item) => item.at_ms >= start && item.at_ms < end);
+    const inForce = highlights.filter((item) => item.at_ms < start).pop();
+    const carried = inForce && !inside.some((item) => item.at_ms === start) ? [{ ...inForce, at_ms: start }, ...inside] : inside;
+    const { cuts: _cuts, trim: _trim, ...rest } = scene;
+    const own = at === 0 ? { ...rest } : { ...rest, key: nextKey("scene", used), title: `${scene.title} (part ${at + 1})`.slice(0, TOUR_LIMITS.titleLength), notes: "" };
+    used.push(own.key);
+    return withTrim({ ...own, highlights: carried }, start, end);
+  });
+  const next = [...scenes];
+  next.splice(index, 1, ...made);
+  return { ok: true, scenes: next, keys: made.map((item) => item.key) };
+}
+
 /** Moves the scene at `from` so it ends up at `to` (clamped). */
 export function moveClip(scenes, from, to) {
   if (from < 0 || from >= scenes.length) return scenes;
@@ -153,7 +213,7 @@ export function snapPoints(layout, scenes) {
   layout.clips.forEach((clip) => {
     points.push(clip.at, clip.at + clip.length);
     for (const highlight of scenes[clip.index]?.highlights ?? []) {
-      if (highlight.at_ms >= clip.window.start && highlight.at_ms <= clip.window.end) points.push(clip.at + highlight.at_ms - clip.window.start);
+      if (highlight.at_ms >= clip.window.start && highlight.at_ms <= clip.window.end) points.push(clip.at + playedOffset(scenes[clip.index], highlight.at_ms));
     }
   });
   return points;

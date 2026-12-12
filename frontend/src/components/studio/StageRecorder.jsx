@@ -10,13 +10,14 @@ import AnnotationCapture from "../tours/AnnotationCapture.jsx";
 import DiagramPreview from "../tours/DiagramPreview.jsx";
 import PresenterFrame from "../tours/PresenterFrame.jsx";
 import RecordingPlayer from "../tours/RecordingPlayer.jsx";
+import Orb from "../ui/Orb.jsx";
 
 const SETTINGS_KEY = "codetrail.studio.recorder";
 const loadSettings = () => {
   try {
-    return { camera: false, clean: true, polish: false, pointing: true, script: true, ...JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "{}") };
+    return { camera: false, clean: true, polish: false, blur: false, studio: "none", pointing: true, script: true, ...JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "{}") };
   } catch {
-    return { camera: false, clean: true, polish: false, pointing: true, script: true };
+    return { camera: false, clean: true, polish: false, blur: false, studio: "none", pointing: true, script: true };
   }
 };
 
@@ -68,8 +69,8 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
   // Open the devices when the recorder opens, and again when the camera or the voice options change before a take.
   useEffect(() => {
     if (state.phase === "recording" || state.phase === "review" || state.phase === "uploading") return;
-    recorder.open({ camera: settings.camera, clean: settings.clean, polish: settings.polish });
-  }, [settings.camera, settings.clean, settings.polish]);
+    recorder.open({ camera: settings.camera, clean: settings.clean, polish: settings.polish, blur: settings.blur && settings.camera, studio: settings.camera ? settings.studio : "none" });
+  }, [settings.camera, settings.clean, settings.polish, settings.blur, settings.studio]);
 
   // The voice, as a row of bars, for the timeline's narration track.
   useEffect(() => {
@@ -95,7 +96,7 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
   }
   function again() {
     recorder.discard(false);
-    recorder.open({ camera: settings.camera, clean: settings.clean, polish: settings.polish });
+    recorder.open({ camera: settings.camera, clean: settings.clean, polish: settings.polish, blur: settings.blur && settings.camera, studio: settings.camera ? settings.studio : "none" });
   }
   function throwAway() {
     recorder.discard(false);
@@ -177,13 +178,18 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
 
       <div className="stage-recorder__bar">
         {state.cameraProblem ? <p className="stage-recorder__problem" role="alert">{state.cameraProblem} Recording audio only.</p> : null}
+        {state.blurProblem ? <p className="stage-recorder__problem" role="alert" data-testid="blur-problem">{state.blurProblem} Recording with your plain camera.</p> : null}
         {reviewing ? (
           <>
             <span className="stage-recorder__clock">Your take is {formatClock(take.durationMs)} long. Play it, then save it or record again.</span>
             {state.message ? <span className="stage-recorder__problem" role="alert">{state.message}</span> : null}
             <span className="stage-recorder__actions">
               <button type="button" className="studio-btn studio-btn--primary" onClick={save} disabled={busy} aria-busy={state.phase === "uploading"}>
-                {state.phase === "uploading" ? "Saving..." : state.message ? "Try saving again" : "Save this recording"}
+                {state.phase === "uploading" ? (
+                <>
+                  <Orb state="working" size={20} label="Saving" decorative /> Saving...
+                </>
+              ) : state.message ? "Try saving again" : "Save this recording"}
               </button>
               <button type="button" className="studio-btn" onClick={again} disabled={busy}>
                 Record again
@@ -199,6 +205,15 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
               <Toggle label="Camera" hint="Show your face next to the diagram" checked={settings.camera} onChange={(camera) => change({ camera })} disabled={state.phase === "recording" || busy} />
               <Toggle label="Clean up my voice" hint="The browser's noise suppression, echo cancellation and level control" checked={settings.clean} onChange={(clean) => change({ clean })} disabled={state.phase === "recording" || busy} />
               <Toggle label="Even out my voice" hint="Cuts low rumble, evens loud and quiet words, lifts the level" checked={settings.polish} onChange={(polish) => change({ polish })} disabled={state.phase === "recording" || busy} />
+          <Toggle label="Blur my background" hint="Blurs everything behind you, on this device. The first time it needs a moment to load. The blur is part of the recording, so it can not be removed later." checked={settings.blur && settings.camera && settings.studio === "none"} onChange={(blur) => change({ blur })} disabled={state.phase === "recording" || busy || !settings.camera || settings.studio !== "none"} />
+          <label className="rec-toggle rec-select" title="Lights you from behind, using the same on-device person finder as the blur. It is part of the recording, so it can not be removed later. Looks that only tint the picture are in the Camera panel and can be changed at any time.">
+            <span>Studio light</span>
+            <select value={settings.studio} onChange={(event) => change({ studio: event.target.value })} disabled={state.phase === "recording" || busy || !settings.camera} aria-label="Studio light">
+              <option value="none">None</option>
+              <option value="rim">Rim light on a dark room</option>
+              <option value="silhouette">Golden silhouette</option>
+            </select>
+          </label>
               <Toggle label="Script" hint="Show the words you plan to say, beside the preview" checked={settings.script} onChange={(script) => change({ script })} />
               <Toggle label="Pointer and pen" hint="Show viewers your mouse pointer, clicks and drawing" checked={settings.pointing} onChange={(pointing) => change({ pointing })} disabled={state.phase === "recording"} />
               {settings.camera ? <CameraControls layout={layout} onChange={(next) => onLayout?.(next)} opens="up" /> : null}

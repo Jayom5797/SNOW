@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the tools that read the narration, LOCAL app only: highlights suggested from the
 // transcript, cutting pauses and filler words, and word-by-word captions.
 // Run with the local stack up (`aws amplifygen3 local run`):  node test/transcript-tools.local.js
@@ -38,7 +39,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `player-${label}-${run}@example.com`;
-  const password = `Player-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Player ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
@@ -110,6 +111,7 @@ try {
   );
   const sceneInDb = async (key) => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === key);
 
+  const scenesInDb = async () => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes;
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, permissions: ["microphone", "camera"] });
   await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
   const page = await context.newPage();
@@ -180,9 +182,18 @@ try {
   await page.getByTestId("timeline").waitFor();
   check("The timeline draws each cut on its clip", (await page.getByTestId("timeline-cut").count()) === s1.cuts.length);
   check("The clip says how long it really plays", /played, .* cut/.test(await page.getByTestId("clip-scene-1").innerText()));
+  // The gap is removed: the clip is drawn as long as it plays, not as long as the recording.
+  const pxPerSecond = await page.evaluate(() => {
+    const ticks = [...document.querySelectorAll(".timeline__tick")].map((el) => ({ left: parseFloat(el.style.left), text: el.textContent.trim() }));
+    return ticks.length > 1 ? (ticks[1].left - ticks[0].left) / (ticks[1].text === ticks[0].text ? 1 : Math.max(1, Number(ticks[1].text.split(":")[1]) - Number(ticks[0].text.split(":")[1]))) : 0;
+  });
+  const clipWidthPx = (await page.getByTestId("clip-scene-1").boundingBox()).width;
+  const cutSeconds = s1.cuts.reduce((sum, cut) => sum + (cut.end_ms - cut.start_ms), 0) / 1000;
+  const playedSeconds = (s1.recording.duration_ms / 1000) - cutSeconds;
+  check("The clip is drawn as long as it plays, with the cut parts closed up", pxPerSecond > 0 && Math.abs(clipWidthPx / pxPerSecond - playedSeconds) < 0.6, `${(clipWidthPx / pxPerSecond).toFixed(2)} s drawn, ${playedSeconds.toFixed(2)} s played`);
 
   // The player skips them, counts only the time heard, and writes the words ---------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   await page.waitForFunction(() => { const m = document.querySelector("audio, video"); return m && m.readyState >= 1 && Number.isFinite(m.duration) && m.currentTime < 1; });
   const cutTotal = s1.cuts.reduce((sum, cut) => sum + (cut.end_ms - cut.start_ms), 0);
@@ -214,7 +225,7 @@ try {
   check("Playback jumps over every cut", samples.length > 50 && inside.length === 0, `${samples.length} samples, ${inside.length} inside a cut: ${samples.filter((_, i) => i % 6 === 0).join(",")}`);
 
   // Word by word captions --------------------------------------------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   await page.waitForFunction(() => { const m = document.querySelector("audio, video"); return m && m.readyState >= 1 && Number.isFinite(m.duration) && m.currentTime < 1; });
   await page.evaluate(() => {
@@ -283,6 +294,19 @@ try {
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await settle();
   check("Undo brings the cuts back", (await sceneInDb("scene-1")).cuts?.length === 3);
+  // The skipped parts can become real cuts: every kept part is its own scene.
+  await page.getByTestId("clip-scene-1").click();
+  const scenesBefore = await scenesInDb();
+  await page.getByRole("button", { name: "Split at the skipped parts" }).click();
+  await settle();
+  const scenesAfter = await scenesInDb();
+  const pieces = scenesAfter.filter((item) => item.recording?.id === rec.id);
+  check("Cut out makes one scene for each part that is kept", scenesAfter.length > scenesBefore.length && pieces.length >= 2 && pieces[0].key === "scene-1", `${scenesBefore.length} to ${scenesAfter.length} scenes, ${pieces.length} from the recording`);
+  check("The new scenes play only their own part, with no skipped parts left", pieces.every((item) => item.trim && !item.cuts) && pieces.every((item, i) => i === 0 || item.trim.start_ms >= pieces[i - 1].trim.end_ms));
+  check("No part that was skipped is left in any new scene", pieces.every((item) => !(scenesBefore.find((x) => x.key === "scene-1").cuts ?? []).some((cut) => item.trim.start_ms < cut.end_ms && item.trim.end_ms > cut.start_ms)));
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await settle();
+  check("Undo puts the one scene and its skipped parts back", (await scenesInDb()).length === scenesBefore.length && (await sceneInDb("scene-1")).cuts?.length === 3);
   await page.getByTestId("clip-scene-3").click();
   check("Selecting a scene with no diagram changes the cards", /Choose a diagram/.test(await page.getByTestId("next-steps").innerText()));
 

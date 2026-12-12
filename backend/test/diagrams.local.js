@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Access-rule tests for the diagram library against the LOCAL Amplify backend, plus a test of
 // the data migration that moved format 1 drafts into the library.
 // Run with the local stack up: `aws amplifygen3 local run`, then `npm run test:diagrams -w backend`.
@@ -25,7 +26,7 @@ function check(name, pass, detail = "") {
 }
 async function makeUser(label) {
   const email = `diagrams-${label}-${run}@example.test`;
-  const password = `Diagrams-test-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Diagrams ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   createdUsers.push(data.user ?? data);

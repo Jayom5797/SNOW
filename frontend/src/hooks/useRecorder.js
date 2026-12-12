@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { startBackgroundBlur } from "../lib/blur.js";
 import { MAX_RECORD_MS, deviceErrorMessage, initialRecorderState, pickMime, recorderReducer } from "../lib/recorder.js";
 
 // A test can shorten the limit (never lengthen it) to check that the recorder stops by itself.
@@ -13,7 +14,7 @@ function limitMs() {
 
 // A voice polish for the take: a high-pass filter below the voice (rumble, desk knocks), a gentle compressor so loud and
 // quiet words sit closer, and a lift in level. It is done in the browser before the recording, and the camera track is untouched.
-function polishVoice(media, holder) {
+function polishVoice(media, holder, videoTracks = media.getVideoTracks()) {
   const context = new AudioContext();
   const source = context.createMediaStreamSource(new MediaStream(media.getAudioTracks()));
   const highpass = context.createBiquadFilter();
@@ -30,7 +31,7 @@ function polishVoice(media, holder) {
   const destination = context.createMediaStreamDestination();
   source.connect(highpass).connect(compressor).connect(lift).connect(destination);
   holder.polish = context;
-  return new MediaStream([...media.getVideoTracks(), ...destination.stream.getAudioTracks()]);
+  return new MediaStream([...videoTracks, ...destination.stream.getAudioTracks()]);
 }
 
 /**
@@ -53,7 +54,7 @@ export default function useRecorder() {
   const [stream, setStream] = useState(null);
   const [take, setTake] = useState(null);
   const [level, setLevel] = useState(0);
-  const refs = useRef({ openId: 0, raw: null, polish: null, stream: null, recorder: null, chunks: [], startedAt: 0, timer: null, audio: null, takeUrl: null, mime: null, kind: "audio" });
+  const refs = useRef({ openId: 0, queue: Promise.resolve(), raw: null, polish: null, blur: null, stream: null, recorder: null, chunks: [], startedAt: 0, timer: null, audio: null, takeUrl: null, mime: null, kind: "audio" });
 
   const stopMeter = useCallback(() => {
     const { audio } = refs.current;
@@ -71,9 +72,11 @@ export default function useRecorder() {
     refs.current.stream?.getTracks().forEach((track) => track.stop());
     refs.current.raw?.getTracks().forEach((track) => track.stop());
     refs.current.polish?.close().catch(() => {});
+    refs.current.blur?.stop();
     refs.current.stream = null;
     refs.current.raw = null;
     refs.current.polish = null;
+    refs.current.blur = null;
     stopMeter();
     setStream(null);
   }, [stopMeter]);
@@ -111,18 +114,14 @@ export default function useRecorder() {
     [stopMeter],
   );
 
-  const open = useCallback(
-    async ({ camera, clean = true, polish = false }) => {
+  const openNow = useCallback(
+    async ({ camera, clean = true, polish = false, blur = false, studio = "none", autoRetry = false }, mine) => {
       clearTake();
       release();
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
         dispatch({ type: "failed", message: deviceErrorMessage({ name: "unsupported" }) });
         return;
       }
-      // Opens can overlap (a camera switch while the first is still asking). Only the latest one may take effect;
-      // the others give their devices straight back.
-      refs.current.openId += 1;
-      const mine = refs.current.openId;
       dispatch({ type: "ask", camera });
       let media = null;
       let cameraProblem = "";
@@ -148,21 +147,66 @@ export default function useRecorder() {
         return;
       }
       refs.current.raw = media;
-      let sent = media;
+      // With the blur on, the take is made from a drawing of the camera with the background blurred. If that cannot start,
+      // the plain camera is used and the state says why, so the take is never lost to a missing model.
+      let videoTracks = media.getVideoTracks();
+      let blurProblem = "";
+      // A studio look (rim light, golden silhouette) uses the same person finder as the blur, and replaces it.
+      const effect = studio !== "none" ? studio : blur ? "blur" : null;
+      if (effect && videoTracks.length > 0) {
+        try {
+          const blurred = await startBackgroundBlur(videoTracks[0], { mode: effect });
+          if (mine !== refs.current.openId) {
+            blurred.stop();
+            media.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          refs.current.blur = blurred;
+          videoTracks = [blurred.track];
+        } catch (error) {
+          blurProblem = `The ${effect === "blur" ? "background blur" : "studio light"} could not start (${String(error?.message ?? error).slice(0, 120)}).`;
+        }
+      }
+      let sent = refs.current.blur ? new MediaStream([...videoTracks, ...media.getAudioTracks()]) : media;
       if (polish && window.AudioContext && media.getAudioTracks().length > 0) {
         try {
-          sent = polishVoice(media, refs.current);
+          sent = polishVoice(media, refs.current, videoTracks);
         } catch {
-          sent = media; // Without the polish the take is still fine.
+          // Without the polish the take is still fine.
         }
       }
       refs.current.stream = sent;
       setStream(sent);
       startMeter(sent);
-      dispatch({ type: "opened", camera: media.getVideoTracks().length > 0, cameraProblem });
+      dispatch({ type: "opened", camera: media.getVideoTracks().length > 0, cameraProblem, blurProblem });
+      // A camera can end by itself (another program takes it, the system revokes it, or the device closes while a new
+      // request opens it again). Before a take, ask once more; if it ends again, say so, because the picture would be frozen.
+      const watched = media.getVideoTracks()[0];
+      watched?.addEventListener("ended", () => {
+        if (refs.current.openId !== mine || refs.current.recorder?.state === "recording") return;
+        if (autoRetry) {
+          dispatch({ type: "failed", message: "The camera stopped by itself. Check that no other program is using it, then try again." });
+          return;
+        }
+        setTimeout(() => refs.current.again?.({ camera, clean, polish, blur, studio, autoRetry: true }), 400);
+      });
     },
     [clearTake, release, startMeter],
   );
+  // Asking for devices one request at a time. Two requests at once (a camera switch while the first is still asking) can
+  // make a real camera report "busy" or end a track that was just given. A request that has been replaced by a newer
+  // one before its turn comes does nothing; only the latest one takes effect.
+  const open = useCallback(
+    (options) => {
+      refs.current.openId += 1;
+      const mine = refs.current.openId;
+      const run = refs.current.queue.then(() => (mine === refs.current.openId ? openNow(options, mine) : undefined));
+      refs.current.queue = run.catch(() => {});
+      return run;
+    },
+    [openNow],
+  );
+  refs.current.again = open;
 
   const stop = useCallback(() => {
     const { recorder } = refs.current;

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateTour } from "../../../shared/tour-schema.js";
-import { PLACEHOLDER_MS, clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitScene, trimEnd, trimStart } from "./timeline.js";
+import { PLACEHOLDER_MS, clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, playedLength, playedOffset, splitAtCuts, splitScene, trimEnd, trimStart } from "./timeline.js";
 
 const REC = "5b1f0d6e-0000-4000-8000-000000000001";
 const scene = (key, ms, extra = {}) => ({ key, title: key.toUpperCase(), notes: "", recording: ms === null ? null : { id: REC, duration_ms: ms }, diagram_id: null, highlights: [], ...extra });
@@ -147,5 +147,76 @@ describe("splitting a scene with cuts", () => {
   });
   it("always produces a valid tour", () => {
     expect(validateTour({ schema: 2, scenes: splitScene([withCuts], "a", 5000).scenes }).ok).toBe(true);
+  });
+});
+
+describe("splitAtCuts", () => {
+  const h = (at_ms, node) => ({ at_ms, nodes: [node], edges: [] });
+  const cut = (start_ms, end_ms) => ({ start_ms, end_ms });
+  const base = (extra = {}) => scene("a", 10000, { highlights: [h(1000, "n1"), h(6000, "n2")], notes: "mine", ...extra });
+  it("makes one scene for each kept part, in order, sharing the recording", () => {
+    const r = splitAtCuts([base({ cuts: [cut(2000, 3000), cut(5000, 6500)] }), scene("z", null)], "a");
+    expect(r.ok).toBe(true);
+    expect(r.scenes.map((x) => x.trim)).toEqual([{ start_ms: 0, end_ms: 2000 }, { start_ms: 3000, end_ms: 5000 }, { start_ms: 6500, end_ms: 10000 }, undefined]);
+    expect(r.scenes.map((x) => x.key).slice(0, 3)).toEqual(r.keys);
+    expect(r.keys[0]).toBe("a");
+    expect(r.scenes[1].title).toBe("A (part 2)");
+    expect(r.scenes[2].title).toBe("A (part 3)");
+    expect(r.scenes[1].recording).toEqual(r.scenes[0].recording);
+    expect(r.scenes.slice(0, 3).every((x) => x.cuts === undefined)).toBe(true);
+    expect(r.scenes[0].notes).toBe("mine");
+    expect(r.scenes[1].notes).toBe("");
+    expect(r.scenes[3].key).toBe("z");
+  });
+  it("sends highlights to their part and repeats the one in force", () => {
+    const [one, two, three] = splitAtCuts([base({ cuts: [cut(2000, 3000), cut(5000, 6500)] })], "a").scenes;
+    expect(one.highlights).toEqual([h(1000, "n1")]);
+    expect(two.highlights).toEqual([h(3000, "n1")]);
+    // the highlight at 6.0 s fell inside a skipped part, so it is the one in force when part 3 starts at 6.5 s
+    expect(three.highlights).toEqual([h(6500, "n2")]);
+  });
+  it("starts or ends cleanly when a cut touches an end of the scene", () => {
+    const r = splitAtCuts([base({ cuts: [cut(0, 1500), cut(9000, 10000)] })], "a");
+    expect(r.scenes.map((x) => x.trim)).toEqual([{ start_ms: 1500, end_ms: 9000 }]);
+  });
+  it("works inside a trimmed scene and drops kept parts that are too short", () => {
+    const r = splitAtCuts([base({ trim: { start_ms: 2000, end_ms: 9000 }, cuts: [cut(2100, 4000), cut(4100, 5000)] })], "a");
+    expect(r.scenes.map((x) => x.trim)).toEqual([{ start_ms: 5000, end_ms: 9000 }]);
+  });
+  it("refuses a scene with nothing to split, without a recording, or all skipped", () => {
+    expect(splitAtCuts([base()], "a").ok).toBe(false);
+    expect(splitAtCuts([scene("s", null)], "s").message).toMatch(/recorded/);
+    expect(splitAtCuts([base({ cuts: [cut(0, 10000)] })], "a").message).toMatch(/Everything/);
+  });
+  it("refuses when the tour would pass the scene limit", () => {
+    const many = Array.from({ length: 30 }, (_, i) => scene(`s${i}`, null));
+    many[0] = base({ key: "a", cuts: [cut(2000, 3000)] });
+    expect(splitAtCuts(many, "a").message).toMatch(/up to 30/);
+  });
+});
+
+describe("played time (the timeline closes up the cuts)", () => {
+  const cut = (start_ms, end_ms) => ({ start_ms, end_ms });
+  const cutScene = scene("a", 10000, { cuts: [cut(2000, 3000), cut(6000, 6500)] });
+  it("draws the clip as long as it plays", () => {
+    expect(playedLength(cutScene)).toBe(8500);
+    expect(layoutClips([cutScene, scene("b", 4000)]).clips.map((c) => [c.at, c.length])).toEqual([[0, 8500], [8500, 4000]]);
+  });
+  it("counts only the time that has played before a point", () => {
+    expect(playedOffset(cutScene, 1500)).toBe(1500);
+    expect(playedOffset(cutScene, 2500)).toBe(2000);
+    expect(playedOffset(cutScene, 3000)).toBe(2000);
+    expect(playedOffset(cutScene, 7000)).toBe(5500);
+    expect(playedOffset(cutScene, 99999)).toBe(8500);
+  });
+  it("starts from the trim, and is unchanged when nothing is cut", () => {
+    expect(playedOffset(scene("a", 10000, { trim: { start_ms: 1000, end_ms: 9000 }, cuts: [cut(2000, 3000)] }), 4000)).toBe(2000);
+    expect(playedLength(scene("a", 10000))).toBe(10000);
+    expect(playedOffset(scene("c", null), 500)).toBe(0);
+  });
+  it("snaps to a highlight where it is drawn, after the cuts closed up", () => {
+    const withMark = scene("a", 10000, { cuts: [cut(2000, 3000)], highlights: [{ at_ms: 4000, nodes: ["n"], edges: [] }] });
+    const layout = layoutClips([withMark]);
+    expect(snapPoints(layout, [withMark])).toContain(3000);
   });
 });

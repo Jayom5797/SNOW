@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Access-rule tests for tours and drafts against the LOCAL Amplify backend.
 // Run with the local stack up: `aws amplifygen3 local run`, then `npm run test:tours -w backend`.
 // It creates two temporary users, a repository and a finished snapshot for the first one (as
@@ -27,7 +28,7 @@ function check(name, pass, detail = "") {
 
 async function makeUser(label) {
   const email = `tours-${label}-${run}@example.test`;
-  const password = `Tours-test-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Tours ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   createdUsers.push(data.user ?? data);

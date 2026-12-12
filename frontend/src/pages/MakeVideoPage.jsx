@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
+import AgentProgress from "../components/agents/AgentProgress.jsx";
 import StoryboardSuggestion from "../components/agents/StoryboardSuggestion.jsx";
 import useAgentRun from "../hooks/useAgentRun.js";
 import { apiFetch } from "../lib/api.js";
@@ -191,7 +192,7 @@ function RunFlow({ jobId }) {
       {!accepted ? (
         <section aria-labelledby="make-plan-title" className="make__panel">
           <h2 id="make-plan-title">The plan</h2>
-          <p role="status" aria-live="polite" data-testid="make-status">
+          <p role="status" aria-live="polite" data-testid="make-status" className={active ? "visually-hidden" : undefined}>
             {active
               ? `The helper is reading the code and planning the scenes${job.message ? `: ${job.message}` : ""}.${row ? ` ${row.step_count} steps so far.` : ""}`
               : job.status === "cancelled"
@@ -204,11 +205,7 @@ function RunFlow({ jobId }) {
                       ? "The plan is ready. Read it, then make it a tour, or reject it."
                       : "The helper finished without a plan."}
           </p>
-          {active ? (
-            <button type="button" className="auth-button auth-button--ghost" disabled={cancelling} onClick={async () => { setCancelling(true); await run.cancel(); setCancelling(false); }}>
-              {cancelling ? "Cancelling..." : "Cancel"}
-            </button>
-          ) : null}
+          {active ? <AgentProgress job={job} run={row} steps={run.steps} cancelling={cancelling} noun="video plan" onCancel={async () => { setCancelling(true); await run.cancel(); setCancelling(false); }} /> : null}
           {suggestion && suggestion.status !== "rejected" ? (
             <ul className="suggestions">
               <StoryboardSuggestion suggestion={suggestion} run={row} onDecide={run.decide} onAccepted={found} />
@@ -270,7 +267,7 @@ function RunFlow({ jobId }) {
                 Publish a link
               </Link>
             </p>
-            <p className="acct-note">To get a video file, publish the tour, then run <code>npm run export-tour -w backend -- &lt;the link&gt; --out video.mp4</code> on your own computer. It needs Chrome and ffmpeg.</p>
+            <p className="acct-note">To get a video file, publish the tour, then run <code>npm run export-tour -w backend -- &lt;the link&gt; --out video.mp4</code> on your own computer. It needs Chrome and ffmpeg. Add <code>--transition fade</code> for a short blend between scenes, and <code>--music song.mp3</code> (a file you have the right to use) for music that gets quieter while you speak.</p>
           </section>
         </>
       )}

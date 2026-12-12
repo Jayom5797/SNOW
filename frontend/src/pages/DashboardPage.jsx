@@ -1,60 +1,162 @@
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import ImportPanel from "../components/ImportPanel.jsx";
+import useHome from "../hooks/useHome.js";
 import { displayName, formatDate } from "../lib/account.js";
-import { backend } from "../lib/backend.js";
+import { isReady, nextAction, progressText, publishText, startSteps } from "../lib/home.js";
 
-// status: "loading", "ready", "error". `version` changes after an import finishes.
-function useRepositories(version) {
-  const [state, setState] = useState({ status: "loading", rows: [] });
+const VISIBILITY = { private: "Private", unlisted: "Unlisted", public: "Public" };
 
-  const load = useCallback(async () => {
-    setState({ status: "loading", rows: [] });
-    // Row-level security returns only this user's repositories.
-    const { data, error } = await backend
-      .from("repositories")
-      .select("id, github_owner, github_name, default_branch, created_at")
-      .order("created_at", { ascending: false });
-    if (error) {
-      setState({ status: "error", rows: [] });
-      return;
-    }
-    setState({ status: "ready", rows: data ?? [] });
-  }, []);
-
-  useEffect(() => {
-    load();
-  }, [load, version]);
-
-  return { ...state, reload: load };
+// The checklist beside the next step: four steps, the first one that is not true yet is the current one.
+function StepList({ steps }) {
+  return (
+    <ol className="home-steps" aria-label="Steps to a published tour">
+      {steps.map((step, index) => (
+        <li key={step.id} data-state={step.state} aria-current={step.state === "current" ? "step" : undefined}>
+          <span className="home-steps__mark" aria-hidden="true">
+            {step.state === "done" ? "✓" : index + 1}
+          </span>
+          <span>{step.label}</span>
+          {step.state === "done" ? <span className="visually-hidden"> (done)</span> : null}
+        </li>
+      ))}
+    </ol>
+  );
 }
 
-function RepositoriesPanel({ version }) {
-  const repositories = useRepositories(version);
-  const count = repositories.rows.length;
-
+// Moves to the import form, which sits further down the same page. A real link to a page everywhere else.
+function ActionLink({ href, className, children }) {
+  if (href.startsWith("#")) {
+    const go = (event) => {
+      event.preventDefault();
+      const target = document.getElementById(href.slice(1));
+      target?.scrollIntoView({ block: "start" });
+      document.getElementById("import-url")?.focus({ preventScroll: true });
+    };
+    return (
+      <a href={href} className={className} onClick={go}>
+        {children}
+      </a>
+    );
+  }
   return (
-    <section className="acct-panel acct-panel--wide" aria-labelledby="repos-title" aria-busy={repositories.status === "loading"}>
+    <Link to={href} className={className}>
+      {children}
+    </Link>
+  );
+}
+
+function NextStep({ home }) {
+  const action = nextAction(home);
+  if (!action) return null;
+  const { steps } = startSteps(home);
+  return (
+    <section className="home-next" aria-labelledby="next-title" data-step={action.step}>
+      <div className="home-next__main">
+        <h2 id="next-title">{action.title}</h2>
+        <p>{action.body}</p>
+        <p className="home-next__actions">
+          <ActionLink href={action.href} className="auth-button auth-button--primary">
+            {action.label}
+          </ActionLink>
+          {action.secondary ? (
+            <ActionLink href={action.secondary.href} className="auth-button auth-button--ghost">
+              {action.secondary.label}
+            </ActionLink>
+          ) : null}
+        </p>
+      </div>
+      <StepList steps={steps} />
+    </section>
+  );
+}
+
+// The tour that was touched last, wider than the rest: this is where people come back to.
+function Continue({ tour }) {
+  const percent = tour.total ? Math.round((tour.recorded / tour.total) * 100) : 0;
+  return (
+    <section className="home-continue" aria-labelledby="continue-title" data-testid="continue">
+      <div>
+        <h2 id="continue-title">Continue where you left off</h2>
+        <p className="home-continue__title">{tour.title}</p>
+        <p className="acct-note">
+          {tour.repository ? `${tour.repository}. ` : ""}
+          {progressText(tour)}. {publishText(tour)}. Edited {formatDate(tour.updatedAt)}.
+        </p>
+        <div className="home-bar" role="img" aria-label={progressText(tour)}>
+          <span style={{ width: `${percent}%` }} />
+        </div>
+      </div>
+      <p className="home-continue__actions">
+        <Link to={`/tours/${tour.id}`} className="auth-button auth-button--primary">
+          Open in the studio
+        </Link>
+        <Link to={`/tours/${tour.id}/preview`} className="auth-button auth-button--ghost">
+          Preview
+        </Link>
+        {tour.version > 0 && tour.visibility !== "private" ? (
+          <Link to={`/t/${tour.slug}`} className="auth-button auth-button--ghost">
+            Open the public page
+          </Link>
+        ) : null}
+      </p>
+    </section>
+  );
+}
+
+function ToursSection({ tours }) {
+  if (tours.length === 0) {
+    return (
+      <section className="home-section" aria-labelledby="tours-title">
+        <header className="acct-panel__head">
+          <h2 id="tours-title">Your tours</h2>
+        </header>
+        <div className="acct-empty">
+          <p>You haven't made a tour yet.</p>
+          <p>
+            <Link to="/make">Plan a video from your code</Link>, or <Link to="/tours">build a tour by hand</Link>.
+          </p>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section className="home-section" aria-labelledby="tours-title">
+      <header className="acct-panel__head">
+        <h2 id="tours-title">Your tours</h2>
+        <Link to="/tours" className="acct-textbutton">
+          All tours
+        </Link>
+      </header>
+      <ul className="home-tours">
+        {tours.map((tour) => (
+          <li key={tour.id} data-testid="home-tour">
+            <Link to={`/tours/${tour.id}`} className="home-tours__title">
+              {tour.title}
+            </Link>
+            <span className="home-tours__repo">{tour.repository ?? "Repository removed"}</span>
+            <span>{progressText(tour)}</span>
+            <span>
+              {VISIBILITY[tour.visibility] ?? tour.visibility}. {publishText(tour)}.
+            </span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function RepositoriesSection({ repositories, onImported }) {
+  const count = repositories.length;
+  return (
+    <section className="home-section" id="import" aria-labelledby="repos-title">
       <header className="acct-panel__head">
         <h2 id="repos-title">Repositories</h2>
-        {repositories.status === "ready" ? (
-          <span className="acct-panel__count">{count === 1 ? "1 imported" : `${count} imported`}</span>
-        ) : null}
+        <span className="acct-panel__count">{count === 1 ? "1 imported" : `${count} imported`}</span>
       </header>
-
-      {repositories.status === "loading" ? <p role="status">Loading your repositories…</p> : null}
-
-      {repositories.status === "error" ? (
-        <div role="alert">
-          <p>Your repositories didn't load. Check your connection and try again.</p>
-          <button type="button" className="auth-button auth-button--ghost" onClick={repositories.reload}>
-            Try again
-          </button>
-        </div>
-      ) : null}
-
-      {repositories.status === "ready" && count === 0 ? (
+      <ImportPanel onSucceeded={onImported} />
+      {count === 0 ? (
         <div className="acct-empty">
           <p>You haven't imported a repository.</p>
           <p>
@@ -62,72 +164,71 @@ function RepositoriesPanel({ version }) {
             <Link to={{ pathname: "/", hash: "#docs-status" }}>status list in the docs</Link> shows what works today.
           </p>
         </div>
-      ) : null}
-
-      {repositories.status === "ready" && count > 0 ? (
+      ) : (
         <ul className="acct-repos">
-          {repositories.rows.map((repository) => (
+          {repositories.map((repository) => (
             <li key={repository.id}>
               <Link to={`/repositories/${repository.id}`}>
                 {repository.github_owner}/{repository.github_name}
               </Link>
               <span>
                 {repository.default_branch ? `${repository.default_branch}, ` : ""}
-                added {formatDate(repository.created_at)},{" "}
+                added {formatDate(repository.created_at)}
+                {isReady(repository) ? "" : ", import not finished"},{" "}
                 <a href={`https://github.com/${repository.github_owner}/${repository.github_name}`} target="_blank" rel="noreferrer">
                   on GitHub
                 </a>
+                {isReady(repository) ? (
+                  <>
+                    {", "}
+                    <Link to={`/make?repository=${repository.id}`}>make a video</Link>
+                  </>
+                ) : null}
               </span>
             </li>
           ))}
         </ul>
-      ) : null}
+      )}
     </section>
   );
 }
 
-function AccountPanel({ user }) {
-  return (
-    <section className="acct-panel" aria-labelledby="account-title">
-      <header className="acct-panel__head">
-        <h2 id="account-title">Account</h2>
-      </header>
-      <dl className="acct-facts">
-        <div>
-          <dt>Email</dt>
-          <dd>{user.email ?? "Not set"}</dd>
-        </div>
-        <div>
-          <dt>Email status</dt>
-          <dd>{user.emailVerified ? "Verified" : "Not verified"}</dd>
-        </div>
-        <div>
-          <dt>Member since</dt>
-          <dd>{formatDate(user.created_at)}</dd>
-        </div>
-      </dl>
-      <p className="acct-panel__links">
-        <Link to="/profile">View profile</Link>
-        <Link to="/settings">Change settings</Link>
+function Home({ user }) {
+  const [version, setVersion] = useState(0);
+  const home = useHome(version);
+
+  if (home.status === "loading") {
+    return (
+      <p className="acct-notice" role="status">
+        Loading your workspace…
       </p>
-    </section>
+    );
+  }
+  if (home.status === "error") {
+    return (
+      <div className="acct-notice" role="alert">
+        <p>Your workspace didn't load. Check your connection and try again.</p>
+        <button type="button" className="auth-button auth-button--ghost" onClick={home.reload}>
+          Try again
+        </button>
+      </div>
+    );
+  }
+  return (
+    <>
+      <p className="acct-greeting">Welcome back, {displayName(user)}.</p>
+      <NextStep home={home} />
+      {home.tours.length > 0 ? <Continue tour={home.tours[0]} /> : null}
+      <ToursSection tours={home.tours} />
+      <RepositoriesSection repositories={home.repositories} onImported={() => setVersion((current) => current + 1)} />
+    </>
   );
 }
 
 export default function DashboardPage() {
-  const [version, setVersion] = useState(0);
   return (
-    <AccountLayout title="Dashboard" intro="Import a repository, then browse its files and Python code.">
-      {(user) => (
-        <>
-          <p className="acct-greeting">Signed in as {displayName(user)}.</p>
-          <ImportPanel onSucceeded={() => setVersion((current) => current + 1)} />
-          <div className="acct-grid">
-            <RepositoriesPanel version={version} />
-            <AccountPanel user={user} />
-          </div>
-        </>
-      )}
+    <AccountLayout title="Dashboard" intro="Your next step, the tour you were working on, and your repositories.">
+      {(user) => <Home user={user} />}
     </AccountLayout>
   );
 }

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of pictures and text laid over a scene, LOCAL app only: add by button, drop and paste,
 // drag and resize, opacity, the time window, reorder, delete and undo, the Media lane on the timeline,
 // publishing, and a signed-out visitor seeing the layers. Run with the local stack up:
@@ -39,7 +40,7 @@ const PNG_B = makePng(16, 16, [40, 120, 200]);
 
 async function makeUser(label) {
   const email = `layers-${label}-${run}@example.com`;
-  const password = `Layers-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Layers ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
@@ -197,6 +198,20 @@ try {
   await waitSaved(page);
   layers = await layersInDb();
   check("Send back puts the text layer under the picture", layers[0].kind === "text" && layers[1].kind === "image");
+  // At the bottom of the front group, Send back moves the layer behind the diagram.
+  await page.getByRole("button", { name: "Send back" }).click();
+  await waitSaved(page);
+  layers = await layersInDb();
+  const sentBehind = layers.find((item) => item.kind === "text");
+  check("Send back at the bottom puts the layer behind the diagram", sentBehind.behind === true);
+  check("The inspector says where the layer sits", /Behind the diagram/.test(await page.getByTestId("layer-position").innerText()));
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.getByTestId("monitor").waitFor();
+  check("The preview draws a layer that is behind the diagram under the diagram", (await page.locator("[data-testid=monitor] [data-testid=layers-behind]").count()) === 1 && (await page.locator("[data-testid=monitor] [data-testid=layers]").count()) === 1);
+  await page.getByRole("button", { name: "Edit", exact: true }).click();
+  await page.getByRole("button", { name: "Bring forward" }).click();
+  await waitSaved(page);
+  check("Bring forward brings it back in front", (await layersInDb()).find((item) => item.kind === "text").behind === undefined);
   await page.getByRole("button", { name: "Delete text" }).click();
   await waitSaved(page);
   check("Delete removes the layer", (await layersInDb()).length === 1 && (await page.getByTestId("media-chip").count()) === 1);
@@ -254,7 +269,7 @@ try {
   const visitorContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const visit = await visitorContext.newPage();
   visit.on("pageerror", (error) => consoleErrors.push(error.message));
-  await visit.goto(`${APP}/t/${tour.slug}`);
+  await visit.goto(`${APP}/t/${tour.slug}?chapters=1`);
   await visit.getByTestId("layers").waitFor({ timeout: 20000 });
   await visit.waitForFunction(() => [...document.querySelectorAll("[data-testid=layers] img")].length >= 2 && [...document.querySelectorAll("[data-testid=layers] img")].every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 20000 });
   check("A signed-out visitor sees the pictures", (await visit.locator("[data-testid=layers] img").count()) === 2);

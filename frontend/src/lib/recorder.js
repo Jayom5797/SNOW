@@ -59,14 +59,14 @@ export function deviceErrorMessage(error, device = "microphone") {
 //   uploading  the take is being sent
 //   saved      the take is stored
 //   error      something failed; `message` says what
-export const initialRecorderState = { phase: "idle", elapsedMs: 0, message: "", camera: false, cameraProblem: "" };
+export const initialRecorderState = { phase: "idle", elapsedMs: 0, message: "", camera: false, cameraProblem: "", blurProblem: "" };
 
 export function recorderReducer(state, action) {
   switch (action.type) {
     case "ask":
       return { ...initialRecorderState, phase: "asking", camera: action.camera };
     case "opened":
-      return state.phase === "asking" ? { ...state, phase: "ready", camera: action.camera, cameraProblem: action.cameraProblem ?? "" } : state;
+      return state.phase === "asking" ? { ...state, phase: "ready", camera: action.camera, cameraProblem: action.cameraProblem ?? "", blurProblem: action.blurProblem ?? "" } : state;
     case "failed":
       return { ...state, phase: "error", message: action.message };
     case "start":

@@ -16,7 +16,8 @@ const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
  * The recording is never changed: the cuts are a list the player jumps over, and they can be
  * removed again. The creator sees what would be cut before anything is applied.
  */
-export default function CutsPanel({ scene, words, wordsStatus, onApply, onClear }) {
+export default function CutsPanel({ scene, words, wordsStatus, onApply, onClear, onSplit = null }) {
+  const [splitMessage, setSplitMessage] = useState("");
   const [minPauseMs, setMinPauseMs] = useState(700);
   const [fillers, setFillers] = useState(true);
   const window = playWindow(scene);
@@ -69,7 +70,13 @@ export default function CutsPanel({ scene, words, wordsStatus, onApply, onClear 
             Put everything back
           </button>
         ) : null}
+        {onSplit && (found.cuts.length > 0 || current.length > 0) ? (
+          <button type="button" className="auth-button auth-button--ghost" data-testid="cuts-split" onClick={() => setSplitMessage(onSplit(current.length > 0 ? current : found.cuts) ?? "")} title="Remove the skipped parts and make each part that is kept its own scene">
+            {current.length > 0 ? "Split into scenes at the skipped parts" : "Skip these and split into scenes"}
+          </button>
+        ) : null}
       </div>
+      {splitMessage ? <p role="status" className="acct-note">{splitMessage}</p> : null}
       {current.length > 0 ? (
         <p className="acct-note" data-testid="cuts-current">
           Skipping {current.length} {current.length === 1 ? "part" : "parts"} now, {seconds(currentTotal)} in all.

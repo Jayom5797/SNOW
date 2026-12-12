@@ -4,6 +4,7 @@ import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
+import { flowNode, nodeTypes } from "../components/tours/CodeNode.jsx";
 import ReferencePicker from "../components/tours/ReferencePicker.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import useDiagram from "../hooks/useDiagram.js";
@@ -212,7 +213,7 @@ function DiagramEditor({ diagramId }) {
   const [flowNodes, setFlowNodes, onNodesChange] = useNodesState([]);
   useEffect(() => {
     if (!content) return;
-    setFlowNodes(content.nodes.map((node) => ({ id: node.key, position: { x: node.x, y: node.y }, data: { label: node.label }, selected: node.key === selected })));
+    setFlowNodes(content.nodes.map((node) => flowNode(node, { selected: node.key === selected }, true)));
   }, [content, selected]);
   const flowEdges = useMemo(
     () => (content ? content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" } })) : []),
@@ -308,7 +309,9 @@ function DiagramEditor({ diagramId }) {
             nodes={flowNodes}
             edges={flowEdges}
             className="dark"
+            nodeTypes={nodeTypes}
             fitView
+            fitViewOptions={{ padding: "12%", maxZoom: 1.1 }}
             onNodesChange={onNodesChange}
             onNodeClick={(_event, clicked) => setSelected(clicked.id)}
             onNodeDragStop={(_event, dragged) => change((current) => moveNode(current, dragged.id, dragged.position.x, dragged.position.y))}

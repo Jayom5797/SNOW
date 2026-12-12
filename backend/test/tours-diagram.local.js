@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the diagram library, the scene's diagram choice, the diagram editor and the
 // code reference picker, LOCAL app only.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:tours-diagram -w backend
@@ -46,7 +47,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `diagram-${label}-${run}@example.com`;
-  const password = `Diagram-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   emails.push(email);
   const { data, error } = await admin.createUser({ email, password, name: `Diagram ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
@@ -128,6 +129,15 @@ try {
   await page.waitForURL(`**/tours/${tour.id}/scenes/scene-1`);
   await page.getByText("This scene has no diagram yet.").waitFor();
   check("The scene page links from the tour and explains the empty state", true);
+  const foot = page.getByTestId("scene-foot");
+  check("The scene page ends with Back to the editor and Next scene", (await foot.getByRole("link", { name: "Back to the editor" }).count()) === 1 && (await foot.getByRole("link", { name: /^Next scene/ }).count()) === 1 && (await foot.getByRole("link", { name: "Previous scene" }).count()) === 0);
+  await foot.getByRole("link", { name: /^Next scene/ }).click();
+  await page.waitForURL(`**/tours/${tour.id}/scenes/scene-2`);
+  await page.getByTestId("scene-foot").getByRole("link", { name: "Previous scene" }).waitFor({ timeout: 10000 });
+  check("Next scene opens the next scene", (await page.getByTestId("scene-foot").getByRole("link", { name: "Previous scene" }).count()) === 1);
+  await page.getByTestId("scene-foot").getByRole("link", { name: "Previous scene" }).click();
+  await page.waitForURL(`**/tours/${tour.id}/scenes/scene-1`);
+  await page.getByText("This scene has no diagram yet.").waitFor();
   check("With an empty library there is no picker, only a way to draw a new diagram", (await page.getByLabel("Use a diagram from your library").count()) === 0 && (await page.getByLabel("Draw a new diagram for this scene").count()) === 1);
   await page.getByLabel("Draw a new diagram for this scene").fill("Upload flow");
   await page.getByRole("button", { name: "Create diagram" }).click();
@@ -177,9 +187,10 @@ try {
   // Dragging ---------------------------------------------------------------------------------
   const before = (await diagramInDb()).nodes.find((node) => node.key === "node-1");
   const box = await page.locator(".react-flow__node").first().boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Grab the box near its top edge: a connection that is drawn across the middle of a box can sit above it.
+  await page.mouse.move(box.x + box.width / 2, box.y + 5);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 50, { steps: 8 });
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 5 + 50, { steps: 8 });
   await page.mouse.up();
   await waitSaved(page);
   const after = (await diagramInDb()).nodes.find((node) => node.key === "node-1");

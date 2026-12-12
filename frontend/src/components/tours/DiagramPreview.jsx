@@ -1,6 +1,7 @@
 import { Background, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useMemo } from "react";
+import { flowNode, nodeTypes } from "./CodeNode.jsx";
 
 // A read-only picture of a diagram, for showing it next to a recording. It can't be dragged or
 // edited. The same component is meant to draw the diagram in the tour player.
@@ -10,7 +11,7 @@ import { useMemo } from "react";
 export default function DiagramPreview({ diagram, label = "Diagram", highlight = null, onNodeClick = null, quiet = false }) {
   const lit = highlight && (highlight.nodes.length > 0 || highlight.edges.length > 0) ? highlight : null;
   const nodes = useMemo(
-    () => (diagram?.nodes ?? []).map((node) => ({ id: node.key, position: { x: node.x, y: node.y }, data: { label: node.label }, draggable: false, selectable: false, connectable: false, className: lit ? (lit.nodes.includes(node.key) ? "node-on" : "node-dim") : undefined })),
+    () => (diagram?.nodes ?? []).map((node) => flowNode(node, { draggable: false, selectable: false, connectable: false, className: lit ? (lit.nodes.includes(node.key) ? "node-on" : "node-dim") : undefined })),
     [diagram, lit],
   );
   const edges = useMemo(
@@ -28,8 +29,9 @@ export default function DiagramPreview({ diagram, label = "Diagram", highlight =
         nodes={nodes}
         edges={edges}
         className="dark"
+        nodeTypes={nodeTypes}
         fitView
-        fitViewOptions={{ padding: 0.25, maxZoom: 1.1 }}
+        fitViewOptions={{ padding: "10%", maxZoom: 1.1 }}
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}

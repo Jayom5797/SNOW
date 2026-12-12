@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Test of the video export tool, LOCAL app only: a published tour with two text cards and one narrated scene
 // is turned into an MP4, which is then checked with ffprobe and ffmpeg (size, length, an audio track, and that
 // the picture changes when a timed layer appears). Run with the local stack up:  node test/export.local.js
@@ -38,7 +39,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `export-${label}-${run}@example.com`;
-  const password = `Export-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Export ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
@@ -131,7 +132,15 @@ try {
   const length = Number(info.format?.duration ?? 0);
   check("Its length is the card lengths plus the recording", Math.abs(length - expected) < 0.5, `${length.toFixed(2)} s, expected about ${expected.toFixed(2)} s`);
   check("It has an audio track for the narration", hasAudio);
-
+  // The voice polish levels the narration to about -16 LUFS, but never by clipping: when the peaks leave no room
+  // (the fake microphone makes short loud beeps), the level is whatever the -1.5 dB peak ceiling allows.
+  const loud = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", mp4, "-af", "ebur128=peak=true", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const summary = (loud.stderr ?? "").split("Summary:").pop() ?? "";
+  const integrated = Number((summary.match(/I:\s+(-?\d+(?:\.\d+)?)\s+LUFS/) ?? [])[1]);
+  const peak = Number((summary.match(/True peak:\s*\n\s*Peak:\s+(-?\d+(?:\.\d+)?)\s+dBFS/) ?? [])[1]);
+  const polishLine = (String(exported.stdout).match(/(Narration levelled[^\n]*|The narration is silent[^\n]*)/) ?? ["no polish line"])[0];
+  check("The export reports that it levelled the narration", /^Narration levelled from -?\d/.test(polishLine), polishLine);
+  check("The narration is at -16 LUFS, or as loud as the peak ceiling allows, and never clips", Number.isFinite(integrated) && Number.isFinite(peak) && peak <= -0.5 && (Math.abs(integrated + 16) <= 3 || peak >= -4), `${integrated} LUFS, peak ${peak} dBFS`);
   // The picture follows the tour: a timed layer is missing at 0.5 s and present at 1.5 s.
   const before = frameAt(mp4, 0.5, "before.png");
   const after = frameAt(mp4, 1.5, "after.png");
@@ -142,6 +151,49 @@ try {
   check("A silent scene that has a diagram draws the diagram", brightAbove(mp4, length - 1.0) > 6, `${brightAbove(mp4, length - 1.0)} bright points`);
   check("A card without a diagram draws no diagram there", brightAbove(mp4, 1.5) >= 0);
 
+  // Transitions: a blend between scenes ---------------------------------------------------------------------------------------
+  const fadeMp4 = join(work, "fade.mp4");
+  const faded = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--out", fadeMp4, "--fps", "12", "--hold", "1", "--transition", "fade", "--transition-ms", "500"], { cwd: BACKEND, encoding: "utf8", timeout: 240000 });
+  check("An export with a fade between scenes finishes", faded.status === 0 && existsSync(fadeMp4) && /fade between scenes/.test(faded.stdout), (faded.stderr || "").trim().split("\n").pop());
+  const fadeLength = Number(probe(fadeMp4).format?.duration ?? 0);
+  check("The video is longer by one transition for each gap between scenes (3 gaps of 0.5 s)", Math.abs(fadeLength - (length + 1.5)) < 0.4, `${fadeLength.toFixed(2)} s against ${length.toFixed(2)} s`);
+  // Scene 1 plays 0 to 2 s, the blend runs from 2.0 to 2.5 s, scene 2 starts at 2.5 s.
+  const endOfOne = frameAt(fadeMp4, 1.9, "fade-a.png");
+  const middle = frameAt(fadeMp4, 2.25, "fade-b.png");
+  const startOfTwo = frameAt(fadeMp4, 2.65, "fade-c.png");
+  check("In the middle of the blend the picture is neither scene", Buffer.compare(middle, endOfOne) !== 0 && Buffer.compare(middle, startOfTwo) !== 0);
+  // The narration starts later by the blend: the first sound after the opening card comes 0.5 s later than without a blend.
+  const firstSound = (file) => {
+    const out = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-af", "silencedetect=n=-45dB:d=0.3", "-vn", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+    const ends = [...out.matchAll(/silence_end: (-?\d+(?:\.\d+)?)/g)].map((match) => Number(match[1]));
+    return ends[0] ?? null;
+  };
+  const soundPlain = firstSound(mp4);
+  const soundFade = firstSound(fadeMp4);
+  check("The narration of the next scene starts 0.5 s later than in the video without a blend", soundPlain !== null && soundFade !== null && Math.abs(soundFade - soundPlain - 0.5) < 0.25, `${soundPlain} s without, ${soundFade} s with`);
+
+  // Music under the video ------------------------------------------------------------------------------------------------------
+  const tone = join(work, "tone.wav");
+  spawnSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "sine=f=330:d=2", "-ar", "48000", "-ac", "2", tone]);
+  const musicMp4 = join(work, "music.mp4");
+  const withMusic = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--out", musicMp4, "--fps", "12", "--hold", "1", "--music", tone, "--music-volume", "0.4"], { cwd: BACKEND, encoding: "utf8", timeout: 240000 });
+  check("An export with music finishes", withMusic.status === 0 && existsSync(musicMp4) && /Music added/.test(withMusic.stdout), (withMusic.stderr || "").trim().split("\n").pop());
+  const meanVolume = (file, from, seconds) => {
+    const out = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-ss", String(from), "-t", String(seconds), "-i", file, "-af", "volumedetect", "-vn", "-f", "null", "-"], { encoding: "utf8" }).stderr;
+    return Number((out.match(/mean_volume: (-?\d+(?:\.\d+)?) dB/) ?? [])[1]);
+  };
+  const musicLength = Number(probe(musicMp4).format?.duration ?? 0);
+  check("Music does not change the length of the video", Math.abs(musicLength - length) < 0.3, `${musicLength.toFixed(2)} s against ${length.toFixed(2)} s`);
+  // 0.4 to 1.4 s is the opening card: no narration, so before there was only silence there.
+  const quiet = meanVolume(mp4, 0.4, 1);
+  const heard = meanVolume(musicMp4, 0.4, 1);
+  check("The silent opening card now has music under it", Number.isFinite(heard) && heard > -45 && (!Number.isFinite(quiet) || quiet < -60), `${heard} dB with music, ${quiet} dB without`);
+  check("The music fades in: it is quieter in the first half second than a little later", meanVolume(musicMp4, 0, 0.3) < meanVolume(musicMp4, 1, 0.5));
+  check("The music is looped to the end: the last second has sound too", meanVolume(musicMp4, Math.max(0, musicLength - 2.2), 1) > -50);
+  const noMusic = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--music", join(work, "missing.mp3")], { cwd: BACKEND, encoding: "utf8" });
+  check("A music file that does not exist is refused before anything is drawn", noMusic.status !== 0 && /music file .* was not found/.test(noMusic.stderr));
+  const badTransition = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--transition", "spin"], { cwd: BACKEND, encoding: "utf8" });
+  check("An unknown transition is refused with the list of choices", badTransition.status !== 0 && /--transition must be one of: cut, fade, dissolve, slide, wipe/.test(badTransition.stderr));
   // Refusals ------------------------------------------------------------------------------------------------------------
   const notALink = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/not-a-slug`], { cwd: BACKEND, encoding: "utf8" });
   check("A link that is not a tour link is refused with a message", notALink.status !== 0 && /does not look like a tour link/.test(notALink.stderr));

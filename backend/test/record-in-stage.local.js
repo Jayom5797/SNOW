@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of recording on the stage itself, LOCAL app only (Chrome's fake microphone and camera):
 // the recorder opens over the stage, shows the live preview, draws the voice on the timeline while it records,
 // and a take is saved or thrown away right there. A new take replaces the old recording only once it is saved.
@@ -34,7 +35,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `recstage-${label}-${run}@example.com`;
-  const password = `Recstage-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Recstage ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

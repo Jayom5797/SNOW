@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the dashboard, profile, settings, help and docs pages against the
 // LOCAL app. Run with the local stack up (`aws amplifygen3 local run`):
 //   npm run test:account
@@ -41,7 +42,7 @@ function check(name, pass, detail = "") {
 
 async function makeUser(label) {
   const email = `acct-${label}-${run}@example.com`;
-  const password = `Acct-pass-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   createdEmails.push(email);
   const { error } = await admin.createUser({ email, password, name: `Account ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
@@ -90,7 +91,13 @@ try {
   await page.getByRole("heading", { name: "Dashboard", level: 1 }).waitFor();
   await page.getByText("You haven't imported a repository.").waitFor();
   check("The dashboard shows an honest empty state", true);
-  check("The dashboard account panel shows the email and Verified", (await page.locator(".acct-panel").last().innerText()).includes(user.email) && (await page.getByText("Verified").first().isVisible()));
+  const navBox = await page.getByRole("navigation", { name: "Account" }).boundingBox();
+  const titleBox = await page.locator(".acct__title").boundingBox();
+  check("The account navigation is a bar across the top, above the page title, not a column at the side", navBox.width > 700 && navBox.height < 70 && navBox.y < titleBox.y && navBox.x <= titleBox.x + 1, `${Math.round(navBox.width)} by ${Math.round(navBox.height)}`);
+  check("Profile, Settings and Help sit at the right end of the bar", (await page.locator(".acct-nav__link--secondary").first().boundingBox()).x > navBox.x + navBox.width / 2);
+  if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/account-nav.png` });
+  check("The dashboard leads with the next step: import a repository", (await page.locator(".home-next").getByRole("heading", { level: 2 }).innerText()) === "Import a repository");
+  check("Email and Verified are on the profile page, not the dashboard", (await page.locator(".acct-facts").count()) === 0);
   check("The page title names the page", (await page.title()) === "Dashboard | CodeTrail");
 
   // A real repository row appears in the list ---------------------------------------------------
@@ -151,7 +158,7 @@ try {
   const change = page.getByRole("button", { name: "Change password" });
   await change.click();
   check("An empty password form is stopped by the browser", await page.getByLabel("Current password", { exact: true }).evaluate((el) => !el.validity.valid));
-  const newPassword = `Changed-pass-${run}`;
+  const newPassword = `${randomBytes(12).toString("base64url")}Aa1`;
   await page.getByLabel("Current password", { exact: true }).fill("this-is-not-it-123");
   await page.getByLabel("New password", { exact: true }).fill(newPassword);
   await page.getByLabel("Confirm new password", { exact: true }).fill(`Other-${newPassword}`);

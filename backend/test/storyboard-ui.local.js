@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the video storyboard, LOCAL app only. No AI model is called: a finished storyboard run is
 // put into the database the way the worker would leave it, then the page is used like a creator would:
 // read the plan, accept it into a tour (diagrams, scenes, lengths), reject another, and start a new one.
@@ -33,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `storyboard-${label}-${run}@example.com`;
-  const password = `Story-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Story ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
@@ -138,7 +139,7 @@ try {
   await first.getByRole("link", { name: "Open the tour" }).click();
   await page.getByTestId("studio-stage").waitFor();
   check("The tour opens in the studio with its first card on the stage", (await page.locator("[data-testid=studio-stage] .layer").count()) === 2);
-  await page.goto(`${APP}/tours/${tours[0].id}/preview`);
+  await page.goto(`${APP}/tours/${tours[0].id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   check("The preview starts on the title scene and says nothing about a missing diagram", (await page.getByTestId("scene-announce").innerText()) === "Scene 1 of 4: Report maker" && (await page.getByText("This diagram has no nodes yet.").count()) === 0);
   await page.getByRole("button", { name: "Play", exact: true }).click();

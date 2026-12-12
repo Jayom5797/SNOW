@@ -1,4 +1,5 @@
 import { CORNERS, SHAPES, faceWidth, isFree, nearestSize, placeFace, placeInCorner, presetFace, resizeFace } from "../../lib/face.js";
+import { LIGHTS, lightOf, withLight } from "../../lib/light.js";
 import { LOOK_PRESETS, normalizeLook, presetOf, withLook } from "../../lib/look.js";
 
 /**
@@ -67,6 +68,18 @@ export default function CameraControls({ layout, onChange, disabled = false, ope
             ))}
           </select>
         </label>
+        <label>
+          <span>Lighting</span>
+          <select value={lightOf(layout)?.id ?? "none"} onChange={(event) => onChange(withLight(layout, event.target.value))} aria-label="Lighting look" disabled={disabled} title={lightOf(layout)?.hint ?? "Choose a lighting style for the camera picture. It can be changed or removed at any time."}>
+            <option value="none">None</option>
+            {LIGHTS.map((light) => (
+              <option key={light.id} value={light.id}>
+                {light.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {lightOf(layout) ? <p className="rec-look__note">{lightOf(layout).hint}</p> : null}
         {[["brightness", "Brightness"], ["contrast", "Contrast"], ["saturation", "Colour"]].map(([name, label]) => (
           <label key={name}>
             <span>{label}</span>

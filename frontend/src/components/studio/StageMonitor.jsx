@@ -57,8 +57,9 @@ export default function StageMonitor({ scene, diagram, layout, lit, ms, playing,
     <div className="monitor" data-testid="monitor">
       <div className="monitor__screen">
         <PresenterFrame layout={layout} face={face} onFace={onFace}>
+          <StageLayers layers={layers} where="behind" urls={urls} ms={ms ?? 0} />
           <DiagramPreview diagram={diagram} highlight={lit} label={scene.title || "Scene"} quiet={layers.length > 0} />
-          <StageLayers layers={layers} urls={urls} ms={ms ?? 0} />
+          <StageLayers layers={layers} where="front" urls={urls} ms={ms ?? 0} />
         </PresenterFrame>
       </div>
     </div>

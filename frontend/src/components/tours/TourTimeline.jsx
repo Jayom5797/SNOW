@@ -3,7 +3,8 @@ import useMediaClock from "../../hooks/useMediaClock.js";
 import { wordsOfSegment } from "../../lib/captions.js";
 import { barsFor } from "../../lib/waveform.js";
 import { cutWithin } from "../../lib/pauses.js";
-import { clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitScene, trimEnd, trimStart } from "../../lib/timeline.js";
+import { clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, playedLength, playedOffset, resetTrim, snapPoints, snapTo, splitAtCuts, splitScene, trimEnd, trimStart } from "../../lib/timeline.js";
+import { mediaTimeAt } from "../../lib/singleVideo.js";
 import { formatClock } from "../../lib/recorder.js";
 import { playableRecording } from "../../lib/recordings.js";
 
@@ -141,7 +142,7 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
   const window_ = selectedClip?.window ?? null;
   const ready = media.status === "ready" && Boolean(element);
   // Where the playhead is drawn: from the playing recording when there is one, else the last click.
-  const playheadMs = ready && selectedClip && window_ ? selectedClip.at + Math.min(Math.max(clock.ms - window_.start, 0), selectedClip.length) : cursor;
+  const playheadMs = ready && selectedClip && window_ ? selectedClip.at + Math.min(playedOffset(selected, clock.ms), selectedClip.length) : cursor;
   const px = (ms) => (ms / 1000) * scale;
   const ms = (pixels) => (pixels / scale) * 1000;
 
@@ -154,7 +155,7 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
     const found = clipAt(layout, timelineMs);
     if (!found) return;
     setCursor(Math.round(layout.clips[found.clip.index].at + found.offset));
-    select(found.clip.key, found.clip.window.recorded ? found.clip.window.start + found.offset : null);
+    select(found.clip.key, found.clip.window.recorded ? mediaTimeAt(scenes[found.clip.index], found.offset) : null);
   }
 
   function onRulerClick(event) {
@@ -184,6 +185,15 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
     apply(() => result.scenes, null, `Split at ${formatClock(clock.ms)}. The new scene plays the rest of the recording.`);
   }
 
+  function splitAtSkipped() {
+    const result = splitAtCuts(scenes, selectedKey);
+    if (!result.ok) {
+      setNote(result.message);
+      return;
+    }
+    apply(() => result.scenes, null, `Cut into ${result.keys.length} ${result.keys.length === 1 ? "scene" : "scenes"}: each kept part is its own scene now.`);
+  }
+
   // Dragging works on the element that was pressed (pointer capture), so no listeners are left
   // on the document when the button is released somewhere else.
   function startClipDrag(event, clip) {
@@ -205,7 +215,10 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
       return;
     }
     const clip = layout.clips.find((item) => item.key === drag.key);
-    let value = drag.base + ms(event.clientX - drag.startX);
+    // The drag is in played time (the timeline is drawn without the cuts), so it is turned back into recording time.
+    const dragged = ms(event.clientX - drag.startX);
+    const dragScene = scenes[clip?.index ?? 0];
+    let value = !clip || !(dragScene.cuts?.length > 0) ? drag.base + dragged : drag.kind === "start" ? (dragged < 0 ? drag.base + dragged : mediaTimeAt(dragScene, dragged)) : mediaTimeAt(dragScene, playedLength(dragScene) + dragged);
     if (snap && clip) {
       const raw = [0, clip.window.raw, ...(scenes[clip.index].highlights ?? []).map((item) => item.at_ms)];
       value = snapTo(value, raw, ms(SNAP_PX));
@@ -221,7 +234,7 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
         const rect = event.currentTarget.getBoundingClientRect();
         const offset = Math.min(Math.max(ms(event.clientX - rect.left), 0), clip.length);
         setCursor(Math.round(clip.at + offset));
-        select(clip.key, clip.window.recorded ? clip.window.start + offset : null);
+        select(clip.key, clip.window.recorded ? mediaTimeAt(scenes[clip.index], offset) : null);
         return;
       }
       const middle = clip.at + clip.length / 2 + ms(finished.dx);
@@ -284,6 +297,10 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
         <button type="button" className="tl-btn" onClick={split} disabled={!markable || !insideWindow} aria-label="Split at playhead" title="Split at playhead: cut the selected scene in two">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M7 7l5 4M17 7l-5 4" /></svg>
           Split
+        </button>
+        <button type="button" className="tl-btn" onClick={splitAtSkipped} disabled={!markable || !(selected?.cuts?.length > 0)} aria-label="Split at the skipped parts" title="Split at the skipped parts: make each part that is kept its own scene, and remove the skipped parts">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M19 4v16M9 8l6 8M15 8l-6 8" /></svg>
+          Cut out
         </button>
         <button type="button" className="tl-btn" onClick={markStart} disabled={!markable} aria-label="Start scene here" title="Start scene here: the selected scene begins at the playhead">
           Start here
@@ -354,7 +371,9 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
               const live = drag && drag.key === clip.key ? drag : null;
               const shown = live && live.kind !== "move" ? playWindow(live.kind === "start" ? trimStart(scene, live.value) : trimEnd(scene, live.value)) : clip.window;
               const left = px(clip.at) + (live && live.kind === "start" ? px(shown.start - clip.window.start) : 0);
-              const clipWidth = Math.max(px(shown.length), 2);
+              const shownScene = live && live.kind !== "move" ? (live.kind === "start" ? trimStart(scene, live.value) : trimEnd(scene, live.value)) : scene;
+              const shownPlayed = playedLength(shownScene);
+              const clipWidth = Math.max(px(shownPlayed), 2);
               const moving = live && live.kind === "move" && live.moved;
               const label = labelOf(scene, clip.index);
               const isSelected = clip.key === selectedKey;
@@ -369,7 +388,7 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
                   style={{ left: left + (moving ? live.dx : 0), width: clipWidth }}
                   tabIndex={0}
                   role="group"
-                  aria-label={`Scene ${clip.index + 1}: ${label}, ${asSeconds(shown.length)}${scene.trim ? ", trimmed" : ""}${scene.cuts?.length ? `, ${scene.cuts.length} ${scene.cuts.length === 1 ? "part" : "parts"} cut` : ""}${clip.window.recorded ? "" : ", no recording"}. Enter selects it. Alt with the arrow keys moves it.`}
+                  aria-label={`Scene ${clip.index + 1}: ${label}, ${asSeconds(shownPlayed)}${scene.trim ? ", trimmed" : ""}${scene.cuts?.length ? `, ${scene.cuts.length} ${scene.cuts.length === 1 ? "part" : "parts"} cut` : ""}${clip.window.recorded ? "" : ", no recording"}. Enter selects it. Alt with the arrow keys moves it.`}
                   aria-current={isSelected ? "true" : undefined}
                   onPointerDown={(event) => startClipDrag(event, clip)}
                   onPointerMove={onPointerMove}
@@ -381,15 +400,15 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
                     <span className="timeline__clip-number">{clip.index + 1}</span> {label}
                   </span>
                   <span className="timeline__clip-meta">
-                    {clip.window.recorded ? (scene.cuts?.length ? `${asSeconds(shown.length - cutWithin(scene.cuts, shown.start, shown.end))} played, ${asSeconds(cutWithin(scene.cuts, shown.start, shown.end))} cut` : asSeconds(shown.length)) : "No recording"}
+                    {clip.window.recorded ? (scene.cuts?.length ? `${asSeconds(shownPlayed)} played, ${asSeconds(cutWithin(scene.cuts, shown.start, shown.end))} cut out` : asSeconds(shown.length)) : "No recording"}
                   </span>
                   {(scene.cuts ?? []).map((cut) =>
                     cut.end_ms > shown.start && cut.start_ms < shown.end ? (
-                      <span key={`cut-${cut.start_ms}`} className="timeline__cut" data-testid="timeline-cut" style={{ left: px(Math.max(cut.start_ms, shown.start) - shown.start), width: Math.max(px(Math.min(cut.end_ms, shown.end) - Math.max(cut.start_ms, shown.start)), 1) }} title={`Skipped: ${formatClock(cut.start_ms)} to ${formatClock(cut.end_ms)}`} aria-hidden="true" />
+                      <span key={`cut-${cut.start_ms}`} className="timeline__cut" data-testid="timeline-cut" style={{ left: px(playedOffset(shownScene, cut.start_ms)) }} title={`Cut out: ${formatClock(cut.start_ms)} to ${formatClock(cut.end_ms)}`} aria-hidden="true" />
                     ) : null,
                   )}
                   {(scene.highlights ?? []).map((highlight, i) =>
-                    highlight.at_ms >= shown.start && highlight.at_ms <= shown.end ? <span key={`${highlight.at_ms}-${i}`} className="timeline__mark" style={{ left: px(highlight.at_ms - shown.start) }} title={`Highlight at ${formatClock(highlight.at_ms)}`} aria-hidden="true" /> : null,
+                    highlight.at_ms >= shown.start && highlight.at_ms <= shown.end ? <span key={`${highlight.at_ms}-${i}`} className="timeline__mark" style={{ left: px(playedOffset(shownScene, highlight.at_ms)) }} title={`Highlight at ${formatClock(highlight.at_ms)}`} aria-hidden="true" /> : null,
                   )}
                   {clip.window.recorded
                     ? ["start", "end"].map((edge) => (
@@ -430,7 +449,7 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
                           {inside.map((highlight, i) => {
                             const next = inside[i + 1]?.at_ms ?? w.end;
                             return (
-                              <span key={highlight.at_ms} className="timeline__chip timeline__chip--highlight" data-testid="highlight-chip" style={{ left: px(highlight.at_ms - w.start), width: Math.max(px(next - highlight.at_ms) - 2, 8) }} title={`${formatClock(highlight.at_ms)}: ${labelsOf(scene, highlight)}`}>
+                              <span key={highlight.at_ms} className="timeline__chip timeline__chip--highlight" data-testid="highlight-chip" style={{ left: px(playedOffset(scene, highlight.at_ms)), width: Math.max(px(playedOffset(scene, next) - playedOffset(scene, highlight.at_ms)) - 2, 8) }} title={`${formatClock(highlight.at_ms)}: ${labelsOf(scene, highlight)}`}>
                                 {labelsOf(scene, highlight)}
                               </span>
                             );
@@ -447,7 +466,7 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
                             const to = Math.min(layer.end_ms ?? w.end, w.end);
                             const name = layer.kind === "image" ? layer.alt || "Picture" : layer.text;
                             return (
-                              <span key={layer.key} className="timeline__chip timeline__chip--media" data-testid="media-chip" data-kind={layer.kind} style={{ left: px(from - w.start), width: Math.max(px(to - from) - 1, 6), top: 2 + (i % 2) * 19, bottom: "auto", height: 17, lineHeight: "15px" }} title={`${layer.kind === "image" ? "Picture" : "Text"}: ${name}`}>
+                              <span key={layer.key} className="timeline__chip timeline__chip--media" data-testid="media-chip" data-kind={layer.kind} style={{ left: px(playedOffset(scene, from)), width: Math.max(px(playedOffset(scene, to) - playedOffset(scene, from)) - 1, 6), top: 2 + (i % 2) * 19, bottom: "auto", height: 17, lineHeight: "15px" }} title={`${layer.kind === "image" ? "Picture" : "Text"}: ${name}`}>
                                 {name}
                               </span>
                             );
@@ -463,9 +482,9 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
                           {words.map((word, i) => {
                             const from = Math.max(word.start, w.start);
                             const to = Math.min(word.end, w.end);
-                            const wide = px(to - from);
+                            const wide = px(playedOffset(scene, to) - playedOffset(scene, from));
                             return (
-                              <span key={`${word.start}-${i}`} className="timeline__chip timeline__chip--word" data-testid="word-chip" style={{ left: px(from - w.start), width: Math.max(wide - 1, 2) }} title={word.text}>
+                              <span key={`${word.start}-${i}`} className="timeline__chip timeline__chip--word" data-testid="word-chip" style={{ left: px(playedOffset(scene, from)), width: Math.max(wide - 1, 2) }} title={word.text}>
                                 {wide >= 26 ? word.text : ""}
                               </span>
                             );
@@ -473,7 +492,10 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
                         </div>
                       );
                     }
-                    const bars = barsFor(extra.peaks.get(scene.recording.id), w.raw, w.start, w.end, Math.max(1, Math.floor(px(clip.length) / 3)));
+                    // One bar for each few pixels of the whole playing part, then the bars that fall in a cut are dropped, so the wave closes up like the clips.
+                    const cutList = scene.cuts ?? [];
+                    const allBars = barsFor(extra.peaks.get(scene.recording.id), w.raw, w.start, w.end, Math.max(1, Math.floor(px(w.length) / 3)));
+                    const bars = cutList.length === 0 ? allBars : allBars.filter((_, i) => { const at = w.start + ((i + 0.5) / allBars.length) * w.length; return !cutList.some((cut) => at >= cut.start_ms && at < cut.end_ms); });
                     return (
                       <div key={clip.key} className="timeline__lane-clip" style={lane}>
                         <svg className="timeline__wave" data-testid="wave" viewBox={`0 0 ${Math.max(bars.length, 1)} 1`} preserveAspectRatio="none">

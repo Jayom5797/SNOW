@@ -1,4 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Link } from "react-router-dom";
+import { DEFAULT_CARD_MS, layoutScenes, mediaTimeAt, sceneAtTime } from "../../lib/singleVideo.js";
+import { markersFor } from "../../lib/feedback.js";
+import FeedbackPrompt from "./FeedbackPrompt.jsx";
 import useMediaClock from "../../hooks/useMediaClock.js";
 import { loadInspectorState, defaultRect, clampRect, nodesWithCode, referencesFor, saveInspectorState } from "../../lib/inspector.js";
 import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
@@ -40,14 +44,18 @@ function useCompact() {
  *   { key, title, diagram, layout, highlights, segments,
  *     media: { status: "none" | "loading" | "ready" | "error", url, kind, durationMs, message } }
  * `onSceneShown(index)` lets the page load the recording for that scene.
+ * With `chapters` false the tour plays as one video: no scene list, no Previous or Next scene, one progress bar and
+ * one clock for the whole tour. `backHref` and `editHref(scene, index)` add a way back to the editor.
  */
-export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false }) {
+export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, feedback = null, pins = [], chapters = true, backHref = null, editHref = null }) {
+  const single = !chapters && !renderMode;
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
   const [captions, setCaptions] = useState(true);
   const [autoNext, setAutoNext] = useState(true);
   const [showPointer, setShowPointer] = useState(true);
   const [speed, setSpeed] = useState(1);
+  const [note, setNote] = useState(null); // where a viewer is pinning a note: { sceneKey, sceneNumber, sceneTitle, atMs }
   const wantPlay = useRef(false);
   const compact = useCompact();
   const opener = useRef(null);
@@ -60,7 +68,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const scene = scenes[index];
   // A scene with no recording but a length of its own runs on a silent clock, so its layers, its progress and
   // "next scene" work the same as for a narrated one.
-  const silentMs = scene && (scene.media?.status ?? "none") === "none" ? scene.durationMs ?? null : null;
+  const silentMs = scene && (scene.media?.status ?? "none") === "none" ? scene.durationMs ?? (single ? DEFAULT_CARD_MS : null) : null;
   const silent = useMemo(() => (silentMs ? new SilentMedia(silentMs) : null), [scene?.key, silentMs]);
   useEffect(() => () => silent?.dispose(), [silent]);
   const media = silent ? { status: "ready", kind: "silent", url: `silent:${scene.key}`, durationMs: silentMs } : (scene?.media ?? { status: "none" });
@@ -71,6 +79,28 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   useEffect(() => {
     onSceneShown?.(index);
   }, [index]);
+
+  // One video: where the viewer is in the whole tour, and moving to any point of it, in this scene or another.
+  const layout = useMemo(() => layoutScenes(scenes), [scenes]);
+  const pendingSeek = useRef(null);
+  const seekOverall = (ms) => {
+    const target = sceneAtTime(layout, ms);
+    if (target.index === index) {
+      clock.seek(mediaTimeAt(scene, target.heard));
+      return;
+    }
+    wantPlay.current = clock.playing;
+    pendingSeek.current = target;
+    setIndex(target.index);
+  };
+  // After a jump into another scene, wait until its recording knows its length, then move to the spot.
+  useEffect(() => {
+    const wanted = pendingSeek.current;
+    if (!wanted || wanted.index !== index || !mediaElement || media.status !== "ready") return;
+    if (media.kind !== "silent" && !(Number.isFinite(mediaElement.duration) && mediaElement.readyState >= 1)) return;
+    pendingSeek.current = null;
+    clock.seek(mediaTimeAt(scene, wanted.heard));
+  });
 
   // Render mode is for the video export tool (backend/scripts/export-tour.mjs). The tool steps through the
   // tour one still frame at a time, so it needs to choose the scene and the moment itself. Nothing here
@@ -131,7 +161,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   useEffect(() => {
     if (!mediaElement) return undefined;
     const onEnded = () => {
-      if (autoNext && index < scenes.length - 1) go(1, true);
+      if ((autoNext || single) && index < scenes.length - 1) go(1, true);
       else wantPlay.current = false;
     };
     const onPlay = () => {
@@ -148,7 +178,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
       mediaElement.removeEventListener("play", onPlay);
       mediaElement.removeEventListener("pause", onPause);
     };
-  }, [mediaElement, autoNext, index, scenes.length, go]);
+  }, [mediaElement, autoNext, single, index, scenes.length, go]);
 
   const codeNodes = nodesWithCode(scene?.diagram);
   const inspectorRefs = inspector.open ? referencesFor(scene?.diagram, [inspector.nodeKey]) : [];
@@ -206,16 +236,26 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
     if (box && row) box.scrollTop = row.offsetTop - box.clientHeight / 2 + row.clientHeight / 2;
   }, [segmentIndex, index]);
 
+  // Playing again after the end of the whole tour starts it from the beginning.
+  function togglePlay() {
+    if (single && !clock.playing && layout.total > 0 && overall >= layout.total - 120 && index === scenes.length - 1) {
+      wantPlay.current = true;
+      if (index === 0) clock.toggle();
+      else seekOverall(0);
+      return;
+    }
+    clock.toggle();
+  }
   function onKeyDown(event) {
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (TYPING.test(event.target.tagName) && event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     if (TYPING.test(event.target.tagName)) return;
     const key = event.key.toLowerCase();
-    if (key === " " || key === "k") clock.toggle();
-    else if (key === "arrowleft") clock.seek(clock.ms - SKIP_MS);
-    else if (key === "arrowright") clock.seek(clock.ms + SKIP_MS);
-    else if (key === "n") go(1, clock.playing);
-    else if (key === "p") go(-1, clock.playing);
+    if (key === " " || key === "k") togglePlay();
+    else if (key === "arrowleft") single ? seekOverall(overall - SKIP_MS) : clock.seek(clock.ms - SKIP_MS);
+    else if (key === "arrowright") single ? seekOverall(overall + SKIP_MS) : clock.seek(clock.ms + SKIP_MS);
+    else if (key === "n" && !single) go(1, clock.playing);
+    else if (key === "p" && !single) go(-1, clock.playing);
     else if (key === "c") setCaptions((on) => !on);
     else return;
     event.preventDefault();
@@ -235,6 +275,8 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const total = Math.max(to - from - (clock.cutTotal ?? 0), 1);
   const heard = Math.max(clock.ms - from - (clock.skipped ?? 0), 0);
   const hasMedia = media.status === "ready";
+  const overall = (layout.offsets[index] ?? 0) + heard;
+  const allMarkers = single ? scenes.flatMap((item, i) => markersFor(pins, item.key, layout.lengths[i]).map((marker) => ({ ...marker, percent: ((layout.offsets[i] + marker.atMs) / Math.max(layout.total, 1)) * 100 }))) : markersFor(pins, scene.key, total);
 
   const inspectorPanel = inspector.open ? (
     <CodeInspector
@@ -256,10 +298,24 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   ) : null;
 
   return (
-    <div className={`player${renderMode ? " player--render" : ""}`} onKeyDown={onKeyDown} tabIndex={-1} data-testid="player">
+    <div className={`player${renderMode ? " player--render" : ""}${single ? " player--single" : ""}`} onKeyDown={onKeyDown} tabIndex={-1} data-testid="player">
       <header className="player__head">
         <h2>{title}</h2>
-        <p role="status" aria-live="polite" data-testid="scene-announce">
+        {single ? (
+          <span className="player__head-actions">
+            {editHref ? (
+              <Link className="auth-button auth-button--ghost" to={editHref(scene, index)} data-testid="player-edit">
+                Edit this part
+              </Link>
+            ) : null}
+            {backHref ? (
+              <Link className="auth-button auth-button--ghost" to={backHref} data-testid="player-back">
+                Back to the editor
+              </Link>
+            ) : null}
+          </span>
+        ) : null}
+        <p role="status" aria-live="polite" data-testid="scene-announce" className={single ? "visually-hidden" : undefined}>
           Scene {index + 1} of {scenes.length}: {scene.title}
         </p>
       </header>
@@ -267,8 +323,9 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
         <div className="player__main">
           <div className="player__stage" tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
             <PresenterFrame layout={scene.layout} face={face}>
+              <StageLayers layers={scene.layers ?? []} where="behind" urls={pictures} ms={hasMedia ? clock.ms : 0} />
               <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
-              <StageLayers layers={scene.layers ?? []} urls={pictures} ms={hasMedia ? clock.ms : 0} />
+              <StageLayers layers={scene.layers ?? []} where="front" urls={pictures} ms={hasMedia ? clock.ms : 0} />
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>
             {captions && caption && hasMedia ? (
@@ -295,21 +352,34 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
             </p>
           ) : null}
           <div className="player__controls">
-            <button type="button" className="auth-button auth-button--ghost" onClick={() => go(-1, clock.playing)} disabled={index === 0}>
-              Previous scene
-            </button>
-            <button type="button" className="auth-button auth-button--primary" onClick={clock.toggle} disabled={!hasMedia} aria-label={clock.playing ? "Pause" : "Play"}>
+            {single ? null : (
+              <button type="button" className="auth-button auth-button--ghost" onClick={() => go(-1, clock.playing)} disabled={index === 0}>
+                Previous scene
+              </button>
+            )}
+            <button type="button" className="auth-button auth-button--primary" onClick={togglePlay} disabled={!hasMedia} aria-label={clock.playing ? "Pause" : "Play"}>
               {clock.playing ? "Pause" : "Play"}
             </button>
-            <button type="button" className="auth-button auth-button--ghost" onClick={() => go(1, clock.playing)} disabled={index === scenes.length - 1}>
-              Next scene
-            </button>
+            {single ? null : (
+              <button type="button" className="auth-button auth-button--ghost" onClick={() => go(1, clock.playing)} disabled={index === scenes.length - 1}>
+                Next scene
+              </button>
+            )}
             <label className="visually-hidden" htmlFor="player-seek">
-              Position in this scene
+              {single ? "Position in the tour" : "Position in this scene"}
             </label>
-            <input id="player-seek" type="range" min={from} max={to} value={Math.min(Math.max(clock.ms, from), to)} onChange={(event) => clock.seek(Number(event.target.value))} disabled={!hasMedia} />
+            <span className="player__seekwrap">
+              {single ? (
+                <input id="player-seek" type="range" min={0} max={Math.max(layout.total, 1)} value={Math.min(Math.max(overall, 0), Math.max(layout.total, 1))} onChange={(event) => seekOverall(Number(event.target.value))} disabled={!hasMedia} />
+              ) : (
+                <input id="player-seek" type="range" min={from} max={to} value={Math.min(Math.max(clock.ms, from), to)} onChange={(event) => clock.seek(Number(event.target.value))} disabled={!hasMedia} />
+              )}
+              {allMarkers.map((marker) => (
+                <span key={marker.id} className="player__pin" style={{ left: `${marker.percent}%` }} title={`Note at ${formatClock(marker.atMs)}: ${marker.body}`} data-testid="pin-marker" aria-hidden="true" />
+              ))}
+            </span>
             <span className="player__time" data-testid="time">
-              {formatClock(heard)} / {formatClock(total)}
+              {single ? `${formatClock(overall)} / ${formatClock(layout.total)}` : `${formatClock(heard)} / ${formatClock(total)}`}
             </span>
           </div>
           <div className="player__options">
@@ -331,10 +401,33 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
                 ))}
               </select>
             </div>
-            <label className="player__check">
-              <input type="checkbox" checked={autoNext} onChange={(event) => setAutoNext(event.target.checked)} /> Play the next scene automatically
-            </label>
+            {feedback ? (
+              <button
+                type="button"
+                className="auth-button auth-button--ghost"
+                data-testid="note-button"
+                onClick={() => {
+                  if (clock.playing) clock.toggle();
+                  setNote({ sceneKey: scene.key, sceneNumber: index + 1, sceneTitle: scene.title, atMs: Math.round(heard) });
+                }}
+              >
+                Leave a note at {formatClock(heard)}
+              </button>
+            ) : null}
+            {single ? null : (
+              <label className="player__check">
+                <input type="checkbox" checked={autoNext} onChange={(event) => setAutoNext(event.target.checked)} /> Play the next scene automatically
+              </label>
+            )}
           </div>
+          {feedback && note ? (
+            <FeedbackPrompt
+              target={note}
+              sent={feedback.sent}
+              onClose={() => setNote(null)}
+              onSend={(body, name) => feedback.send({ sceneKey: note.sceneKey, sceneNumber: note.sceneNumber, atMs: note.atMs, body, name })}
+            />
+          ) : null}
           {codeNodes.length > 0 ? (
             <section className="player__code" aria-label="Code behind the diagram">
               <h3>Code behind the diagram</h3>
@@ -351,22 +444,24 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
               </ul>
             </section>
           ) : null}
-          <p className="acct-note">Keyboard: Space plays or pauses, the left and right arrows skip 5 seconds, N and P change scene, C turns captions on or off.</p>
+          <p className="acct-note">{single ? "Keyboard: Space plays or pauses, the left and right arrows skip 5 seconds, C turns captions on or off." : "Keyboard: Space plays or pauses, the left and right arrows skip 5 seconds, N and P change scene, C turns captions on or off."}</p>
         </div>
         <aside className="player__side">
           {inspector.open && !compact && mode === "docked" ? inspectorPanel : null}
-          <nav aria-label="Scenes">
-            <ol className="player__scenes">
-              {scenes.map((item, i) => (
-                <li key={item.key}>
-                  <button type="button" onClick={() => go(i - index, clock.playing)} aria-current={i === index ? "true" : undefined}>
-                    <span className="player__scene-number">{i + 1}</span>
-                    {item.title}
-                  </button>
-                </li>
-              ))}
-            </ol>
-          </nav>
+          {single ? null : (
+            <nav aria-label="Scenes">
+              <ol className="player__scenes">
+                {scenes.map((item, i) => (
+                  <li key={item.key}>
+                    <button type="button" onClick={() => go(i - index, clock.playing)} aria-current={i === index ? "true" : undefined}>
+                      <span className="player__scene-number">{i + 1}</span>
+                      {item.title}
+                    </button>
+                  </li>
+                ))}
+              </ol>
+            </nav>
+          )}
           <section aria-label="Transcript">
             <h3>Transcript</h3>
             {lines.length ? (

@@ -59,6 +59,8 @@ export const PRESENTER_OPTIONS = {
 // How the camera picture is adjusted when it is shown. 100 leaves a setting alone. It is styling, like the face layout: the
 // recording is never changed, so the look can be changed again at any time, and the video export has it too.
 export const LOOK_RANGE = { min: 50, max: 150 };
+// A lighting look is a named set of overlays on the camera picture (see frontend/src/lib/light.js). Only the name is stored.
+export const LIGHT_IDS = ["window", "warm", "neon", "night", "green", "golden"];
 // A camera placed by hand: x, y and w are tenths of a percent of the stage (0 to 10000). The width is 5% to 60% of the stage.
 export const FACE_RANGE = { minW: 500, maxW: 6000 };
 export const DEFAULT_PRESENTER = { shape: "round", corner: "bottom-right", size: "medium", mirror: true };
@@ -188,7 +190,8 @@ function checkPresenter(value, path, errors) {
     errors.push({ path, message: "The face layout must be an object." });
     return;
   }
-  checkKeys(value, ["shape", "corner", "size", "mirror", "look", "x", "y", "w"], path, errors);
+  checkKeys(value, ["shape", "corner", "size", "mirror", "look", "light", "x", "y", "w"], path, errors);
+  if (value.light !== undefined && !LIGHT_IDS.includes(value.light)) errors.push({ path: `${path}.light`, message: `The lighting look must be one of: ${LIGHT_IDS.join(", ")}.` });
   // A free camera has all three of x, y and w (tenths of a percent of the stage). Without them it sits in its corner at its size.
   const free = ["x", "y", "w"].filter((name) => value[name] !== undefined);
   if (free.length > 0 && free.length < 3) errors.push({ path, message: "A freely placed camera needs x, y and w together." });
@@ -215,7 +218,7 @@ export const LAYER_KINDS = ["image", "text"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
 export const LAYER_TEXT_STYLES = ["plain", "card", "pill"];
 export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
-const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms"];
+const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms", "behind"];
 
 // Things laid over a scene's diagram: pictures the creator imported, and short pieces of text.
 // Positions and widths are tenths of a percent of the stage (0 to 10000), so they replay at any
@@ -235,6 +238,7 @@ function checkLayers(scene, path, errors) {
     for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {
       if (!isInt(layer[name]) || layer[name] < min || layer[name] > 10000) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "w" ? "width" : name} must be a whole number from ${min} to 10000.` });
     }
+    if (layer.behind !== undefined && typeof layer.behind !== "boolean") errors.push({ path: `${at}.behind`, message: "Behind must be true or false." });
     if (layer.opacity !== undefined && (!isInt(layer.opacity) || layer.opacity < 5 || layer.opacity > 100)) errors.push({ path: `${at}.opacity`, message: "Opacity must be a whole number from 5 to 100." });
     for (const name of ["start_ms", "end_ms"]) {
       if (layer[name] !== undefined && (!isInt(layer[name]) || layer[name] < 0 || layer[name] > TOUR_LIMITS.maxSceneMs)) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "start_ms" ? "start" : "end"} must be a whole number of milliseconds from 0 to ${TOUR_LIMITS.maxSceneMs}.` });

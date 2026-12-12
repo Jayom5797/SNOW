@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // End-to-end test of email sign-up, verification, sign-in and password reset
 // against the LOCAL Amplify backend and its Mailpit mail catcher.
 //
@@ -66,7 +67,7 @@ async function follow(link) {
 try {
   // 1. Sign up ---------------------------------------------------------------
   const email = `auth-${run}@example.com`;
-  const password = `First-pass-${run}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const client = createClient(url, KEY);
   const startedAt = Date.now() - 1000;
 
@@ -134,8 +135,8 @@ try {
 
   // 4. Password reset, on a second user so the one-email-per-minute limit is not hit
   const resetEmail = `reset-${run}@example.com`;
-  const oldPassword = `Old-pass-${run}`;
-  const newPassword = `New-pass-${run}`;
+  const oldPassword = `${randomBytes(12).toString("base64url")}Aa1`;
+  const newPassword = `${randomBytes(12).toString("base64url")}Aa1`;
   const created = await admin.createUser({
     email: resetEmail,
     password: oldPassword,
