@@ -239,7 +239,11 @@
 .stage-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 8px; border: 1px solid #5a4630; border-radius: 6px; background: #2a2118; color: #f1d9b5; font-size: 12px; }
 .stage-chip button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 .stage-chip button:hover { background: #ffffff1f; }
-.stage-picker { position: absolute; inset: 0; z-index: 9; overflow: auto; padding: 12px; background: #141413f2; }
+.modal { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; background: #000000a6; }
+.modal__panel { width: min(720px, 100%); max-height: min(88vh, 900px); overflow: auto; padding: 16px; border-radius: 12px; border: 1px solid #ffffff2b; background: #1b1a18; color: #efe9de; box-shadow: 0 24px 80px #000a; }
+.modal__panel--wide { width: min(1040px, 100%); }
+.modal__panel:focus-visible { outline: 2px solid var(--color-flame); outline-offset: -2px; }
+@media (max-width: 760px) { .modal { padding: 0; place-items: end stretch; } .modal__panel { max-height: 92vh; border-radius: 12px 12px 0 0; } }
 .stage__viewport { position: relative; }
 .stage__viewport .react-flow__node { cursor: grab; }
 .stage__viewport .react-flow__node.selected, .stage__viewport .react-flow__node:focus-visible { box-shadow: 0 0 0 2px var(--color-flame); }

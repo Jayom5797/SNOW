@@ -181,6 +181,13 @@ try {
   await page.getByRole("button", { name: "Add code" }).click();
   const picker = page.getByRole("dialog", { name: /Point Upload API at code/ });
   await picker.waitFor();
+  const pickerBox = await picker.boundingBox();
+  const viewport = page.viewportSize();
+  check("The code picker is a window above the page, fully inside the screen", pickerBox.x >= 0 && pickerBox.y >= 0 && pickerBox.x + pickerBox.width <= viewport.width + 1 && pickerBox.y + pickerBox.height <= viewport.height + 1 && (await picker.evaluate((el) => el.closest("[data-testid=modal]")?.parentElement === document.body)));
+  await page.keyboard.press("Escape");
+  check("Escape closes the code picker", (await picker.count()) === 0);
+  await page.getByRole("button", { name: "Add code" }).click();
+  await picker.waitFor();
   await picker.locator(".picker__files").getByRole("button", { name: "app/main.py" }).click();
   await picker.getByLabel("First line").fill("7");
   await picker.getByLabel("Last line").fill("9");

@@ -23,6 +23,7 @@ import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
 import StageRecorder from "./StageRecorder.jsx";
 import SecondsInput from "./SecondsInput.jsx";
+import ModalPanel from "./ModalPanel.jsx";
 
 // React Flow reads a plain number as pixels (0.3 meant no margin at all), so the margin is a percentage of the canvas.
 const FIT_PADDING = "12%";
@@ -670,7 +671,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           </p>
         ) : null}
         {picking && node ? (
-          <div className="stage-picker" role="dialog" aria-label={`Point ${node.label} at code`}>
+          <ModalPanel label={`Point ${node.label} at code`} onClose={() => setPicking(false)} wide>
             {files.status === "loading" ? <p role="status">Loading the repository's files…</p> : null}
             {files.status === "error" ? <p role="alert">The repository's files didn't load.</p> : null}
             {files.status === "ready" ? <ReferencePicker snapshotId={diagram.diagram.snapshot_id} files={files.files} nodeLabel={node.label} onAdd={addRef} onCancel={() => setPicking(false)} /> : null}
@@ -679,7 +680,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                 Close
               </button>
             ) : null}
-          </div>
+          </ModalPanel>
         ) : null}
       </div>
       {recordingOpen ? (
