@@ -161,6 +161,9 @@ try {
   await visit.getByText("def upload(path):").first().waitFor();
   check("The visitor can open the code behind a node, with the referenced lines marked", (await visit.locator(".inspector .code-line[data-active='true']").count()) === 3);
   await visit.keyboard.press("Escape");
+  check("The shared link plays as one video: no chapter list, no scene buttons, no edit links for a visitor", (await visit.locator(".player__scenes").count()) === 0 && (await visit.getByRole("button", { name: "Next scene" }).count()) === 0 && (await visit.getByTestId("player-edit").count()) === 0 && (await visit.getByTestId("player-back").count()) === 0);
+  await visit.goto(`${link}?chapters=1`);
+  await visit.getByTestId("player").waitFor();
   await visit.locator(".player__scenes button").nth(1).focus();
   await visit.keyboard.press("Enter");
   await visit.getByText("This scene has no narration.").first().waitFor();
@@ -246,7 +249,7 @@ try {
   const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true });
   const mobile = await phone.newPage();
   watch(mobile);
-  await mobile.goto(`${APP}/t/${slug}`);
+  await mobile.goto(`${APP}/t/${slug}?chapters=1`);
   await mobile.getByTestId("player").waitFor();
   await mobile.locator(".player__transcript button").first().waitFor();
   await mobile.waitForTimeout(500);

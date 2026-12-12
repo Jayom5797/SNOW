@@ -186,7 +186,7 @@ try {
   await waitSaved(page);
 
   // The tour's player shows it where it was put
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   const playerFace = page.locator(".player__stage .stage__face");
   await playerFace.waitFor({ timeout: 20000 });
   check("The player draws the frame where it was put, and does not let a viewer move it", /(left: [\d.]+%|inset: [\d.]+% auto auto [\d.]+%)/.test((await playerFace.getAttribute("style")) ?? "") && (await playerFace.getAttribute("role")) === null, `${await playerFace.getAttribute("style")} | ${JSON.stringify(await presenterInDb())}`);

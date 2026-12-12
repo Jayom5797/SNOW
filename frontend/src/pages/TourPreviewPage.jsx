@@ -22,7 +22,18 @@ function Preview({ tourId }) {
       <p className="acct-note">
         This is a preview of your draft, visible only to you. <Link to={`/tours/${tourId}`}>Back to editing</Link>
       </p>
-      <TourPlayer title={playback.title} tourKey={tourId} scenes={playback.scenes} files={playback.files} onSceneShown={playback.loadMedia} pins={feedback.pins} initialIndex={Math.max(0, playback.scenes.findIndex((scene) => scene.key === params.get("scene")))} />
+      <TourPlayer
+        title={playback.title}
+        tourKey={tourId}
+        scenes={playback.scenes}
+        files={playback.files}
+        onSceneShown={playback.loadMedia}
+        pins={feedback.pins}
+        chapters={params.get("chapters") === "1"}
+        backHref={`/tours/${tourId}`}
+        editHref={(scene) => `/tours/${tourId}?scene=${encodeURIComponent(scene.key)}`}
+        initialIndex={Math.max(0, playback.scenes.findIndex((scene) => scene.key === params.get("scene")))}
+      />
     </>
   );
 }

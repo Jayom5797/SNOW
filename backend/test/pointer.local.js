@@ -179,7 +179,7 @@ try {
   const visitorContext = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
   const visitor = await visitorContext.newPage();
   watch(visitor);
-  await visitor.goto(`${APP}/t/${tour.slug}`);
+  await visitor.goto(`${APP}/t/${tour.slug}?chapters=1`);
   await visitor.getByTestId("player").waitFor();
   await visitor.waitForFunction(() => document.querySelector("audio, video")?.readyState >= 1, null, { timeout: 15000 });
   await visitor.getByRole("button", { name: "Play", exact: true }).click();

@@ -138,7 +138,7 @@ try {
   await first.getByRole("link", { name: "Open the tour" }).click();
   await page.getByTestId("studio-stage").waitFor();
   check("The tour opens in the studio with its first card on the stage", (await page.locator("[data-testid=studio-stage] .layer").count()) === 2);
-  await page.goto(`${APP}/tours/${tours[0].id}/preview`);
+  await page.goto(`${APP}/tours/${tours[0].id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   check("The preview starts on the title scene and says nothing about a missing diagram", (await page.getByTestId("scene-announce").innerText()) === "Scene 1 of 4: Report maker" && (await page.getByText("This diagram has no nodes yet.").count()) === 0);
   await page.getByRole("button", { name: "Play", exact: true }).click();

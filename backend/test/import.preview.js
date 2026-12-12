@@ -267,6 +267,8 @@ try {
   await page.getByRole("link", { name: "Back to the tour" }).click();
   await page.getByRole("link", { name: "Preview the tour" }).click();
   await page.getByTestId("player").waitFor({ timeout: 30000 });
+  await page.goto(`${new URL(page.url()).origin}${new URL(page.url()).pathname}?chapters=1`);
+  await page.getByTestId("player").waitFor({ timeout: 30000 });
   await page.locator(".player__scenes button").nth(1).click();
   await page.waitForFunction(() => document.querySelector("audio")?.readyState >= 1, null, { timeout: 30000 });
   await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -290,7 +292,7 @@ try {
   check("A tour is published and gets a share link", /\/t\/[0-9a-f]{12}$/.test(shareLink), shareLink);
   const visitorContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const visitor = await visitorContext.newPage();
-  await visitor.goto(shareLink);
+  await visitor.goto(`${shareLink}?chapters=1`);
   await visitor.getByTestId("player").waitFor({ timeout: 30000 });
   await visitor.waitForFunction(() => { const img = document.querySelector("[data-testid=layers] img"); return img && img.complete && img.naturalWidth === 24; }, null, { timeout: 30000 });
   check("A signed-out visitor sees the picture, loaded from real storage through the public route", true);

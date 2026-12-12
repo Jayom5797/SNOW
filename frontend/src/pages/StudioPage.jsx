@@ -200,7 +200,7 @@ function Studio({ tourId, sceneKey }) {
   const [params, setParams] = useSearchParams();
   // From the Make a video page: ?record=<scene> selects that scene and opens the recorder on it.
   const recordKey = params.get("record");
-  const [selectedKey, setSelectedKey] = useState(sceneKey ?? recordKey ?? undefined);
+  const [selectedKey, setSelectedKey] = useState(sceneKey ?? recordKey ?? params.get("scene") ?? undefined);
   const [leftTab, setLeftTab] = useState("scenes");
   const [rightTab, setRightTab] = useState(params.get("panel") === "publish" ? "publish" : "steps");
   const [drawer, setDrawer] = useState(null);

@@ -86,7 +86,7 @@ try {
   viewer.on("console", (message) => {
     if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
   });
-  await viewer.goto(`${APP}/t/${slug}`);
+  await viewer.goto(`${APP}/t/${slug}?chapters=1`);
   await viewer.getByTestId("player").waitFor({ timeout: 20000 });
   await viewer.locator("#player-seek").waitFor();
   const button = viewer.getByTestId("note-button");
@@ -136,7 +136,7 @@ try {
   // On a phone ------------------------------------------------------------------------------------------------------------------------------------
   const phoneContext = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });
   const phone = await phoneContext.newPage();
-  await phone.goto(`${APP}/t/${slug}`);
+  await phone.goto(`${APP}/t/${slug}?chapters=1`);
   await phone.getByTestId("note-button").click();
   await phone.getByTestId("note-form").waitFor();
   const overflow = await phone.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
@@ -184,14 +184,14 @@ try {
   check("A note sent while the studio is open appears without a reload", /Arrived while you were looking\./.test(await panel.innerText()) && (await author.getByRole("tab", { name: /^Notes/ }).innerText()) === "Notes (2)");
 
   // Markers on the preview ------------------------------------------------------------------------------------------------------------------------------------
-  await author.goto(`${APP}/tours/${tourId}/preview`);
+  await author.goto(`${APP}/tours/${tourId}/preview?chapters=1`);
   await author.getByTestId("player").waitFor({ timeout: 20000 });
   await author.locator("#player-seek").waitFor();
   await author.getByTestId("pin-marker").first().waitFor({ timeout: 15000 });
   const markers = await author.getByTestId("pin-marker").evaluateAll((items) => items.map((item) => parseFloat(item.style.left)));
   check("The seek bar shows a marker for each open note of the scene, at its moment", markers.length === 2 && markers.some((left) => Math.abs(left - 50) < 5) && markers.some((left) => Math.abs(left - 75) < 5), markers.join(", "));
   check("The author's preview has no button for leaving a note", (await author.getByTestId("note-button").count()) === 0);
-  await author.goto(`${APP}/tours/${tourId}/preview?scene=scene-2`);
+  await author.goto(`${APP}/tours/${tourId}/preview?chapters=1&scene=scene-2`);
   await author.getByTestId("scene-announce").waitFor();
   check("Open the scene from a note jumps to that scene in the preview", /Scene 2 of 2/.test(await author.getByTestId("scene-announce").innerText()));
   check("The viewer's page has no markers, so nobody sees other people's notes", (await viewer.getByTestId("pin-marker").count()) === 0);

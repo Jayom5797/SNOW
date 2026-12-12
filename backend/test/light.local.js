@@ -144,7 +144,7 @@ try {
   must(await dataClient.rpc("publish_tour", { p_tour_id: tourId, p_visibility: "unlisted" }), "publish");
   const viewerContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const viewer = await viewerContext.newPage();
-  await viewer.goto(`${APP}/t/${slug}`);
+  await viewer.goto(`${APP}/t/${slug}?chapters=1`);
   await viewer.getByTestId("player").waitFor({ timeout: 20000 });
   await viewer.locator(".stage__face").waitFor({ timeout: 20000 });
   check("A signed-out viewer of the published tour sees the same lighting", (await viewer.locator(".stage__face [data-testid=face-light]").count()) === 2 && /brightness\(94%\)/.test(await viewer.locator(".stage__face").evaluate((element) => element.style.getPropertyValue("--face-filter"))));
@@ -160,7 +160,7 @@ try {
   // A phone.
   const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });
   const mobile = await phone.newPage();
-  await mobile.goto(`${APP}/t/${slug}`);
+  await mobile.goto(`${APP}/t/${slug}?chapters=1`);
   await mobile.getByTestId("player").waitFor({ timeout: 20000 });
   const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("On a phone the lit camera does not make the page scroll sideways", overflow <= 1, `${overflow}px`);

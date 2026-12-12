@@ -122,7 +122,7 @@ try {
   await waitSaved(page);
 
   // The owner's preview plays the cards by itself ----------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   check("The preview starts on scene 1", (await page.getByTestId("scene-announce").innerText()) === "Scene 1 of 3: Opening");
   check("A text card says nothing about a missing diagram", (await page.getByText("This diagram has no nodes yet.").count()) === 0);
@@ -147,7 +147,7 @@ try {
   const visitorContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const visit = await visitorContext.newPage();
   visit.on("pageerror", (error) => consoleErrors.push(error.message));
-  await visit.goto(`${APP}/t/${tour.slug}`);
+  await visit.goto(`${APP}/t/${tour.slug}?chapters=1`);
   await visit.getByTestId("player").waitFor({ timeout: 20000 });
   await visit.getByRole("button", { name: "Play", exact: true }).click();
   await visit.getByText("Scene 2 of 3: Closing").waitFor({ timeout: 10000 });

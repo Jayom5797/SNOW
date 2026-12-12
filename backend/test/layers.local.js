@@ -268,7 +268,7 @@ try {
   const visitorContext = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const visit = await visitorContext.newPage();
   visit.on("pageerror", (error) => consoleErrors.push(error.message));
-  await visit.goto(`${APP}/t/${tour.slug}`);
+  await visit.goto(`${APP}/t/${tour.slug}?chapters=1`);
   await visit.getByTestId("layers").waitFor({ timeout: 20000 });
   await visit.waitForFunction(() => [...document.querySelectorAll("[data-testid=layers] img")].length >= 2 && [...document.querySelectorAll("[data-testid=layers] img")].every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 20000 });
   check("A signed-out visitor sees the pictures", (await visit.locator("[data-testid=layers] img").count()) === 2);

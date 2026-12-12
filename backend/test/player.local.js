@@ -176,6 +176,26 @@ try {
   await page.waitForURL("**/tours/*/preview");
   await page.getByTestId("player").waitFor();
   check("The tour page links to a preview", true);
+
+  // The preview plays the tour as ONE video: no chapters, one progress bar, a way back to the editor ----------------------------
+  check("The preview shows no scene list and no Previous or Next scene", (await page.locator(".player__scenes").count()) === 0 && (await page.getByRole("button", { name: "Previous scene" }).count()) === 0 && (await page.getByRole("button", { name: "Next scene" }).count()) === 0);
+  check("The scene announcement is there for screen readers but not drawn", (await page.getByTestId("scene-announce").innerText()).startsWith("Scene 1 of 3") && (await page.getByTestId("scene-announce").boundingBox().then((box) => !box || box.width <= 2)));
+  await page.locator(".player__transcript button").first().waitFor();
+  const wholeTime = await page.getByTestId("time").innerText();
+  const [, wholeTotal] = wholeTime.split(" / ");
+  check("The clock shows the length of the whole tour, not of one scene", wholeTotal !== "0:00" && Number(wholeTotal.split(":")[1]) >= 3, wholeTime);
+  check("The preview has Edit this part and Back to the editor", (await page.getByTestId("player-edit").getAttribute("href")) === `/tours/${tour.id}?scene=scene-1` && (await page.getByTestId("player-back").getAttribute("href")) === `/tours/${tour.id}`);
+  const seekMax = Number(await page.locator("#player-seek").getAttribute("max"));
+  await page.locator("#player-seek").fill(String(Math.round(seekMax * 0.55)));
+  await page.waitForFunction(() => /^Scene [23] of 3/.test(document.querySelector("[data-testid=scene-announce]")?.textContent ?? ""), null, { timeout: 15000 });
+  check("Moving the one progress bar into the tour changes scene without any scene buttons", /^Scene [23] of 3/.test(await page.getByTestId("scene-announce").innerText()));
+  await page.getByTestId("player-edit").click();
+  await page.waitForURL(/\/tours\/[^/?]+\?scene=scene-[23]/);
+  const wantedScene = Number(new URL(page.url()).searchParams.get("scene").split("-")[1]);
+  await page.locator('.studio-left .scene-row[data-selected="true"] .scene-row__number').waitFor();
+  check("Edit this part opens the studio on the scene being watched", Number(await page.locator('.studio-left .scene-row[data-selected="true"] .scene-row__number').innerText()) === wantedScene, `scene ${wantedScene}`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
+  await page.getByTestId("player").waitFor();
   check("The player says which scene it is on", (await page.getByTestId("scene-announce").innerText()) === "Scene 1 of 3: Upload");
   check("The scene list names every scene", (await page.locator(".player__scenes button").count()) === 3);
   await page.locator(".player__transcript button").first().waitFor();
@@ -330,14 +350,14 @@ try {
   await page.getByText("Scene 1 of 3: Upload").waitFor();
 
   // Empty tour, missing tour, other user ---------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${emptyTour.id}/preview`);
+  await page.goto(`${APP}/tours/${emptyTour.id}/preview?chapters=1`);
   await page.getByText("This tour has no scenes yet.").waitFor();
   check("A tour with no scenes says so", true);
   const outsider = await browser.newContext({ viewport: { width: 1280, height: 900 } });
   const outsiderPage = await outsider.newPage();
   watch(outsiderPage);
   await signIn(outsiderPage, stranger);
-  await outsiderPage.goto(`${APP}/tours/${tour.id}/preview`);
+  await outsiderPage.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await outsiderPage.getByText("That tour wasn't found.").waitFor();
   check("Another user cannot preview my tour", true);
   await outsider.close();
@@ -346,7 +366,7 @@ try {
   const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, permissions: ["microphone", "camera"], storageState: await context.storageState() });
   const mobile = await phone.newPage();
   watch(mobile);
-  await mobile.goto(`${APP}/tours/${tour.id}/preview`);
+  await mobile.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await mobile.getByTestId("player").waitFor();
   await mobile.locator(".player__transcript button").first().waitFor();
   await mobile.waitForTimeout(500);

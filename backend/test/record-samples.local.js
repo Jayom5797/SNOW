@@ -461,7 +461,7 @@ try {
     await beat(page, 800);
     await page.getByRole("button", { name: "Add highlight" }).click();
     await beat(page, 2000);
-    await page.goto(`${APP}/tours/${tourId}/preview`);
+    await page.goto(`${APP}/tours/${tourId}/preview?chapters=1`);
     await page.getByTestId("player").waitFor();
     await beat(page, 2000);
     await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -475,7 +475,7 @@ try {
   await feature("09-code-inspector", "Open the real code behind a diagram node while the narration plays", async (page) => {
     if (!tourId) throw new Error("The tours feature must be recorded first (it creates the tour).");
     await signIn(page, user);
-    await page.goto(`${APP}/tours/${tourId}/preview`);
+    await page.goto(`${APP}/tours/${tourId}/preview?chapters=1`);
     await page.getByTestId("player").waitFor();
     await beat(page, 2000);
     await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -709,7 +709,7 @@ try {
   await feature("16-cards-play-by-themselves", "A tour of cards plays from scene to scene on its own, with the picture appearing at its time", async (page) => {
     if (!cardTourId) throw new Error("The pictures feature must be recorded first (it creates the tour).");
     await signIn(page, user);
-    await page.goto(`${APP}/tours/${cardTourId}/preview`);
+    await page.goto(`${APP}/tours/${cardTourId}/preview?chapters=1`);
     await page.getByTestId("player").waitFor();
     await beat(page, 1500);
     await page.getByRole("button", { name: "Play", exact: true }).click();
@@ -753,7 +753,7 @@ try {
     await page.getByTestId("studio-stage").waitFor();
     storyTourId = page.url().split("/tours/")[1].split(/[/?]/)[0];
     await beat(page, 2500);
-    await page.goto(`${APP}/tours/${storyTourId}/preview`);
+    await page.goto(`${APP}/tours/${storyTourId}/preview?chapters=1`);
     await page.getByTestId("player").waitFor();
     await page.getByRole("button", { name: "Play", exact: true }).click();
     await page.getByText("Scene 4 of 4: Upload service").waitFor({ timeout: 25000 });

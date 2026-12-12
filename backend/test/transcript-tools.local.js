@@ -183,7 +183,7 @@ try {
   check("The clip says how long it really plays", /played, .* cut/.test(await page.getByTestId("clip-scene-1").innerText()));
 
   // The player skips them, counts only the time heard, and writes the words ---------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   await page.waitForFunction(() => { const m = document.querySelector("audio, video"); return m && m.readyState >= 1 && Number.isFinite(m.duration) && m.currentTime < 1; });
   const cutTotal = s1.cuts.reduce((sum, cut) => sum + (cut.end_ms - cut.start_ms), 0);
@@ -215,7 +215,7 @@ try {
   check("Playback jumps over every cut", samples.length > 50 && inside.length === 0, `${samples.length} samples, ${inside.length} inside a cut: ${samples.filter((_, i) => i % 6 === 0).join(",")}`);
 
   // Word by word captions --------------------------------------------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   await page.waitForFunction(() => { const m = document.querySelector("audio, video"); return m && m.readyState >= 1 && Number.isFinite(m.duration) && m.currentTime < 1; });
   await page.evaluate(() => {

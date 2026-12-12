@@ -296,7 +296,7 @@ try {
   const firstKey = fresh.scenes[0].key;
   const shortened = { ...fresh, scenes: fresh.scenes.map((x) => (x.key === firstKey ? { ...x, trim: { start_ms: 1000, end_ms: 3000 } } : x)) };
   must(await service.from("tour_drafts").update({ content: shortened }).eq("id", draft.id), "trim in db");
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   await page.waitForFunction(() => document.querySelector("audio, video")?.readyState >= 1);
   check("The player shows the trimmed length", /\/ 0:02$/.test((await page.getByTestId("time").innerText()).trim()), await page.getByTestId("time").innerText());

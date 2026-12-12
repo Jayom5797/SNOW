@@ -689,3 +689,9 @@
 .rec-select { display: inline-flex; align-items: center; gap: 6px; }
 .rec-select select { height: 24px; border-radius: 6px; border: 1px solid #ffffff2b; background: var(--st-panel, #1b1a18); color: inherit; font: var(--st-font); font-size: 12px; }
 @media (max-width: 760px), (pointer: coarse) { .rec-select select { height: 44px; } }
+
+/* The tour as one video: a title row with the way back to the editor, and no chapter list. */
+.player--single .player__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; }
+.player__head-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
+.player__head-actions .auth-button { display: inline-flex; align-items: center; min-height: 36px; text-decoration: none; }
+@media (max-width: 760px), (pointer: coarse) { .player__head-actions .auth-button { min-height: 44px; } }
