@@ -134,6 +134,17 @@ try {
   check("Starting sends a storyboard run with the brief as the goal", started.input.mode === "storyboard" && started.input.goal === "A short demo" && started.input.repository_id === repo.id);
   check("The next page shows the plan step as the current one", (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Plan"));
 
+  // A run in progress shows a moving orb, what the helper is doing and a Cancel button -------------------------------------------------
+  const running = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status: "running", message: "Reading the code", input: { agent: "tour_builder", mode: "storyboard" } }).select("id").single(), "running job");
+  await page.goto(`${APP}/make/${running.id}`);
+  await page.getByTestId("agent-progress").waitFor();
+  check("A running plan shows the orb, a heading, and how long it has been going", (await page.locator("[data-testid=agent-progress] canvas").count()) === 1 && /Getting started|Reading|Looking/.test(await page.locator(".agent-progress__heading").innerText()) && /\d:\d\d so far/.test(await page.getByTestId("agent-progress-meta").innerText()));
+  check("The status sentence is still there for screen readers", /reading the code and planning the scenes/.test(await page.getByTestId("make-status").innerText()) && (await page.getByTestId("make-status").boundingBox().then((box) => !box || box.width <= 2)));
+  check("A running plan can be cancelled from the progress card", (await page.getByTestId("agent-progress").getByRole("button", { name: "Cancel" }).count()) === 1);
+  await page.getByTestId("agent-progress").getByRole("button", { name: "Cancel" }).click();
+  await page.getByText("You cancelled this run.").first().waitFor({ timeout: 15000 });
+  check("Cancelling stops the run and the orb goes away", (await page.getByTestId("agent-progress").count()) === 0 && must(await service.from("jobs").select("status").eq("id", running.id).single(), "job").status === "cancelled");
+
   // Runs that did not end in a plan ----------------------------------------------------------------------------------------------
   await page.goto(`${APP}/make/${failed.job.id}`);
   await page.getByTestId("make-status").waitFor();

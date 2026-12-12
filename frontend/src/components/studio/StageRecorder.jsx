@@ -10,6 +10,7 @@ import AnnotationCapture from "../tours/AnnotationCapture.jsx";
 import DiagramPreview from "../tours/DiagramPreview.jsx";
 import PresenterFrame from "../tours/PresenterFrame.jsx";
 import RecordingPlayer from "../tours/RecordingPlayer.jsx";
+import Orb from "../ui/Orb.jsx";
 
 const SETTINGS_KEY = "codetrail.studio.recorder";
 const loadSettings = () => {
@@ -184,7 +185,11 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
             {state.message ? <span className="stage-recorder__problem" role="alert">{state.message}</span> : null}
             <span className="stage-recorder__actions">
               <button type="button" className="studio-btn studio-btn--primary" onClick={save} disabled={busy} aria-busy={state.phase === "uploading"}>
-                {state.phase === "uploading" ? "Saving..." : state.message ? "Try saving again" : "Save this recording"}
+                {state.phase === "uploading" ? (
+                <>
+                  <Orb state="working" size={20} label="Saving" decorative /> Saving...
+                </>
+              ) : state.message ? "Try saving again" : "Save this recording"}
               </button>
               <button type="button" className="studio-btn" onClick={again} disabled={busy}>
                 Record again

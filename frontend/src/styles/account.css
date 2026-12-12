@@ -1733,3 +1733,19 @@
 .notes__who { margin: 0; font-size: 12px; color: var(--st-muted); }
 .notes__actions { display: flex; flex-wrap: wrap; gap: 6px; }
 @media (max-width: 760px), (pointer: coarse) { .notes__actions .studio-btn { min-height: 44px; } .notes__toggle { min-height: 44px; } }
+
+/* Loading mark and agent progress */
+.orb { display: inline-grid; flex: none; place-items: center; line-height: 0; }
+.orb canvas { display: block; }
+.agent-progress { display: flex; align-items: flex-start; gap: 18px; padding: 18px; border: 1px solid var(--color-line, #ffffff2b); border-radius: 12px; background: #141413; }
+.agent-progress__body { display: grid; gap: 8px; min-width: 0; }
+.agent-progress__heading { margin: 0; font-size: 16px; font-weight: 600; }
+.agent-progress__meta, .agent-progress__hint { margin: 0; color: var(--color-muted, #b4aea3); font-size: 13px; }
+.agent-progress__list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
+.agent-progress__list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text, #efe9de); }
+.agent-progress__list li::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 99px; background: #5fb98a; vertical-align: middle; }
+.agent-progress__list li[data-failed="true"]::before { background: var(--color-flame, #ff9a3d); }
+.agent-progress .auth-button { justify-self: start; }
+@media (max-width: 560px) { .agent-progress { flex-direction: column; } }
+.orb-line { display: inline-flex; align-items: center; gap: 10px; margin: 0; }
+.studio-btn .orb, .auth-button .orb { margin-right: 6px; vertical-align: middle; }

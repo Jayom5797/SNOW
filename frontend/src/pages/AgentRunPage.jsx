@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
+import AgentProgress from "../components/agents/AgentProgress.jsx";
 import StoryboardSuggestion from "../components/agents/StoryboardSuggestion.jsx";
 import DiagramPreview from "../components/tours/DiagramPreview.jsx";
 import useAgentRun from "../hooks/useAgentRun.js";
@@ -154,9 +155,12 @@ function RunView({ jobId }) {
                 : `This run ${job.status}.`}
         </p>
         {active ? (
-          <button type="button" className="auth-button auth-button--ghost" onClick={cancel} disabled={cancelling}>
-            {cancelling ? "Cancelling..." : "Cancel this run"}
-          </button>
+          <>
+            <AgentProgress job={job} run={row} steps={run.steps} noun="proposal" />
+            <button type="button" className="auth-button auth-button--ghost" onClick={cancel} disabled={cancelling}>
+              {cancelling ? "Cancelling..." : "Cancel this run"}
+            </button>
+          </>
         ) : null}
         {row && !active ? (
           <p className="acct-note" data-testid="run-cost">

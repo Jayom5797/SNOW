@@ -695,3 +695,4 @@
 .player__head-actions { display: inline-flex; flex-wrap: wrap; gap: 8px; }
 .player__head-actions .auth-button { display: inline-flex; align-items: center; min-height: 36px; text-decoration: none; }
 @media (max-width: 760px), (pointer: coarse) { .player__head-actions .auth-button { min-height: 44px; } }
+

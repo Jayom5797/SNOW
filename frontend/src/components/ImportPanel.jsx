@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import useImportJob from "../hooks/useImportJob.js";
+import Orb from "./ui/Orb.jsx";
 
 const LIMITS_TEXT = "Public repositories only. Up to 5,000 text files, 1 MB per file and 100 MB of text in total. PNG, JPG, GIF and WebP images are kept too (up to 4 MB each, 300 per import). Other binary files are skipped.";
 const STUCK_AFTER_MS = 20 * 60 * 1000;
@@ -12,8 +13,11 @@ function Status({ job, onCancel, onDismiss, onRetry }) {
   if (job.status === "queued" || job.status === "running") {
     return (
       <div className="import-status" role="status" aria-live="polite">
-        <label htmlFor="import-progress">
-          {job.message || "Working"} ({job.progress ?? 0}%)
+        <label htmlFor="import-progress" className="orb-line">
+          <Orb state="searching" size={20} label="Importing" decorative />
+          <span>
+            {job.message || "Working"} ({job.progress ?? 0}%)
+          </span>
         </label>
         <progress id="import-progress" max="100" value={job.progress ?? 0} />
         {age > STUCK_AFTER_MS ? <p>This is taking longer than usual. You can cancel it and try again.</p> : null}
