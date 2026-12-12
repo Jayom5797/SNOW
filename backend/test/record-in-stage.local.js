@@ -78,7 +78,7 @@ try {
     "diagram",
   );
   const tour = must(await service.from("tours").insert({ owner_id: user.id, repository_id: repo.id, title: "Record tour" }).select("id").single(), "tour");
-  const scene = (key, title) => ({ key, title, notes: "", recording: null, diagram_id: diagram.id, highlights: [] });
+  const scene = (key, title) => ({ key, title, notes: key === "scene-1" ? "Say hello to the viewer." : "", recording: null, diagram_id: diagram.id, highlights: [] });
   const draft = must(await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 2, scenes: [scene("scene-1", "Intro"), scene("scene-2", "Second")] } }).select("id").single(), "draft");
   const sceneInDb = async (key) => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === key);
   const recordingRows = async () => must(await service.from("recordings").select("id,kind,status,duration_ms").eq("owner_id", user.id), "recordings");
@@ -104,6 +104,10 @@ try {
   check("Record opens a recorder over the stage, for this scene", (await recorder.getAttribute("aria-label")) === "Recording Intro");
   await page.waitForFunction(() => document.querySelectorAll("[data-testid=stage-recorder] .react-flow__node").length === 2, null, { timeout: 15000 });
   check("The middle shows the live preview with the scene's diagram", (await recorder.locator(".monitor__screen").count()) === 1);
+  check("The scene's script is shown beside the preview, ready to read", (await recorder.locator("#rec-script").inputValue()) === "Say hello to the viewer." && /5 words/.test(await recorder.locator(".stage-recorder__script-count").innerText()));
+  await recorder.locator("#rec-script").fill("Say hello to the viewer. Then show the upload.");
+  await waitSaved(page);
+  check("Editing the script saves it with the scene", (await sceneInDb("scene-1")).notes === "Say hello to the viewer. Then show the upload.");
   check("Voice clean-up is on, the extra polish and the camera are off", (await recorder.getByLabel("Clean up my voice").isChecked()) && !(await recorder.getByLabel("Even out my voice").isChecked()) && !(await recorder.getByLabel("Camera", { exact: true }).isChecked()));
   check("There is no camera picture until the camera is turned on", (await recorder.locator("video").count()) === 0);
   await recorder.getByLabel("Camera", { exact: true }).check();

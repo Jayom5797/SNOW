@@ -187,11 +187,12 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       description:
         `Propose ONE storyboard for a short video. ${STORYBOARD_LIMITS.minScenes} to ${STORYBOARD_LIMITS.maxScenes} scenes, ${STORYBOARD_LIMITS.maxTotalSeconds} seconds in total at most. Each scene has a layout: "title" (first scene only: a headline and an optional line under it), "statement" (a headline and up to 3 short lines), ` +
         `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
+        `Each scene also has a "narration": what the presenter says aloud over that scene, 1 to 3 plain sentences (at most ${STORYBOARD_LIMITS.narration} characters and about three words for every second the scene lasts). ` +
         "A proposal with a mistake is returned to you with what to fix.",
       schema: obj(
         {
           title: { type: "string" },
-          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, diagram: diagramSchema }, ["layout", "seconds", "lines"]) },
+          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, narration: { type: "string" }, diagram: diagramSchema }, ["layout", "seconds", "lines"]) },
         },
         ["title", "scenes"],
       ),

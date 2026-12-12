@@ -639,6 +639,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           onLive={onLive}
           onLayout={(next) => setLayout(next, `camera:${scene.key}`)}
           onFace={onFace}
+          onNotes={(notes) => onScene((current) => ({ ...current, notes }), `notes:${scene.key}`)}
           onClose={() => setRecordingOpen(false)}
           onSaved={(recording) => {
             onScene(({ trim: _trim, cuts: _cuts, ...rest }) => ({ ...rest, recording, ...(diagram.diagram?.revision ? { confirmed_revision: diagram.diagram.revision } : {}) }));

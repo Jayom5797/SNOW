@@ -34,6 +34,7 @@ export function storyboardSystemPrompt({ repositoryName, fileCount }) {
     "- Plain, specific words a developer would say. No hype words (seamless, powerful, revolutionary, effortless), no questions as headlines, no exclamation marks.",
     "- Never use dashes as punctuation (no long dash, no short dash). Use a comma or start a new sentence.",
     "- Headlines are under 70 characters. Other lines are under 120.",
+    "- Every scene gets a narration: the sentences the presenter says aloud over it, in the first person, in plain spoken English. About three words for every second of the scene. Do not repeat the on-screen lines word for word, add what the viewer would want to hear. Same rules as the lines: no invented numbers or names, no dashes, no file paths.",
     "- Lines are sentences a viewer reads. Never write a file path or a function name as a line. The diagram references carry the file and the lines.",
     "- Fewer, stronger scenes beat many thin ones. Each statement scene says one idea in one sentence.",
     "- The end scene has the project name on its first line (never the word End), one sentence on its second line, and a web address on a third line only if the brief gives one.",

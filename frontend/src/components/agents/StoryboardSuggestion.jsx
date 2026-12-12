@@ -30,6 +30,7 @@ function SceneThumb({ scene, index }) {
           <li key={i}>{line}</li>
         ))}
       </ul>
+      {scene.narration ? <p className="sb-scene__say"><span>Says</span> {scene.narration}</p> : null}
       {scene.layout === "diagram" && scene.diagram ? (
         <ul className="sb-scene__refs">
           {scene.diagram.nodes.map((node) => (

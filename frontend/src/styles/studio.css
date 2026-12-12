@@ -593,3 +593,15 @@
 .rec-look__panel hr { width: 100%; margin: 2px 0; border: 0; border-top: 1px solid var(--st-line); }
 .rec-look__panel label.rec-look__check { grid-template-columns: auto minmax(0, 1fr); }
 .rec-look__check input { accent-color: var(--color-flame); }
+
+/* The script beside the live preview, and the narration on a suggested scene */
+.stage-recorder__screen { display: flex; }
+.stage-recorder__view { position: relative; flex: 1; min-width: 0; }
+.stage-recorder__script { display: flex; flex: none; flex-direction: column; gap: 6px; width: 250px; padding: 10px; border-left: 1px solid var(--st-line); background: var(--st-panel); }
+.stage-recorder__script label { color: var(--st-muted); font-size: 10.5px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }
+.stage-recorder__script textarea { flex: 1; min-height: 0; padding: 8px 10px; border: 1px solid var(--st-line); border-radius: 6px; background: #0c0c0b; color: var(--color-text); font: 500 15px/1.55 var(--st-font); resize: none; }
+.stage-recorder__script textarea:focus { border-color: var(--color-flame); outline: 0; }
+.stage-recorder__script-count { color: var(--st-muted); font-size: 11px; }
+@media (max-width: 760px) { .stage-recorder__screen { flex-direction: column; } .stage-recorder__script { width: auto; max-height: 40%; border-left: 0; border-top: 1px solid var(--st-line); } }
+.sb-scene__say { margin: 0; color: var(--st-text-2, var(--color-muted)); font-size: 12.5px; font-style: italic; }
+.sb-scene__say span { color: var(--color-muted); font-size: 10.5px; font-style: normal; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; }

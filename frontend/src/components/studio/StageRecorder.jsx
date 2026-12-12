@@ -14,9 +14,9 @@ import RecordingPlayer from "../tours/RecordingPlayer.jsx";
 const SETTINGS_KEY = "codetrail.studio.recorder";
 const loadSettings = () => {
   try {
-    return { camera: false, clean: true, polish: false, pointing: true, ...JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "{}") };
+    return { camera: false, clean: true, polish: false, pointing: true, script: true, ...JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "{}") };
   } catch {
-    return { camera: false, clean: true, polish: false, pointing: true };
+    return { camera: false, clean: true, polish: false, pointing: true, script: true };
   }
 };
 
@@ -44,7 +44,7 @@ function Toggle({ label, hint, checked, onChange, disabled }) {
  *
  * `onSaved(recording)` puts the recording on the scene. `onLive({ active, elapsedMs, samples })` lets the timeline draw the voice.
  */
-export default function StageRecorder({ tourId, scene, diagram, layout, sharedWith = 0, onSaved, onClose, onLive, onLayout, onFace }) {
+export default function StageRecorder({ tourId, scene, diagram, layout, sharedWith = 0, onSaved, onClose, onLive, onLayout, onFace, onNotes }) {
   const recorder = useRecorder();
   const { state, stream, take, level } = recorder;
   const [settings, setSettings] = useState(loadSettings);
@@ -141,6 +141,7 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
       </header>
 
       <div className="stage-recorder__screen">
+        <div className="stage-recorder__view">
         {reviewing ? (
           <div className="stage-recorder__review">
             <RecordingPlayer url={take.url} kind={take.kind} layout={layout} diagram={diagram} durationMs={take.durationMs} label="your take" annotations={settings.pointing ? takeAnnotations : []} />
@@ -155,6 +156,14 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
             </div>
           </div>
         )}
+        </div>
+        {settings.script && !reviewing ? (
+          <aside className="stage-recorder__script" aria-label="Your script">
+            <label htmlFor="rec-script">Script</label>
+            <textarea id="rec-script" value={scene.notes ?? ""} maxLength={2000} onChange={(event) => onNotes?.(event.target.value)} placeholder="Write what you will say, or paste it. It stays with the scene, and you can read it while you record." />
+            <span className="stage-recorder__script-count">{(scene.notes ?? "").trim() ? `${(scene.notes ?? "").trim().split(/\s+/).length} words, about ${Math.max(1, Math.round((scene.notes ?? "").trim().split(/\s+/).length / 2.5))} seconds` : "Nothing written yet"}</span>
+          </aside>
+        ) : null}
         {state.phase === "asking" ? <p className="stage-recorder__say" role="status">Waiting for your browser's permission prompt. Choose Allow to continue.</p> : null}
         {state.phase === "error" ? (
           <div className="stage-recorder__say" role="alert">
@@ -190,6 +199,7 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
               <Toggle label="Camera" hint="Show your face next to the diagram" checked={settings.camera} onChange={(camera) => change({ camera })} disabled={state.phase === "recording" || busy} />
               <Toggle label="Clean up my voice" hint="The browser's noise suppression, echo cancellation and level control" checked={settings.clean} onChange={(clean) => change({ clean })} disabled={state.phase === "recording" || busy} />
               <Toggle label="Even out my voice" hint="Cuts low rumble, evens loud and quiet words, lifts the level" checked={settings.polish} onChange={(polish) => change({ polish })} disabled={state.phase === "recording" || busy} />
+              <Toggle label="Script" hint="Show the words you plan to say, beside the preview" checked={settings.script} onChange={(script) => change({ script })} />
               <Toggle label="Pointer and pen" hint="Show viewers your mouse pointer, clicks and drawing" checked={settings.pointing} onChange={(pointing) => change({ pointing })} disabled={state.phase === "recording"} />
               {settings.camera ? <CameraControls layout={layout} onChange={(next) => onLayout?.(next)} opens="up" /> : null}
               {settings.pointing ? (

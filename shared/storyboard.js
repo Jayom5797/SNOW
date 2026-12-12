@@ -2,7 +2,10 @@
 // the code checks it (here), the creator reviews it, and accepting turns it into an ordinary tour that
 // can be edited, narrated and exported. No dependencies, so the worker and the browser share it.
 //
-//   { title, scenes: [ { layout, seconds, lines: [text, ...], diagram?: {name, nodes, edges} } ] }
+//   { title, scenes: [ { layout, seconds, lines: [text, ...], narration?: text, diagram?: {name, nodes, edges} } ] }
+//
+// `narration` is what the presenter says over the scene, written to be read aloud. It becomes the scene's script: the creator reads it
+// while recording, and a made voice could read it later.
 //
 // The model never chooses positions or sizes. It picks one of four layouts and writes the lines, and
 // `storyboardToScenes` puts them where a title, a statement, a caption or an end card belongs.
@@ -19,6 +22,8 @@ export const STORYBOARD_LIMITS = {
   titleLength: 120,
   firstLine: 70,
   otherLine: 120,
+  narration: 600,
+  wordsPerSecond: 3,
   lines: { title: [1, 2], statement: [1, 4], diagram: [1, 1], end: [1, 3] },
 };
 
@@ -63,7 +68,14 @@ export function checkStoryboard(input) {
       if (DASHES.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not use dashes as punctuation. Use a comma or a full stop.`);
       if (FILE_PATH.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not put a file path on screen. Say what the code does in words. The diagram's references already point at the file.`);
     });
-    const made = { layout, seconds: Math.round(seconds), lines };
+    const narration = clean(scene?.narration);
+    if (narration.length > L.narration) problems.push(`${where}: the narration is at most ${L.narration} characters (it has ${narration.length}). Shorten it.`);
+    if (DASHES.test(narration)) problems.push(`${where}: do not use dashes as punctuation in the narration. Use a comma or a full stop.`);
+    if (FILE_PATH.test(narration)) problems.push(`${where}: do not read a file path aloud in the narration. Say what the code does in words.`);
+    // About three words a second is a comfortable speaking pace. Much more than the scene allows cannot be said in time.
+    const words = narration ? narration.split(" ").length : 0;
+    if (Number.isFinite(seconds) && words > Math.ceil(seconds * L.wordsPerSecond) + 6) problems.push(`${where}: the narration has ${words} words, too many to say in ${Math.round(seconds)} seconds. Give the scene more seconds or shorten the narration.`);
+    const made = { layout, seconds: Math.round(seconds), lines, ...(narration ? { narration } : {}) };
     if (layout === "diagram") {
       diagrams += 1;
       if (!scene?.diagram || typeof scene.diagram !== "object") problems.push(`${where}: a diagram scene needs a diagram with nodes, edges and code references.`);
@@ -110,7 +122,7 @@ export function storyboardToScenes(storyboard, diagramIds = []) {
     return {
       key: `scene-${index + 1}`,
       title: clean(label).slice(0, TOUR_LIMITS.titleLength) || `Scene ${index + 1}`,
-      notes: "",
+      notes: (scene.narration ?? "").slice(0, TOUR_LIMITS.notesLength),
       recording: null,
       diagram_id: scene.layout === "diagram" ? (diagramIds[index] ?? null) : null,
       highlights: [],
