@@ -19,6 +19,12 @@ export const DEFAULT_LIMITS = { maxSteps: 20, maxTokens: 200_000, maxMillis: 5 *
 // Prices in USD per 1,000 tokens, for the cost estimate only.
 export const PRICES = {
   "us.amazon.nova-pro-v1:0": { input: 0.0008, output: 0.0032 },
+  // Anthropic's published prices (platform.claude.com pricing page, prompts up to 100,000 tokens). Bedrock sets its own
+  // prices, so these are a guide until the first bill shows the real line.
+  "us.anthropic.claude-haiku-4-5-20251001-v1:0": { input: 0.001, output: 0.005 },
+  "us.anthropic.claude-sonnet-4-6": { input: 0.003, output: 0.015 },
+  "us.anthropic.claude-haiku-5-5": { input: 0.0001, output: 0.0005 },
+  "us.anthropic.claude-sonnet-5-5": { input: 0.002, output: 0.01 },
 };
 
 export function estimateCost(model, inputTokens, outputTokens) {
