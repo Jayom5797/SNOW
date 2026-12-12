@@ -428,3 +428,12 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Share step:** preview, studio, publish panel links, and the export command (needs a published link, Chrome and ffmpeg).
 - **Tests:** unit 367 frontend and shared, 99 backend; `node test/make.local.js` 44 checks (brief, failed and rejected runs, plan, accept, record links, progress, share, forgotten browser, other account, phone). `camera-frame` and `make` added to `run-all`.
 - **To deploy:** push `utsav`, `cdk deploy` both worker stacks (narration changes in tools.js and prompts.js), preview e2e, then ask "merge it".
+
+## 46. Update 2026-12-12 (evening): Make a video is live, agents use Claude Haiku 4.5
+
+- **Production and preview:** `main` = 22cdca7 (Make a video, studio changes, Claude). Production deployment uvrhgdmmts, preview lp80jd3hq0. End-to-end 54 of 54 on both. Both worker stacks redeployed.
+- **Model:** the worker's `AGENT_MODEL_ID` is `us.anthropic.claude-haiku-4-5-20251001-v1:0` (set in `infra/lib/worker-stack.ts`, IAM for the profile and the model in us-east-1, us-east-2, us-west-2; Nova Pro still allowed). Haiku 5.5 and Sonnet 5.5 answer "not available for this account" (agreement status NOT_AVAILABLE, cause unknown); Haiku 4.5 and Sonnet 4.6 work. Real storyboard through the deployed worker: preview 7 steps, production 8 steps, about 25 to 27 s, estimated 7 to 8 cents (Anthropic list prices $1 and $5 per million tokens; Bedrock's real price is unverified).
+- **Open question:** Bedrock bills Anthropic models through AWS Marketplace. Whether a separate line appears and whether the $200 credits apply is NOT known. Check Cost Explorer (it lags up to a day) after 2026-12-13.
+- **Early stop:** a run stops after 5 failed tool calls in a row (`MAX_FAILED_IN_A_ROW`, stop reason `stuck`). Nova looped 15 times on one bad quote and cost $0.198 before this.
+- **Dev tool:** `worker/scripts/try-agent-lambda.mjs <backend> <bucket> <repo url> "<brief>"` runs a storyboard through the deployed worker as a temporary user.
+- **User decisions:** no real-phone test (only the emulated 360 px phone in Chrome has been used; say so in the article). The demo account's tour (500utsavsingh@gmail.com, published version 2, slug eb85806302f0) holds test recordings (mic check, test remarks), not a proper demo video. Do not present it as one.
