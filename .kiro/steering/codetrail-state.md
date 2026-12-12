@@ -419,3 +419,12 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Recorder hook:** overlapping ``open`` calls are safe (only the latest takes effect); the raw microphone and the polish audio context are released.
 - **Known flake:** Chrome's fake devices sometimes give an empty first take ("Nothing was recorded"). The recorder says so and offers Try again; ``record-in-stage.local.js`` does what a person would.
 - **Tests:** unit 342 frontend and shared, 99 backend, 146 worker; new browser suites ``studio-layout`` 24, ``monitor`` 16, ``record-in-stage`` 27; run-all 30 suites. Sample ``19-record-on-the-stage.webm``.
+
+## 45. Update 2026-12-12 (evening): "Make a video" flow (task 37), built and tested locally, NOT deployed
+
+- **Pages:** `/make` (brief: pick a repository with a ready import, write up to 800 characters) and `/make/:jobId` (the run). `frontend/src/pages/MakeVideoPage.jsx`, pure step logic in `frontend/src/lib/make.js`. Nav link "Make a video". Routes added to `App.jsx` and `amplify.jsonc`.
+- **No new storage:** the plan is a storyboard agent run, an accepted plan is a tour (its id is kept in localStorage `codetrail.make.tour.<jobId>`, and found again by repository and title if the browser forgot), a recorded scene is a scene with a recording. Steps: Brief, Plan, Voice, Share.
+- **Voice step:** lists every scene with its script (`notes`) and whether it has a recording. "Record" links to `/tours/:id?record=<sceneKey>`: the studio selects that scene, opens the recorder once (`autoRecord` prop on `StageWorkspace`) and removes the parameter. Unrecorded scenes play as cards for their length. Own-voice cloning and AI voice are NOT part of this (tasks 38 and 20b).
+- **Share step:** preview, studio, publish panel links, and the export command (needs a published link, Chrome and ffmpeg).
+- **Tests:** unit 367 frontend and shared, 99 backend; `node test/make.local.js` 44 checks (brief, failed and rejected runs, plan, accept, record links, progress, share, forgotten browser, other account, phone). `camera-frame` and `make` added to `run-all`.
+- **To deploy:** push `utsav`, `cdk deploy` both worker stacks (narration changes in tools.js and prompts.js), preview e2e, then ask "merge it".
