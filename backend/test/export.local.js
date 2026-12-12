@@ -131,7 +131,15 @@ try {
   const length = Number(info.format?.duration ?? 0);
   check("Its length is the card lengths plus the recording", Math.abs(length - expected) < 0.5, `${length.toFixed(2)} s, expected about ${expected.toFixed(2)} s`);
   check("It has an audio track for the narration", hasAudio);
-
+  // The voice polish levels the narration to about -16 LUFS, but never by clipping: when the peaks leave no room
+  // (the fake microphone makes short loud beeps), the level is whatever the -1.5 dB peak ceiling allows.
+  const loud = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", mp4, "-af", "ebur128=peak=true", "-f", "null", "-"], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  const summary = (loud.stderr ?? "").split("Summary:").pop() ?? "";
+  const integrated = Number((summary.match(/I:\s+(-?\d+(?:\.\d+)?)\s+LUFS/) ?? [])[1]);
+  const peak = Number((summary.match(/True peak:\s*\n\s*Peak:\s+(-?\d+(?:\.\d+)?)\s+dBFS/) ?? [])[1]);
+  const polishLine = (String(exported.stdout).match(/(Narration levelled[^\n]*|The narration is silent[^\n]*)/) ?? ["no polish line"])[0];
+  check("The export reports that it levelled the narration", /^Narration levelled from -?\d/.test(polishLine), polishLine);
+  check("The narration is at -16 LUFS, or as loud as the peak ceiling allows, and never clips", Number.isFinite(integrated) && Number.isFinite(peak) && peak <= -0.5 && (Math.abs(integrated + 16) <= 3 || peak >= -4), `${integrated} LUFS, peak ${peak} dBFS`);
   // The picture follows the tour: a timed layer is missing at 0.5 s and present at 1.5 s.
   const before = frameAt(mp4, 0.5, "before.png");
   const after = frameAt(mp4, 1.5, "after.png");

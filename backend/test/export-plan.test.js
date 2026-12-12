@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { audioFilter, frameCount, playSegments, rawTimeAt, segmentsLength } from "../scripts/export-plan.mjs";
+import { audioFilter, frameCount, parseLoudnorm, playSegments, polishApplyFilter, polishMeasureFilter, rawTimeAt, segmentsLength } from "../scripts/export-plan.mjs";
 
 describe("playSegments", () => {
   it("is the whole recording with no trim and no cuts", () => expect(playSegments({ durationMs: 10000 })).toEqual([[0, 10000]]));
@@ -55,7 +55,29 @@ describe("audioFilter", () => {
     expect(filter).toContain("[2:a]atrim=start=0.500:end=1.500,asetpts=PTS-STARTPTS,adelay=7000|7000[a2]");
     expect(filter).toContain("[a0][a1][a2]amix=inputs=3:normalize=0:duration=longest[aout]");
   });
-  it("needs no mix for a single stretch", () => {
+  it("does not polish by itself: the polish is a separate, measured step", () => {
+    expect(audioFilter([{ input: 1, startMs: 0, segments: [[0, 1000]] }])).not.toContain("loudnorm");
+  });  it("needs no mix for a single stretch", () => {
     expect(audioFilter([{ input: 1, startMs: 0, segments: [[0, 1000]] }])).toContain("[a0]anull[aout]");
+  });
+});
+
+describe("narration polish", () => {
+  it("measures with a high-pass, a compressor and loudnorm set to -16 LUFS", () => {
+    expect(polishMeasureFilter()).toMatch(/^highpass=f=90,acompressor=.*,loudnorm=I=-16:TP=-1\.5:LRA=11:print_format=json$/);
+  });
+  it("reads loudnorm's measurement from ffmpeg's output", () => {
+    const stderr = `[Parsed_loudnorm_2 @ 0x1] \n{\n\t"input_i" : "-27.40",\n\t"input_tp" : "-12.10",\n\t"input_lra" : "0.00",\n\t"input_thresh" : "-37.50",\n\t"output_i" : "-16.20",\n\t"target_offset" : "0.20"\n}\n`;
+    expect(parseLoudnorm(stderr)).toEqual({ i: -27.4, tp: -12.1, lra: 0, thresh: -37.5, offset: 0.2 });
+  });
+  it("gives nothing for a silent track or for output with no measurement", () => {
+    expect(parseLoudnorm('{ "input_i" : "-inf", "input_tp" : "-inf", "input_lra" : "0.00", "input_thresh" : "-70.00", "target_offset" : "inf" }')).toBeNull();
+    expect(parseLoudnorm("nothing here")).toBeNull();
+    expect(parseLoudnorm(undefined)).toBeNull();
+  });
+  it("applies exactly what was measured, in linear mode", () => {
+    const filter = polishApplyFilter({ i: -27.4, tp: -12.1, lra: 0, thresh: -37.5, offset: 0.2 });
+    expect(filter).toContain("measured_I=-27.4:measured_TP=-12.1:measured_LRA=0:measured_thresh=-37.5:offset=0.2:linear=true");
+    expect(filter.startsWith("highpass=f=90,")).toBe(true);
   });
 });

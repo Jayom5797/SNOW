@@ -43,6 +43,32 @@ export const frameCount = (lengthMs, fps) => Math.max(Math.ceil((lengthMs * fps)
  * scene begins in the finished video, and `segments` the stretches of that recording that play.
  * Returns null when there is no narration at all.
  */
+/**
+ * Narration polish for the finished soundtrack: a gentle high-pass to remove rumble, a mild compressor to even out loud
+ * and quiet words, then loudness set to about -16 LUFS so every export plays at a similar level. It is the same idea as
+ * the "Even out my voice" switch in the recorder, done once on the mixed track. Loudness is set in two passes: the
+ * first measures the track, the second applies exactly the gain that measurement says (a one-pass setting is
+ * unreliable on short or mostly quiet tracks).
+ */
+export const POLISH_BASE = "highpass=f=90,acompressor=threshold=0.125:ratio=3:attack=10:release=250:makeup=1.5";
+export const LOUDNESS_TARGET = "I=-16:TP=-1.5:LRA=11";
+export const polishMeasureFilter = () => `${POLISH_BASE},loudnorm=${LOUDNESS_TARGET}:print_format=json`;
+
+/** The numbers loudnorm printed after its measuring pass, or null if there are none to use (for example a silent track). */
+export function parseLoudnorm(stderr) {
+  const block = String(stderr ?? "").match(/\{[^{}]*"target_offset"[^{}]*\}/);
+  if (!block) return null;
+  try {
+    const data = JSON.parse(block[0]);
+    const numbers = ["input_i", "input_tp", "input_lra", "input_thresh", "target_offset"].map((key) => Number(data[key]));
+    return numbers.every(Number.isFinite) ? { i: numbers[0], tp: numbers[1], lra: numbers[2], thresh: numbers[3], offset: numbers[4] } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The second pass: the same chain, told what the first pass measured, so the gain is exact. */
+export const polishApplyFilter = (m) => `${POLISH_BASE},loudnorm=${LOUDNESS_TARGET}:measured_I=${m.i}:measured_TP=${m.tp}:measured_LRA=${m.lra}:measured_thresh=${m.thresh}:offset=${m.offset}:linear=true`;
 export function audioFilter(parts) {
   const chains = [];
   const labels = [];

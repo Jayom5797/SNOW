@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Turns a published tour into an MP4 video, on your own computer. No server, no cost.
 //
-//   node scripts/export-tour.mjs <share link> [--out tour.mp4] [--fps 24] [--hold 3] [--keep-frames]
+//   node scripts/export-tour.mjs <share link> [--out tour.mp4] [--fps 24] [--hold 3] [--keep-frames] [--no-polish]
 //
 // How it works: the tour's public page has a render mode (?render=1) that shows only the stage at 1280 by 720
 // and lets this script choose the scene and the moment. For each scene the script steps through the played
@@ -14,19 +14,20 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
-import { audioFilter, frameCount, playSegments, rawTimeAt, segmentsLength } from "./export-plan.mjs";
+import { audioFilter, frameCount, parseLoudnorm, playSegments, polishApplyFilter, polishMeasureFilter, rawTimeAt, segmentsLength } from "./export-plan.mjs";
 
 const WIDTH = 1280;
 const HEIGHT = 720;
 
 function parseArgs(argv) {
-  const options = { fps: 24, hold: 3, keep: false, out: null, link: null };
+  const options = { fps: 24, hold: 3, keep: false, polish: true, out: null, link: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--out") options.out = argv[++i];
     else if (arg === "--fps") options.fps = Number(argv[++i]);
     else if (arg === "--hold") options.hold = Number(argv[++i]);
     else if (arg === "--keep-frames") options.keep = true;
+  else if (arg === "--no-polish") options.polish = false;
     else if (!arg.startsWith("--")) options.link = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
@@ -47,6 +48,19 @@ function runFfmpeg(args) {
     const child = spawn("ffmpeg", ["-y", "-hide_banner", "-loglevel", "error", ...args], { stdio: ["ignore", "inherit", "inherit"] });
     child.on("error", (error) => fail(new Error(`Could not start ffmpeg: ${error.message}. Is it installed and on the PATH?`)));
     child.on("close", (code) => (code === 0 ? done() : fail(new Error(`ffmpeg stopped with code ${code}.`))));
+  });
+}
+
+// Runs ffmpeg and returns what it wrote to stderr (loudnorm prints its measurements there).
+function measureWith(args) {
+  return new Promise((done, fail) => {
+    const child = spawn("ffmpeg", ["-y", "-hide_banner", "-nostats", ...args], { stdio: ["ignore", "ignore", "pipe"] });
+    let text = "";
+    child.stderr.on("data", (chunk) => {
+      text += chunk;
+    });
+    child.on("error", (error) => fail(new Error(`Could not start ffmpeg: ${error.message}. Is it installed and on the PATH?`)));
+    child.on("close", (code) => (code === 0 ? done(text) : fail(new Error(`ffmpeg stopped with code ${code}.`))));
   });
 }
 
@@ -128,10 +142,23 @@ try {
 
   // Join the frames and the narration.
   const filter = audioFilter(audioParts);
-  const args = ["-framerate", String(options.fps), "-i", join(work, "frames", "%06d.jpg"), ...audioFiles.flatMap((file) => ["-i", file])];
+  const frames = ["-framerate", String(options.fps), "-i", join(work, "frames", "%06d.jpg")];
+  const args = [...frames];
   if (filter) {
-    // Passed inline: newer ffmpeg versions dropped -filter_complex_script, and spawn has no shell line limit to hit.
-    args.push("-filter_complex", filter.replaceAll("\n", ""), "-map", "0:v", "-map", "[aout]", "-c:a", "aac", "-b:a", "160k");
+    // Mix the narration into one soundtrack first. The filter is passed inline: newer ffmpeg versions dropped
+    // -filter_complex_script, and spawn has no shell line limit to hit.
+    let soundtrack = join(work, "mix.wav");
+    await runFfmpeg([...frames, ...audioFiles.flatMap((file) => ["-i", file]), "-filter_complex", filter.replaceAll("\n", ""), "-map", "[aout]", "-vn", "-ar", "48000", "-ac", "2", soundtrack]);
+    if (options.polish) {
+      const measured = parseLoudnorm(await measureWith(["-i", soundtrack, "-af", polishMeasureFilter(), "-f", "null", "-"]));
+      if (measured) {
+        const polished = join(work, "polished.wav");
+        await runFfmpeg(["-i", soundtrack, "-af", polishApplyFilter(measured), "-ar", "48000", "-ac", "2", polished]);
+        soundtrack = polished;
+        console.log(`Narration levelled from ${measured.i.toFixed(1)} to about -16 LUFS.`);
+      } else console.log("The narration is silent, so it was left as it is.");
+    }
+    args.push("-i", soundtrack, "-map", "0:v", "-map", "1:a", "-c:a", "aac", "-b:a", "160k");
   } else args.push("-an");
   args.push("-vf", `scale=${WIDTH}:${HEIGHT}:force_original_aspect_ratio=decrease,pad=${WIDTH}:${HEIGHT}:(ow-iw)/2:(oh-ih)/2,format=yuv420p`, "-c:v", "libx264", "-crf", "18", "-r", String(options.fps), "-t", (videoMs / 1000).toFixed(3), "-movflags", "+faststart", out);
   await runFfmpeg(args);

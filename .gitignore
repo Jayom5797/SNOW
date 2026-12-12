@@ -30,3 +30,6 @@ Thumbs.db
 .local-storage/
 
 sample/
+
+# Copied from node_modules by the vite config (frontend/vite.config.js)
+frontend/public/mediapipe/wasm/

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState } from "react";
+import { startBackgroundBlur } from "../lib/blur.js";
 import { MAX_RECORD_MS, deviceErrorMessage, initialRecorderState, pickMime, recorderReducer } from "../lib/recorder.js";
 
 // A test can shorten the limit (never lengthen it) to check that the recorder stops by itself.
@@ -13,7 +14,7 @@ function limitMs() {
 
 // A voice polish for the take: a high-pass filter below the voice (rumble, desk knocks), a gentle compressor so loud and
 // quiet words sit closer, and a lift in level. It is done in the browser before the recording, and the camera track is untouched.
-function polishVoice(media, holder) {
+function polishVoice(media, holder, videoTracks = media.getVideoTracks()) {
   const context = new AudioContext();
   const source = context.createMediaStreamSource(new MediaStream(media.getAudioTracks()));
   const highpass = context.createBiquadFilter();
@@ -30,7 +31,7 @@ function polishVoice(media, holder) {
   const destination = context.createMediaStreamDestination();
   source.connect(highpass).connect(compressor).connect(lift).connect(destination);
   holder.polish = context;
-  return new MediaStream([...media.getVideoTracks(), ...destination.stream.getAudioTracks()]);
+  return new MediaStream([...videoTracks, ...destination.stream.getAudioTracks()]);
 }
 
 /**
@@ -53,7 +54,7 @@ export default function useRecorder() {
   const [stream, setStream] = useState(null);
   const [take, setTake] = useState(null);
   const [level, setLevel] = useState(0);
-  const refs = useRef({ openId: 0, raw: null, polish: null, stream: null, recorder: null, chunks: [], startedAt: 0, timer: null, audio: null, takeUrl: null, mime: null, kind: "audio" });
+  const refs = useRef({ openId: 0, raw: null, polish: null, blur: null, stream: null, recorder: null, chunks: [], startedAt: 0, timer: null, audio: null, takeUrl: null, mime: null, kind: "audio" });
 
   const stopMeter = useCallback(() => {
     const { audio } = refs.current;
@@ -71,9 +72,11 @@ export default function useRecorder() {
     refs.current.stream?.getTracks().forEach((track) => track.stop());
     refs.current.raw?.getTracks().forEach((track) => track.stop());
     refs.current.polish?.close().catch(() => {});
+    refs.current.blur?.stop();
     refs.current.stream = null;
     refs.current.raw = null;
     refs.current.polish = null;
+    refs.current.blur = null;
     stopMeter();
     setStream(null);
   }, [stopMeter]);
@@ -112,7 +115,7 @@ export default function useRecorder() {
   );
 
   const open = useCallback(
-    async ({ camera, clean = true, polish = false }) => {
+    async ({ camera, clean = true, polish = false, blur = false }) => {
       clearTake();
       release();
       if (!navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
@@ -148,18 +151,36 @@ export default function useRecorder() {
         return;
       }
       refs.current.raw = media;
-      let sent = media;
+      // With the blur on, the take is made from a drawing of the camera with the background blurred. If that cannot start,
+      // the plain camera is used and the state says why, so the take is never lost to a missing model.
+      let videoTracks = media.getVideoTracks();
+      let blurProblem = "";
+      if (blur && videoTracks.length > 0) {
+        try {
+          const blurred = await startBackgroundBlur(videoTracks[0]);
+          if (mine !== refs.current.openId) {
+            blurred.stop();
+            media.getTracks().forEach((track) => track.stop());
+            return;
+          }
+          refs.current.blur = blurred;
+          videoTracks = [blurred.track];
+        } catch (error) {
+          blurProblem = `The background blur could not start (${String(error?.message ?? error).slice(0, 120)}).`;
+        }
+      }
+      let sent = refs.current.blur ? new MediaStream([...videoTracks, ...media.getAudioTracks()]) : media;
       if (polish && window.AudioContext && media.getAudioTracks().length > 0) {
         try {
-          sent = polishVoice(media, refs.current);
+          sent = polishVoice(media, refs.current, videoTracks);
         } catch {
-          sent = media; // Without the polish the take is still fine.
+          // Without the polish the take is still fine.
         }
       }
       refs.current.stream = sent;
       setStream(sent);
       startMeter(sent);
-      dispatch({ type: "opened", camera: media.getVideoTracks().length > 0, cameraProblem });
+      dispatch({ type: "opened", camera: media.getVideoTracks().length > 0, cameraProblem, blurProblem });
     },
     [clearTake, release, startMeter],
   );
