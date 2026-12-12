@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, Navigate, useLocation, useNavigate, useParams, useSearchParams } from "react-router-dom";
-import { TOUR_LIMITS, emptyScene, nextKey } from "../../../shared/tour-schema.js";
+import { TOUR_LIMITS, emptyScene, nextKey, presenterFor } from "../../../shared/tour-schema.js";
 import BrandMark from "../components/BrandMark.jsx";
 import { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
 import StageWorkspace from "../components/studio/StageWorkspace.jsx";
@@ -132,6 +132,12 @@ function Studio({ tourId, sceneKey }) {
   // The scene panel and the side panel can be folded away, so the stage gets the room. The choice is remembered.
   const [leftOpen, setLeftOpen] = useState(() => window.localStorage.getItem(PANELS_KEY + ".left") !== "closed");
   const [dockOpen, setDockOpen] = useState(() => params.get("panel") === "publish" || (window.localStorage.getItem(PANELS_KEY + ".dock") ?? (window.innerWidth >= 1280 ? "open" : "closed")) === "open");
+  const [timelineMin, setTimelineMin] = useState(() => window.localStorage.getItem(PANELS_KEY + ".timeline") === "closed");
+  const toggleTimeline = () => {
+    const next = !timelineMin;
+    setTimelineMin(next);
+    window.localStorage.setItem(PANELS_KEY + ".timeline", next ? "closed" : "open");
+  };
   const rememberPanel = (name, open) => window.localStorage.setItem(`${PANELS_KEY}.${name}`, open ? "open" : "closed");
   const [name, setName] = useState("");
   const [nameMessage, setNameMessage] = useState("");
@@ -449,7 +455,9 @@ function Studio({ tourId, sceneKey }) {
                 index={selected ? scenes.indexOf(selected) : -1}
                 repositoryId={tour.repository_id}
                 library={library}
-                lit={heard && selected ? activeHighlight(selected.highlights, heard) : null}
+                layout={presenterFor(content, selected)}
+                playing={playback.sceneKey === selected?.key && playback.playing}
+                lit={heard !== null && selected ? activeHighlight(selected.highlights, heard) : null}
                 ms={heard}
                 segments={extra.segments}
                 playheadMs={heard ?? 0}
@@ -496,7 +504,10 @@ function Studio({ tourId, sceneKey }) {
       </div>
 
       {!inScene && scenes.length > 0 ? (
-        <section className="studio-timeline editor__timeline" aria-label="Timeline" style={{ height: timelineHeight }}>
+        <section className="studio-timeline editor__timeline" aria-label="Timeline" data-min={timelineMin ? "true" : "false"} style={timelineMin ? undefined : { height: timelineHeight }}>
+          <button type="button" className="studio-timeline__fold" onClick={toggleTimeline} aria-expanded={!timelineMin} aria-label={timelineMin ? "Show the timeline tracks" : "Minimize the timeline"} title={timelineMin ? "Show the tracks" : "Minimize the timeline"}>
+            <Icon><path d={timelineMin ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} /></Icon>
+          </button>
           <div className="studio-timeline__resize" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline. Use the up and down arrow keys." tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
           <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} />
         </section>

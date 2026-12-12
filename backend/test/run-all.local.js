@@ -18,7 +18,7 @@ const suites = [
   { name: "unit: frontend and shared", cmd: npm, args: ["test", "-w", "frontend"], cwd: root },
   { name: "unit: backend", cmd: npm, args: ["test", "-w", "backend"], cwd: root },
   { name: "unit: worker", cmd: npm, args: ["test"], cwd: resolve(root, "worker") },
-  ...["rls", "auth", "browser", "account", "tours", "tours-ui", "diagrams", "tours-diagram", "recording", "player", "versions", "publish", "pointer", "timeline", "agents", "agents-ui", "transcript-tools", "auth-ui", "stage-edit", "images", "layers", "cards", "export", "storyboard-ui", "studio-layout"].map((name) => ({ name: `local: ${name}`, cmd: node, args: [`test/${name}.local.js`], cwd: resolve(root, "backend") })),
+  ...["rls", "auth", "browser", "account", "tours", "tours-ui", "diagrams", "tours-diagram", "recording", "player", "versions", "publish", "pointer", "timeline", "agents", "agents-ui", "transcript-tools", "auth-ui", "stage-edit", "images", "layers", "cards", "export", "storyboard-ui", "studio-layout", "monitor"].map((name) => ({ name: `local: ${name}`, cmd: node, args: [`test/${name}.local.js`], cwd: resolve(root, "backend") })),
 ];
 if (deployed?.length === 2) suites.push({ name: "deployed: import and publish", cmd: node, args: ["test/import.preview.js", deployed[0], deployed[1]], cwd: resolve(root, "backend") });
 

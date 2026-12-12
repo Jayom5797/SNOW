@@ -17,6 +17,7 @@ import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
 import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
 import StageLayers from "./StageLayers.jsx";
+import StageMonitor from "./StageMonitor.jsx";
 import SecondsInput from "./SecondsInput.jsx";
 
 const wrap = (diagram) => ({ diagram, highlights: [] });
@@ -38,7 +39,30 @@ function useSnapshotFiles(snapshotId, enabled) {
   return state;
 }
 
-function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segments, playheadMs, onAssign, onHighlight, onScene, disabled }) {
+// The stage shows the monitor (what a viewer sees at the playhead) or the editing canvas. The last choice is remembered;
+// without one, a recorded scene opens on the monitor and a scene with nothing recorded yet opens on the canvas.
+const MONITOR_KEY = "codetrail.studio.monitor";
+const storedView = () => {
+  try {
+    const value = window.localStorage.getItem(MONITOR_KEY);
+    return value === "edit" || value === "preview" ? value : null;
+  } catch {
+    return null;
+  }
+};
+
+function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, segments, playheadMs, onAssign, onHighlight, onScene, disabled }) {
+  const [chosenView, setChosenView] = useState(storedView);
+  const view = chosenView ?? (scene?.recording ? "preview" : "edit");
+  const chooseView = (next) => {
+    setChosenView(next);
+    try {
+      window.localStorage.setItem(MONITOR_KEY, next);
+    } catch {
+      // The choice just is not remembered.
+    }
+  };
+  const editing = view === "edit";
   const flow = useReactFlow();
   const viewport = useRef(null);
   const nameInput = useRef(null);
@@ -261,7 +285,15 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
   return (
     <div className="stage" data-testid="studio-stage" onKeyDown={onKeyDown}>
       <div className="stage-tools" role="toolbar" aria-label="Diagram tools">
-        {content ? (
+        <div className="stage-mode" role="group" aria-label="Stage view">
+          <button type="button" aria-pressed={!editing} onClick={() => chooseView("preview")} title="What a viewer sees at the playhead">
+            Preview
+          </button>
+          <button type="button" aria-pressed={editing} onClick={() => chooseView("edit")} title="Change the diagram, text and pictures">
+            Edit
+          </button>
+        </div>
+        {content && editing ? (
           <>
           <button type="button" className="studio-btn studio-btn--primary studio-btn--small" onClick={addInMiddle} disabled={full || conflict} aria-label="Add a node" title="Add a node. You can also double-click the canvas.">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -316,7 +348,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
         <input ref={replaceInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Choose a picture to replace this one" onChange={(event) => { if (event.target.files[0]) replacePicture(event.target.files[0]); event.target.value = ""; }} />
       </div>
 
-      {content || layer ? (
+      {editing && (content || layer) ? (
         <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
           {layer || node || edge ? (
             <button type="button" className="stage-inspector__close" onClick={() => setSelected(null)} aria-label="Close the properties" title="Close (Escape)">
@@ -490,8 +522,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
         </div>
       ) : null}
 
-      <div className="stage__viewport" ref={viewport} onDoubleClick={onDoubleClick} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
-        {content ? (
+      <div className="stage__viewport" ref={viewport} onDoubleClick={editing ? onDoubleClick : undefined} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
+        {!editing ? (
+          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} />
+        ) : content ? (
           <ReactFlow
             nodes={flowNodes}
             edges={flowEdges}
@@ -547,6 +581,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
             {message ? <p role="alert">{message}</p> : null}
           </div>
         )}
+        {editing ? (
         <StageLayers
           layers={scene.layers ?? []}
           urls={urls}
@@ -557,6 +592,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, lit, ms, segme
           onMove={(key, x, y) => onScene((current) => moveLayer(current, key, x, y), `layer-move:${key}`)}
           onResize={(key, w) => onScene((current) => resizeLayer(current, key, w), `layer-size:${key}`)}
         />
+        ) : null}
         {words.length > 0 ? (
           <p className="player__caption stage__caption" data-testid="stage-caption" aria-hidden="true">
             {words.map((word, i) => (

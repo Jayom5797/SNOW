@@ -106,6 +106,7 @@ try {
   const sceneInDb = async (key) => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === key);
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, permissions: ["microphone", "camera"] });
+  await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
   const page = await context.newPage();
   const watch = (target) => {
     target.on("pageerror", (error) => consoleErrors.push(error.message));
@@ -129,6 +130,7 @@ try {
   const out = process.env.SHOTS_DIR;
   for (const [name, w, h] of [["studio-1920", 1920, 1080], ["studio-1366", 1366, 640], ["studio-1092", 1092, 600], ["studio-1024", 1024, 520], ["studio-phone", 360, 740]]) {
     const shot = await browser.newPage({ viewport: { width: w, height: h } });
+    await shot.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
     await shot.goto(`${APP}/signin`);
     await shot.getByLabel("Email").fill(user.email);
     await shot.getByLabel("Password", { exact: true }).fill(user.password);
