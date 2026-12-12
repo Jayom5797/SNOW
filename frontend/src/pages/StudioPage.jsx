@@ -4,6 +4,7 @@ import { TOUR_LIMITS, emptyScene, nextKey, presenterFor } from "../../../shared/
 import BrandMark from "../components/BrandMark.jsx";
 import { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
 import StageWorkspace from "../components/studio/StageWorkspace.jsx";
+import TourBoard from "../components/studio/TourBoard.jsx";
 import NextSteps from "../components/tours/NextSteps.jsx";
 import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
@@ -16,11 +17,13 @@ import useTimelineData from "../hooks/useTimelineData.js";
 import useTranscriptWords from "../hooks/useTranscriptWords.js";
 import { backend } from "../lib/backend.js";
 import { activeHighlight, addHighlight } from "../lib/playback.js";
+import { moveClip } from "../lib/timeline.js";
 import { SceneWorkflow } from "./SceneEditorPage.jsx";
 import "../styles/studio.css";
 
 const TIMELINE_KEY = "codetrail.studio.timeline";
 const PANELS_KEY = "codetrail.studio.panel";
+const BOARD_KEY = "codetrail.studio.board";
 const MIN_TIMELINE = 190;
 const clampTimeline = (height) => Math.min(Math.max(height, MIN_TIMELINE), Math.max(MIN_TIMELINE, Math.round(window.innerHeight * 0.5)));
 
@@ -135,6 +138,12 @@ function Studio({ tourId, sceneKey }) {
   const [leftOpen, setLeftOpen] = useState(() => window.localStorage.getItem(PANELS_KEY + ".left") !== "closed");
   const [dockOpen, setDockOpen] = useState(() => params.get("panel") === "publish" || (window.localStorage.getItem(PANELS_KEY + ".dock") ?? (window.innerWidth >= 1280 ? "open" : "closed")) === "open");
   const [live, setLive] = useState(null); // the voice being recorded, drawn on the narration track
+  // The board shows the scenes as cards on a canvas, in place of the stage. The choice is remembered.
+  const [boardOpen, setBoardOpen] = useState(() => window.localStorage.getItem(BOARD_KEY) === "open");
+  const chooseBoard = (open) => {
+    setBoardOpen(open);
+    window.localStorage.setItem(BOARD_KEY, open ? "open" : "closed");
+  };
   const [timelineMin, setTimelineMin] = useState(() => window.localStorage.getItem(PANELS_KEY + ".timeline") === "closed");
   const toggleTimeline = () => {
     const next = !timelineMin;
@@ -241,6 +250,17 @@ function Studio({ tourId, sceneKey }) {
       [next[index], next[target]] = [next[target], next[index]];
       return { ...current, scenes: next };
     });
+  }
+  // Dropping a card on another place on the board moves the scene to that place in the order.
+  function moveTo(key, index) {
+    draft.edit((current) => {
+      const from = current.scenes.findIndex((scene) => scene.key === key);
+      return from < 0 ? current : { ...current, scenes: moveClip(current.scenes, from, index) };
+    });
+  }
+  function openFromBoard(key) {
+    setSelectedKey(key);
+    chooseBoard(false);
   }
   function remove(key) {
     draft.edit((current) => ({ ...current, scenes: current.scenes.filter((scene) => scene.key !== key) }));
@@ -363,6 +383,10 @@ function Studio({ tourId, sceneKey }) {
             <Icon><rect x="3" y="5" width="18" height="5" rx="1.5" /><rect x="3" y="14" width="18" height="5" rx="1.5" /></Icon>
             <span>Scenes</span>
           </button>
+          <button type="button" className="studio-rail__item" aria-pressed={boardOpen && !inScene} onClick={() => { if (inScene) navigate(`/tours/${tourId}`); chooseBoard(!(boardOpen && !inScene)); }} title={boardOpen && !inScene ? "Back to the stage" : "See the scenes as cards on a board"}>
+            <Icon><rect x="3" y="4" width="8" height="7" rx="1.5" /><rect x="13" y="4" width="8" height="7" rx="1.5" /><rect x="8" y="14" width="8" height="7" rx="1.5" /></Icon>
+            <span>Board</span>
+          </button>
           <button type="button" className="studio-rail__item" aria-pressed={leftOpen && leftTab === "diagrams"} onClick={() => toggleLeft("diagrams")} title={leftOpen && leftTab === "diagrams" ? "Hide the diagram library" : "Show the diagram library"}>
             <Icon><rect x="3" y="3" width="7" height="6" rx="1.5" /><rect x="14" y="15" width="7" height="6" rx="1.5" /><path d="M10 6h4v12" /></Icon>
             <span>Diagrams</span>
@@ -450,6 +474,20 @@ function Studio({ tourId, sceneKey }) {
             <div className="studio-center__scroll">
               <SceneWorkflow tourId={tourId} sceneKey={sceneKey} draft={draft} library={library} />
             </div>
+          ) : boardOpen ? (
+            <section className="studio__stage studio__board" aria-label="Scene board">
+              <TourBoard
+                scenes={scenes}
+                selectedKey={selected?.key ?? null}
+                diagrams={library.diagrams}
+                segments={extra.segments}
+                disabled={conflict}
+                onSelect={setSelectedKey}
+                onOpen={openFromBoard}
+                onMoveTo={moveTo}
+                onAdd={addScene}
+              />
+            </section>
           ) : (
             <section className="studio__stage" aria-label="The selected scene">
               <StageWorkspace

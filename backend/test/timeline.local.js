@@ -147,7 +147,7 @@ try {
   await page.getByLabel("Title of scene 1").focus();
   await page.getByText("1. Upload").waitFor();
   check("Focusing a scene in the list selects it on the stage and on the timeline", (await page.getByTestId("clip-scene-1").getAttribute("aria-current")) === "true");
-  check("The editor sections rail has its links", (await page.getByRole("navigation", { name: "Editor sections" }).getByRole("button").count()) === 2);
+  check("The editor sections rail has its links (scenes, board, diagrams)", (await page.getByRole("navigation", { name: "Editor sections" }).getByRole("button").count()) === 3);
   check("Open this scene goes to the scene page", (await stage.getByRole("link", { name: "Open this scene" }).getAttribute("href")) === `/tours/${tour.id}/scenes/scene-1`);
   const clipBox = async (key) => page.getByTestId(`clip-${key}`).boundingBox();
   const b1 = await clipBox("scene-1");
