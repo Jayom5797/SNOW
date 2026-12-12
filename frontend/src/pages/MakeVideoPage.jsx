@@ -270,7 +270,7 @@ function RunFlow({ jobId }) {
                 Publish a link
               </Link>
             </p>
-            <p className="acct-note">To get a video file, publish the tour, then run <code>npm run export-tour -w backend -- &lt;the link&gt; --out video.mp4</code> on your own computer. It needs Chrome and ffmpeg.</p>
+            <p className="acct-note">To get a video file, publish the tour, then run <code>npm run export-tour -w backend -- &lt;the link&gt; --out video.mp4</code> on your own computer. It needs Chrome and ffmpeg. Add <code>--transition fade</code> for a short blend between scenes, and <code>--music song.mp3</code> (a file you have the right to use) for music that gets quieter while you speak.</p>
           </section>
         </>
       )}

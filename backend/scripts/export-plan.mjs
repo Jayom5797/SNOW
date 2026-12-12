@@ -86,3 +86,37 @@ export function audioFilter(parts) {
   const mix = labels.length === 1 ? `[${labels[0]}]anull[aout]` : `${labels.map((label) => `[${label}]`).join("")}amix=inputs=${labels.length}:normalize=0:duration=longest[aout]`;
   return [...chains, mix].join(";\n");
 }
+
+// Between scenes ---------------------------------------------------------------------------------------------------
+/** Transitions the video export can put between two scenes. The value is the name of ffmpeg's xfade effect; "cut" adds nothing. */
+export const TRANSITIONS = { cut: null, fade: "fade", dissolve: "dissolve", slide: "slideleft", wipe: "wipeleft" };
+
+/** How long a transition lasts in whole frames, and so in milliseconds, at this frame rate. At least one frame. */
+export function transitionLength(ms, fps) {
+  const frames = Math.max(1, Math.round((ms * fps) / 1000));
+  return { frames, ms: Math.round((frames * 1000) / fps) };
+}
+
+/** Each scene's narration starts later by one transition for every scene before it. `part.scene` counts the scenes drawn before it. */
+export const shiftForTransitions = (parts, transitionMs) => parts.map((part) => ({ ...part, startMs: part.startMs + part.scene * transitionMs }));
+
+// Music --------------------------------------------------------------------------------------------------------------
+/**
+ * The final soundtrack: music under the narration, quieter whenever someone is speaking (the narration is also the
+ * side-chain that pushes the music down), fading in at the start and out at the end. Input 0 is the narration track
+ * (or silence), input 1 is the music, which the caller loops so it is always long enough.
+ * `volume` is the music's level while nobody speaks, from 0.05 to 1. Without narration the music plays alone, louder.
+ */
+export function musicFilter({ hasNarration, durationMs, volume = 0.3 }) {
+  const seconds = Math.max(durationMs / 1000, 0.5);
+  const fadeIn = Math.min(1.5, seconds / 4).toFixed(2);
+  const fadeOut = Math.min(2.5, seconds / 3).toFixed(2);
+  const music = (level) => `[1:a]atrim=duration=${seconds.toFixed(3)},asetpts=PTS-STARTPTS,volume=${level},afade=t=in:st=0:d=${fadeIn},afade=t=out:st=${(seconds - Number(fadeOut)).toFixed(3)}:d=${fadeOut}`;
+  if (!hasNarration) return `${music(Math.min(1, volume * 2).toFixed(3))}[aout]`;
+  return [
+    `[0:a]apad=whole_dur=${seconds.toFixed(3)},atrim=duration=${seconds.toFixed(3)},asplit=2[n1][n2]`,
+    `${music(volume.toFixed(3))}[m]`,
+    "[m][n1]sidechaincompress=threshold=0.03:ratio=8:attack=20:release=600[ducked]",
+    "[n2][ducked]amix=inputs=2:normalize=0:duration=first[aout]",
+  ].join(";\n");
+}
