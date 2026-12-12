@@ -118,6 +118,10 @@
 .studio-center__scroll .scene-editor { max-width: 880px; margin: 0 auto; }
 .studio-center__scroll .scene-editor__head { display: flex; align-items: center; gap: 16px; margin-bottom: 12px; }
 .studio-center__scroll .scene-editor__head h2 { margin: 0; font-size: 18px; }
+.scene-editor__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin: 16px 0 8px; padding-top: 14px; border-top: 1px solid var(--st-line); }
+.scene-editor__foot .auth-button { display: inline-flex; align-items: center; min-height: 36px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-decoration: none; }
+.scene-editor__foot .acct-note { margin: 0; }
+@media (max-width: 760px), (pointer: coarse) { .scene-editor__foot .auth-button { min-height: 44px; } }
 .studio-center__scroll .acct-panel { margin-bottom: 12px; padding: 16px; border-radius: 10px; background: var(--st-panel); border-color: var(--st-line); }
 .studio-center__scroll .acct-panel__head h2 { margin: 0 0 8px; color: var(--st-muted); font: 600 11px/1.2 var(--st-font); letter-spacing: 0.08em; text-transform: uppercase; }
 

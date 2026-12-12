@@ -259,6 +259,9 @@ export function SceneWorkflow({ tourId, sceneKey, draft, library }) {
   const diagram = library.diagrams.find((item) => item.id === scene.diagram_id) ?? null;
   const confirmed = Boolean(diagram) && scene.confirmed_revision === diagram.revision;
   const layout = presenterFor(draft.content, scene);
+  const sceneIndex = draft.content.scenes.findIndex((candidate) => candidate.key === sceneKey);
+  const previousScene = draft.content.scenes[sceneIndex - 1] ?? null;
+  const nextScene = draft.content.scenes[sceneIndex + 1] ?? null;
 
   return (
     <div className="scene-editor">
@@ -333,6 +336,23 @@ export function SceneWorkflow({ tourId, sceneKey, draft, library }) {
         </header>
         <TranscriptPanel recordingId={scene.recording?.id ?? null} autoStart={justSaved !== null && justSaved === scene.recording?.id} />
       </section>
+      <nav className="scene-editor__foot" aria-label="Move between scenes" data-testid="scene-foot">
+        {previousScene ? (
+          <Link to={`/tours/${tourId}/scenes/${previousScene.key}`} className="auth-button auth-button--ghost">
+            Previous scene
+          </Link>
+        ) : null}
+        <Link to={`/tours/${tourId}`} className="auth-button auth-button--ghost">
+          Back to the editor
+        </Link>
+        {nextScene ? (
+          <Link to={`/tours/${tourId}/scenes/${nextScene.key}`} className="auth-button">
+            Next scene: {nextScene.title}
+          </Link>
+        ) : (
+          <span className="acct-note">This is the last scene.</span>
+        )}
+      </nav>
     </div>
   );
 }

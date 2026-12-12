@@ -128,6 +128,15 @@ try {
   await page.waitForURL(`**/tours/${tour.id}/scenes/scene-1`);
   await page.getByText("This scene has no diagram yet.").waitFor();
   check("The scene page links from the tour and explains the empty state", true);
+  const foot = page.getByTestId("scene-foot");
+  check("The scene page ends with Back to the editor and Next scene", (await foot.getByRole("link", { name: "Back to the editor" }).count()) === 1 && (await foot.getByRole("link", { name: /^Next scene/ }).count()) === 1 && (await foot.getByRole("link", { name: "Previous scene" }).count()) === 0);
+  await foot.getByRole("link", { name: /^Next scene/ }).click();
+  await page.waitForURL(`**/tours/${tour.id}/scenes/scene-2`);
+  await page.getByTestId("scene-foot").getByRole("link", { name: "Previous scene" }).waitFor({ timeout: 10000 });
+  check("Next scene opens the next scene", (await page.getByTestId("scene-foot").getByRole("link", { name: "Previous scene" }).count()) === 1);
+  await page.getByTestId("scene-foot").getByRole("link", { name: "Previous scene" }).click();
+  await page.waitForURL(`**/tours/${tour.id}/scenes/scene-1`);
+  await page.getByText("This scene has no diagram yet.").waitFor();
   check("With an empty library there is no picker, only a way to draw a new diagram", (await page.getByLabel("Use a diagram from your library").count()) === 0 && (await page.getByLabel("Draw a new diagram for this scene").count()) === 1);
   await page.getByLabel("Draw a new diagram for this scene").fill("Upload flow");
   await page.getByRole("button", { name: "Create diagram" }).click();
