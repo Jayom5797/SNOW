@@ -132,6 +132,7 @@ function Studio({ tourId, sceneKey }) {
   // The scene panel and the side panel can be folded away, so the stage gets the room. The choice is remembered.
   const [leftOpen, setLeftOpen] = useState(() => window.localStorage.getItem(PANELS_KEY + ".left") !== "closed");
   const [dockOpen, setDockOpen] = useState(() => params.get("panel") === "publish" || (window.localStorage.getItem(PANELS_KEY + ".dock") ?? (window.innerWidth >= 1280 ? "open" : "closed")) === "open");
+  const [live, setLive] = useState(null); // the voice being recorded, drawn on the narration track
   const [timelineMin, setTimelineMin] = useState(() => window.localStorage.getItem(PANELS_KEY + ".timeline") === "closed");
   const toggleTimeline = () => {
     const next = !timelineMin;
@@ -457,6 +458,8 @@ function Studio({ tourId, sceneKey }) {
                 library={library}
                 layout={presenterFor(content, selected)}
                 playing={playback.sceneKey === selected?.key && playback.playing}
+                onLive={setLive}
+                sharedWith={scenes.filter((other) => other.key !== selected?.key && selected?.recording && other.recording?.id === selected.recording.id).length}
                 lit={heard !== null && selected ? activeHighlight(selected.highlights, heard) : null}
                 ms={heard}
                 segments={extra.segments}
@@ -509,7 +512,7 @@ function Studio({ tourId, sceneKey }) {
             <Icon><path d={timelineMin ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} /></Icon>
           </button>
           <div className="studio-timeline__resize" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline. Use the up and down arrow keys." tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
-          <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} />
+          <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} live={live} />
         </section>
       ) : null}
     </div>

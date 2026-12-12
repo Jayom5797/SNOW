@@ -47,7 +47,20 @@ const SpeakerIcon = ({ on }) => (
  *
  * `edit(change, group)` is the draft's edit function. `change` gets the tour content.
  */
-export default function TourTimeline({ scenes, edit, disabled = false, selectedKey: chosenKey, onSelect, diagrams = [], extra = { segments: new Map(), peaks: new Map() }, onPlayback }) {
+// The voice being recorded, drawn as it comes in from the start of the selected scene.
+function LiveVoice({ live, at, px }) {
+  const width = Math.max(px(live.elapsedMs), 4);
+  const count = Math.max(1, Math.floor(width / 3));
+  const bars = Array.from({ length: count }, (_, i) => live.samples[Math.min(live.samples.length - 1, Math.floor((i / count) * live.samples.length))] ?? 0);
+  return (
+    <div className="timeline__live" data-testid="live-wave" style={{ left: px(at), width }}>
+      <svg className="timeline__wave" viewBox={`0 0 ${bars.length} 1`} preserveAspectRatio="none">
+        {bars.map((value, i) => <rect key={i} x={i + 0.15} y={0.5 - Math.max(value, 0.04) / 2} width="0.7" height={Math.max(value, 0.04)} />)}
+      </svg>
+    </div>
+  );
+}
+export default function TourTimeline({ live = null, scenes, edit, disabled = false, selectedKey: chosenKey, onSelect, diagrams = [], extra = { segments: new Map(), peaks: new Map() }, onPlayback }) {
   const box = useRef(null);
   const [scale, setScale] = useState(40);
   const [fitted, setFitted] = useState(false);
@@ -470,6 +483,7 @@ export default function TourTimeline({ scenes, edit, disabled = false, selectedK
                     );
                   })
                 : null}
+              {track.id === "narration" && live?.active && shownTracks.narration ? <LiveVoice live={live} at={layout.clips.find((clip) => clip.key === selected?.key)?.at ?? 0} px={px} /> : null}
             </div>
           ))}
           <div className="timeline__playhead" style={{ left: px(playheadMs) }} data-testid="playhead" aria-hidden="true" />

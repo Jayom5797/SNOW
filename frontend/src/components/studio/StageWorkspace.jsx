@@ -15,9 +15,11 @@ import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reord
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
+import { withLook } from "../../lib/look.js";
 import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
 import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
+import StageRecorder from "./StageRecorder.jsx";
 import SecondsInput from "./SecondsInput.jsx";
 
 const wrap = (diagram) => ({ diagram, highlights: [] });
@@ -51,7 +53,8 @@ const storedView = () => {
   }
 };
 
-function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, segments, playheadMs, onAssign, onHighlight, onScene, disabled }) {
+function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled }) {
+  const [recordingOpen, setRecordingOpen] = useState(false);
   const [chosenView, setChosenView] = useState(storedView);
   const view = chosenView ?? (scene?.recording ? "preview" : "edit");
   const chooseView = (next) => {
@@ -86,8 +89,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const conflict = disabled || diagram.save === "conflict";
   const full = (content?.nodes.length ?? 0) >= TOUR_LIMITS.maxNodesPerScene;
 
-  // Another scene or another diagram starts with nothing selected.
+  // Another scene or another diagram starts with nothing selected, and closes the recorder.
   useEffect(() => {
+    setRecordingOpen(false);
     setSelected(null);
     setPicking(false);
     setMessage("");
@@ -293,6 +297,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             Edit
           </button>
         </div>
+        <button type="button" className="studio-btn studio-btn--small stage-rec-btn" onClick={() => setRecordingOpen(true)} disabled={conflict} aria-label="Record this scene" title="Record your voice, and your camera, over this scene">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" /></svg>
+          Record
+        </button>
         {content && editing ? (
           <>
           <button type="button" className="studio-btn studio-btn--primary studio-btn--small" onClick={addInMiddle} disabled={full || conflict} aria-label="Add a node" title="Add a node. You can also double-click the canvas.">
@@ -615,6 +623,22 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           </div>
         ) : null}
       </div>
+      {recordingOpen ? (
+        <StageRecorder
+          tourId={tourId}
+          scene={scene}
+          diagram={content}
+          layout={layout}
+          sharedWith={sharedWith}
+          onLive={onLive}
+          onLook={(look) => onScene((current) => ({ ...current, presenter: withLook(current.presenter ?? layout, look) }))}
+          onClose={() => setRecordingOpen(false)}
+          onSaved={(recording) => {
+            onScene(({ trim: _trim, cuts: _cuts, ...rest }) => ({ ...rest, recording, ...(diagram.diagram?.revision ? { confirmed_revision: diagram.diagram.revision } : {}) }));
+            chooseView("preview");
+          }}
+        />
+      ) : null}
       <div className="stage__bar">
         <strong>
           {index + 1}. {scene.title || "Untitled scene"}
