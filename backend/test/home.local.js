@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the dashboard (the home), LOCAL app only. One person goes from nothing to a published tour and the
 // page follows: the next step, the checklist, the tour to continue, and the tour cards change at each point.
 // Run with the local stack up:  node test/home.local.js
@@ -33,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `home-${label}-${run}@example.com`;
-  const password = `Home-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Home ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

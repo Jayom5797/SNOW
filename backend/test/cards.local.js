@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of text cards: scenes with no recording that have a length of their own. LOCAL app only.
 // The length is set on the stage, a layer is timed with seconds boxes, the owner's preview and a
 // signed-out visitor both play through the cards by themselves, and nothing needs a microphone.
@@ -33,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `cards-${label}-${run}@example.com`;
-  const password = `Cards-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Cards ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

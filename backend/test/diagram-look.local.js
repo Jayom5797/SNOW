@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the diagram boxes and "Tidy up", LOCAL app only: a box shows the code it points at, a box with no
 // code says so in the editor, "Tidy up" lays the boxes out left to right (one undo step), nothing ends up out of
 // sight, and an empty diagram tells you how to start. Run with the local stack up:  node test/diagram-look.local.js
@@ -32,7 +33,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `look-${label}-${run}@example.com`;
-  const password = `Look-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Look ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

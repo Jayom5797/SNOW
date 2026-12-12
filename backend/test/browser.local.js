@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the sign-up, sign-in and password pages against the LOCAL app.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:browser
 //
@@ -77,7 +78,7 @@ try {
   });
 
   const email = `ui-${run}@example.com`;
-  const password = `Browser-pass-${run}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   emails.push(email);
 
   // Header -----------------------------------------------------------------------
@@ -177,7 +178,7 @@ try {
   emails.push(resetEmail);
   const created = await admin.createUser({
     email: resetEmail,
-    password: `Old-pass-${run}`,
+    password: `${randomBytes(12).toString("base64url")}Aa1`,
     name: "Reset UI",
     data: { emailVerified: true },
   });

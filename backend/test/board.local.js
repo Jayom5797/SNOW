@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the tour board, LOCAL app only: scenes as cards in the order they play, joined by lines; selecting,
 // opening, reordering by drag and by keyboard (one undo step), an empty tour, and that the choice is remembered.
 // Run with the local stack up:  node test/board.local.js
@@ -32,7 +33,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `board-${label}-${run}@example.com`;
-  const password = `Board-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Board ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

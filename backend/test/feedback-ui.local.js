@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of timestamped notes, LOCAL app only. A viewer with no account pins a note to a moment of a published
 // tour; the author reads, resolves and deletes the notes in the studio, sees markers on the preview's seek bar, and a
 // note that arrives while the studio is open shows up on its own. Run with the local stack up:  node test/feedback-ui.local.js
@@ -33,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `notes-${label}-${run}@example.com`;
-  const password = `Notes-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Notes ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

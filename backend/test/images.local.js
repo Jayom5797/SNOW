@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Tests for pictures on scenes against the LOCAL stack: the upload routes (a picture rides the
 // recordings routes), what is refused, publishing a tour that has a picture layer, and what a
 // signed-out viewer can fetch. Run with the local stack up:  node test/images.local.js
@@ -25,7 +26,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `images-${label}-${run}@example.test`;
-  const password = `Images-test-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Images ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   created.push(data.user ?? data);

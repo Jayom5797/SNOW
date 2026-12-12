@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the video storyboard, LOCAL app only. No AI model is called: a finished storyboard run is
 // put into the database the way the worker would leave it, then the page is used like a creator would:
 // read the plan, accept it into a tour (diagrams, scenes, lengths), reject another, and start a new one.
@@ -33,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `storyboard-${label}-${run}@example.com`;
-  const password = `Story-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Story ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

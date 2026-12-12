@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Access test for feedback pins, LOCAL stack only. A viewer without an account can pin a short comment to a scene of a
 // published tour; only the tour's owner can read, resolve or delete pins; the rules and limits hold.
 // Run with the local stack up:  node test/feedback.local.js
@@ -21,7 +22,7 @@ function check(name, pass, detail = "") {
 }
 async function makeUser(label) {
   const email = `feedback-${label}-${run}@example.test`;
-  const password = `Feedback-test-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Feedback ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   createdUsers.push(data.user ?? data);

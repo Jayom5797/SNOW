@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of pictures and text laid over a scene, LOCAL app only: add by button, drop and paste,
 // drag and resize, opacity, the time window, reorder, delete and undo, the Media lane on the timeline,
 // publishing, and a signed-out visitor seeing the layers. Run with the local stack up:
@@ -39,7 +40,7 @@ const PNG_B = makePng(16, 16, [40, 120, 200]);
 
 async function makeUser(label) {
   const email = `layers-${label}-${run}@example.com`;
-  const password = `Layers-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Layers ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

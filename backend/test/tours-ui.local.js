@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the tour list and the tour editor against the LOCAL app.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:tours-ui -w backend
 //
@@ -39,7 +40,7 @@ function check(name, pass, detail = "") {
 
 async function makeUser(label) {
   const email = `tours-ui-${label}-${run}@example.com`;
-  const password = `Tours-ui-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   emails.push(email);
   const { data, error } = await admin.createUser({ email, password, name: `Tours ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);

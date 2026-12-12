@@ -3,7 +3,7 @@
 // make it a tour, be sent to record a scene, come back and see progress, and find the share links.
 // Run with the local stack up:  node test/make.local.js
 import { existsSync, readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomUUID, randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { createClient } from "@aws-amplifygen3/backend-client-js";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
@@ -34,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `make-${label}-${run}@example.com`;
-  const password = `Make-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Make ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

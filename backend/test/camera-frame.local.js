@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the editable camera frame, LOCAL app only (Chrome's fake camera): the frame can be dragged and resized
 // right on the preview monitor, moved and sized with the keyboard, set with the Camera panel, undone in one step,
 // and the tour's player shows it where it was put. Run with the local stack up:  node test/camera-frame.local.js
@@ -33,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `camframe-${label}-${run}@example.com`;
-  const password = `Camframe-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Camframe ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of editing the diagram right on the studio's stage, LOCAL app only: adding nodes the easy
 // ways, the inspector that opens above the canvas for what is selected, code references, a shared
 // diagram, and a scene that has no diagram yet. Run with the local stack up:  node test/stage-edit.local.js
@@ -35,7 +36,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `player-${label}-${run}@example.com`;
-  const password = `Player-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Player ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

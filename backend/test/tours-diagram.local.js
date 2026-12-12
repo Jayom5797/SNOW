@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the diagram library, the scene's diagram choice, the diagram editor and the
 // code reference picker, LOCAL app only.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:tours-diagram -w backend
@@ -46,7 +47,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `diagram-${label}-${run}@example.com`;
-  const password = `Diagram-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   emails.push(email);
   const { data, error } = await admin.createUser({ email, password, name: `Diagram ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);

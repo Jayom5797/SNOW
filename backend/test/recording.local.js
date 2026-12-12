@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of recording a scene, LOCAL app only.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:recording -w backend
 //
@@ -40,7 +41,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `rec-${label}-${run}@example.com`;
-  const password = `Rec-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Rec ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

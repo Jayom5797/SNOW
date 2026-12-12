@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Test of the video export tool, LOCAL app only: a published tour with two text cards and one narrated scene
 // is turned into an MP4, which is then checked with ffprobe and ffmpeg (size, length, an audio track, and that
 // the picture changes when a timed layer appears). Run with the local stack up:  node test/export.local.js
@@ -38,7 +39,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `export-${label}-${run}@example.com`;
-  const password = `Export-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Export ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

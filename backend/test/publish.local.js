@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of publishing and the public tour page, LOCAL app only.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run test:publish -w backend
 //
@@ -40,7 +41,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `publish-${label}-${run}@example.com`;
-  const password = `Publish-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Publish ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
@@ -66,7 +67,7 @@ try {
   const repo = must(await service.from("repositories").insert({ owner_id: user.id, github_owner: "publish", github_name: `demo-${run}` }).select("id").single(), "repo");
   const snap = must(await service.from("snapshots").insert({ repository_id: repo.id, owner_id: user.id, commit_sha: "c".repeat(40), status: "ready", completed_at: new Date().toISOString() }).select("id").single(), "snapshot");
   const MAIN_PY = ["import os", "", "def upload(path):", "    data = open(path).read()", "    return clean(data)", "", "class Cleaner:", "    def run(self, rows):", "        return rows", ""].join("\n");
-  const SECRET_PY = ["API_KEY = 'not for viewers'", ""].join("\n");
+  const SECRET_PY = ["INTERNAL_NOTE = 'not for viewers'", ""].join("\n");
   const fileRows = must(await service.from("snapshot_files").insert([{ snapshot_id: snap.id, owner_id: user.id, path: "app/main.py", language: "python", support_level: "deep", size_bytes: MAIN_PY.length, line_count: 10 }, { snapshot_id: snap.id, owner_id: user.id, path: "app/secret.py", language: "python", support_level: "deep", size_bytes: SECRET_PY.length, line_count: 2 }]).select("id,path"), "files");
   must(await service.from("symbols").insert({ snapshot_id: snap.id, file_id: fileRows.find((row) => row.path === "app/main.py").id, owner_id: user.id, name: "upload", qualified_name: "app.main.upload", kind: "function", start_line: 3, end_line: 5 }), "symbol");
   for (const [path, text] of [["app/main.py", MAIN_PY], ["app/secret.py", SECRET_PY]]) {

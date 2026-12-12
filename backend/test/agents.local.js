@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Access-rule tests for agent runs, steps and suggestions against the LOCAL Amplify backend.
 // Run with the local stack up: `aws amplifygen3 local run`, then `node test/agents.local.js`.
 // The worker writes these rows as service_role. A signed-in user may only read their own, and may
@@ -21,7 +22,7 @@ function check(name, pass, detail = "") {
 }
 async function makeUser(label) {
   const email = `agents-${label}-${run}@example.test`;
-  const password = `Agents-test-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Agents ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   createdUsers.push(data.user ?? data);

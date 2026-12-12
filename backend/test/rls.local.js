@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Access-rule tests against the LOCAL Amplify backend.
 // Run with the local stack up: `aws amplifygen3 local run`, then `npm run test:rls`.
 // It creates two temporary users, checks what each one and a signed-out visitor
@@ -27,7 +28,7 @@ function check(name, pass, detail = "") {
 
 async function makeUser(label) {
   const email = `rls-${label}-${run}@example.test`;
-  const password = `Rls-test-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({
     email,
     password,

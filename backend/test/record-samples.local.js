@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Records one sample video per feature against the LOCAL app, into the top-level `sample/` folder.
 // Run with the local stack up (`aws amplifygen3 local run`):  npm run record-samples -w backend
 // Optional: pass feature names to record only those, e.g. `node test/record-samples.local.js tours diagram`.
@@ -41,7 +42,7 @@ const must = (result, what) => {
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 async function makeUser(label) {
   const email = `sample-${label}-${run}@example.com`;
-  const password = `Sample-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   emails.push(email);
   const { data, error } = await admin.createUser({ email, password, name: `Sample ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
@@ -216,7 +217,7 @@ try {
   await feature("01-sign-up-and-sign-in", "Create an account, confirm the email, sign in and out", async (page) => {
     const email = `sample-new-${run}@example.com`;
     emails.push(email);
-    const password = `Sample-new-${run}`;
+    const password = `${randomBytes(12).toString("base64url")}Aa1`;
     await page.goto(`${APP}/`);
     await beat(page, 1800);
     await page.getByRole("link", { name: "Sign in" }).first().click();

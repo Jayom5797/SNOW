@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the studio's layout on a small laptop screen, LOCAL app only: one font, the canvas keeps its room,
 // panels fold away and stay folded, the properties column opens and closes, a scene card's buttons work without
 // choosing the card first, and nothing scrolls sideways. Run with the local stack up:  node test/studio-layout.local.js
@@ -32,7 +33,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `layout-${label}-${run}@example.com`;
-  const password = `Layout-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Layout ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

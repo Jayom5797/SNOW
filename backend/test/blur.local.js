@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the background blur, LOCAL app only. Chrome's fake camera shows a test pattern, so this checks the
 // pipeline (the model loads from our own site, the preview gets blurred, the take is recorded and saved, and a failure
 // falls back to the plain camera) and not how well a real person is cut out. That needs a real camera and a real person.
@@ -34,7 +35,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `blur-${label}-${run}@example.com`;
-  const password = `Blur-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Blur ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

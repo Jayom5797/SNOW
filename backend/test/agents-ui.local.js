@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the Tour Builder screens, LOCAL app only: the panel on a repository page, the run
 // page (progress, cost, steps), and reviewing suggestions (accept, reject, cancel).
 // Run with the local stack up (`aws amplifygen3 local run`):  node test/agents-ui.local.js
@@ -33,7 +34,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `agentsui-${label}-${run}@example.com`;
-  const password = `Agentsui-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Agents UI ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

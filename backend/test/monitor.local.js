@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the stage's preview monitor, LOCAL app only: a recorded scene opens on what a viewer will see
 // (the diagram with the part being discussed lit, the text, the presenter's camera), the Edit view brings back the
 // canvas, the choice is remembered, and a scene with nothing recorded opens on the canvas.
@@ -34,7 +35,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `monitor-${label}-${run}@example.com`;
-  const password = `Monitor-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Monitor ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

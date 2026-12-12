@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the camera lighting looks, LOCAL app only. A look is chosen in the Camera panel on the monitor; it is
 // drawn as overlays on the camera picture, stored as a name on the scene, never changes the recording, and shows on the
 // public page. The recording is a small generated test video, so the colours are easy to see in the screenshots.
@@ -40,7 +41,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `light-${label}-${run}@example.com`;
-  const password = `Light-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Light ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };

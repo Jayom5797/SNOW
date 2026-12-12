@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 // Browser test of the tour timeline (trim, split, reorder) and undo and redo, LOCAL app only.
 // Run with the local stack up (`aws amplifygen3 local run`):  node test/timeline.local.js
 //
@@ -38,7 +39,7 @@ const must = (result, what) => {
 };
 async function makeUser(label) {
   const email = `player-${label}-${run}@example.com`;
-  const password = `Player-${run}-${label}`;
+  const password = `${randomBytes(12).toString("base64url")}Aa1`;
   const { data, error } = await admin.createUser({ email, password, name: `Player ${label}`, data: { emailVerified: true } });
   if (error) throw new Error(`createUser ${label}: ${error.message}`);
   const user = { email, password, id: (data.user ?? data).id };
