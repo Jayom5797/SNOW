@@ -66,7 +66,7 @@ try {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL("**/dashboard");
-  await page.getByRole("heading", { name: "Import a repository" }).waitFor();
+  await page.locator("#import-title").waitFor();
   check("A signed-in user sees the import form on the dashboard", true);
   await page.getByText("You haven't imported a repository.").waitFor();
   check("The repository list starts empty", true);
@@ -304,7 +304,26 @@ try {
   await visitor.locator(".player__code button").first().click();
   await visitor.locator(".inspector .code-line[data-active='true']").first().waitFor({ timeout: 30000 });
   check("And reads the code the diagram points at, through the public route", (await visitor.locator(".inspector .code-line[data-active='true']").count()) === 1);
-  await page.getByRole("button", { name: "Stop sharing" }).click();
+  // The visitor pins a note to a moment; the author sees it (the studio checks every 15 seconds), resolves it and deletes it.
+  await visitor.getByTestId("note-button").click();
+  await visitor.getByLabel("What is unclear or wrong here?").fill("End-to-end note: the queue step lost me.");
+  await visitor.getByLabel("Your name (optional)").fill("Test viewer");
+  await visitor.getByRole("button", { name: "Send the note" }).click();
+  await visitor.getByTestId("note-sent").waitFor({ timeout: 30000 });
+  check("A signed-out visitor pins a note to a moment of the published tour", true);
+  await page.getByRole("tab", { name: /^Notes/ }).click();
+  const note = page.getByTestId("note").filter({ hasText: "End-to-end note" });
+  await note.waitFor({ timeout: 60000 });
+  check("The author sees the note, with its scene, moment and the viewer's name", /Scene 2/.test(await note.innerText()) && /Test viewer/.test(await note.innerText()));
+  await note.getByRole("button", { name: "Mark resolved" }).click();
+  await page.waitForFunction(() => ![...document.querySelectorAll("[data-testid=note]")].some((item) => /End-to-end note/.test(item.textContent)), null, { timeout: 15000 });
+  check("Resolving the note takes it off the open list", true);
+  await page.getByLabel("Show resolved notes").check();
+  await page.getByTestId("note").filter({ hasText: "End-to-end note" }).getByRole("button", { name: "Delete", exact: true }).click();
+  await page.getByRole("button", { name: "Delete this note" }).click();
+  await page.waitForFunction(() => ![...document.querySelectorAll("[data-testid=note]")].some((item) => /End-to-end note/.test(item.textContent)), null, { timeout: 15000 });
+  check("Deleting the note removes it", true);
+  await page.getByRole("tab", { name: "Publish", exact: true }).click();  await page.getByRole("button", { name: "Stop sharing" }).click();
   await page.getByRole("button", { name: "Make it private" }).click();
   await page.getByTestId("publish-private").waitFor({ timeout: 20000 });
   await visitor.reload();
@@ -337,7 +356,7 @@ try {
   const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, isMobile: true, hasTouch: true, storageState: await context.storageState() });
   const mobile = await phone.newPage();
   await mobile.goto(`${site}/dashboard`);
-  await mobile.getByRole("heading", { name: "Import a repository" }).waitFor();
+  await mobile.locator("#import-title").waitFor();
   await mobile.waitForLoadState("networkidle");
   const dashOverflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("No sideways scrolling on the dashboard at 360px", dashOverflow <= 0, `${dashOverflow}px`);
