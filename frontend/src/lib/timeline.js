@@ -128,6 +128,48 @@ export function splitScene(scenes, key, rawMs) {
   return { ok: true, scenes: next, newKey };
 }
 
+/**
+ * Turns the skipped parts of a scene into real cuts: the scene becomes one scene for each part that is kept, in order.
+ * Every new scene shares the recording, the diagram and the face layout, plays only its own part (a trim), and has no
+ * skipped parts left. Highlights go to the part they fall in, and the highlight in force at the start of a part is
+ * repeated at its start. Kept parts shorter than the shortest trim are dropped.
+ * @returns {{ok: true, scenes: object[], keys: string[]} | {ok: false, message: string}}
+ */
+export function splitAtCuts(scenes, key) {
+  const index = scenes.findIndex((scene) => scene.key === key);
+  const scene = scenes[index];
+  if (!scene?.recording) return { ok: false, message: "Only a recorded scene can be split." };
+  const cuts = [...(scene.cuts ?? [])].sort((a, b) => a.start_ms - b.start_ms);
+  if (cuts.length === 0) return { ok: false, message: "This scene has no skipped parts to split at." };
+  const w = playWindow(scene);
+  const kept = [];
+  let from = w.start;
+  for (const cut of cuts) {
+    const start = Math.max(cut.start_ms, w.start);
+    const end = Math.min(cut.end_ms, w.end);
+    if (end <= start) continue;
+    if (start - from >= MIN_MS) kept.push([from, start]);
+    from = Math.max(from, end);
+  }
+  if (w.end - from >= MIN_MS) kept.push([from, w.end]);
+  if (kept.length === 0) return { ok: false, message: "Everything in this scene is skipped." };
+  if (scenes.length - 1 + kept.length > TOUR_LIMITS.maxScenes) return { ok: false, message: `That would make ${scenes.length - 1 + kept.length} scenes. A tour can have up to ${TOUR_LIMITS.maxScenes}.` };
+  const highlights = scene.highlights ?? [];
+  const used = scenes.map((item) => item.key);
+  const made = kept.map(([start, end], at) => {
+    const inside = highlights.filter((item) => item.at_ms >= start && item.at_ms < end);
+    const inForce = highlights.filter((item) => item.at_ms < start).pop();
+    const carried = inForce && !inside.some((item) => item.at_ms === start) ? [{ ...inForce, at_ms: start }, ...inside] : inside;
+    const { cuts: _cuts, trim: _trim, ...rest } = scene;
+    const own = at === 0 ? { ...rest } : { ...rest, key: nextKey("scene", used), title: `${scene.title} (part ${at + 1})`.slice(0, TOUR_LIMITS.titleLength), notes: "" };
+    used.push(own.key);
+    return withTrim({ ...own, highlights: carried }, start, end);
+  });
+  const next = [...scenes];
+  next.splice(index, 1, ...made);
+  return { ok: true, scenes: next, keys: made.map((item) => item.key) };
+}
+
 /** Moves the scene at `from` so it ends up at `to` (clamped). */
 export function moveClip(scenes, from, to) {
   if (from < 0 || from >= scenes.length) return scenes;

@@ -11,7 +11,7 @@ import HighlightEditor from "../components/tours/HighlightEditor.jsx";
 import TranscriptPanel from "../components/tours/TranscriptPanel.jsx";
 import CutsPanel from "../components/tours/CutsPanel.jsx";
 import useTranscriptWords from "../hooks/useTranscriptWords.js";
-import { playWindow } from "../lib/timeline.js";
+import { playWindow, splitAtCuts } from "../lib/timeline.js";
 import { activeHighlight } from "../lib/playback.js";
 import { presenterFor } from "../../../shared/tour-schema.js";
 import { createDiagram, duplicateDiagram } from "../lib/diagramLibrary.js";
@@ -259,6 +259,14 @@ export function SceneWorkflow({ tourId, sceneKey, draft, library }) {
   const diagram = library.diagrams.find((item) => item.id === scene.diagram_id) ?? null;
   const confirmed = Boolean(diagram) && scene.confirmed_revision === diagram.revision;
   const layout = presenterFor(draft.content, scene);
+  // Skipped parts become real cuts: each part that is kept is its own scene. Returns a message for the panel.
+  const splitAt = (cuts) => {
+    const scenes = draft.content.scenes.map((candidate) => (candidate.key === sceneKey ? { ...candidate, cuts } : candidate));
+    const result = splitAtCuts(scenes, sceneKey);
+    if (!result.ok) return result.message;
+    draft.edit((current) => ({ ...current, scenes: result.scenes }));
+    return `Done. This scene is now ${result.keys.length} ${result.keys.length === 1 ? "scene" : "scenes"}, one for each part that is kept.`;
+  };
   const sceneIndex = draft.content.scenes.findIndex((candidate) => candidate.key === sceneKey);
   const previousScene = draft.content.scenes[sceneIndex - 1] ?? null;
   const nextScene = draft.content.scenes[sceneIndex + 1] ?? null;
@@ -327,6 +335,7 @@ export function SceneWorkflow({ tourId, sceneKey, draft, library }) {
             wordsStatus={words.status}
             onApply={(cuts) => changeScene((candidate) => ({ ...candidate, cuts }))}
             onClear={() => changeScene(({ cuts: _cuts, ...candidate }) => candidate)}
+            onSplit={splitAt}
           />
         </section>
       ) : null}

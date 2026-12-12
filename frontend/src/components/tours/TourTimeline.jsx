@@ -3,7 +3,7 @@ import useMediaClock from "../../hooks/useMediaClock.js";
 import { wordsOfSegment } from "../../lib/captions.js";
 import { barsFor } from "../../lib/waveform.js";
 import { cutWithin } from "../../lib/pauses.js";
-import { clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitScene, trimEnd, trimStart } from "../../lib/timeline.js";
+import { clipAt, dropIndex, fitScale, layoutClips, moveClip, playWindow, resetTrim, snapPoints, snapTo, splitAtCuts, splitScene, trimEnd, trimStart } from "../../lib/timeline.js";
 import { formatClock } from "../../lib/recorder.js";
 import { playableRecording } from "../../lib/recordings.js";
 
@@ -184,6 +184,15 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
     apply(() => result.scenes, null, `Split at ${formatClock(clock.ms)}. The new scene plays the rest of the recording.`);
   }
 
+  function splitAtSkipped() {
+    const result = splitAtCuts(scenes, selectedKey);
+    if (!result.ok) {
+      setNote(result.message);
+      return;
+    }
+    apply(() => result.scenes, null, `Cut into ${result.keys.length} ${result.keys.length === 1 ? "scene" : "scenes"}: each kept part is its own scene now.`);
+  }
+
   // Dragging works on the element that was pressed (pointer capture), so no listeners are left
   // on the document when the button is released somewhere else.
   function startClipDrag(event, clip) {
@@ -284,6 +293,10 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
         <button type="button" className="tl-btn" onClick={split} disabled={!markable || !insideWindow} aria-label="Split at playhead" title="Split at playhead: cut the selected scene in two">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M7 7l5 4M17 7l-5 4" /></svg>
           Split
+        </button>
+        <button type="button" className="tl-btn" onClick={splitAtSkipped} disabled={!markable || !(selected?.cuts?.length > 0)} aria-label="Split at the skipped parts" title="Split at the skipped parts: make each part that is kept its own scene, and remove the skipped parts">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M19 4v16M9 8l6 8M15 8l-6 8" /></svg>
+          Cut out
         </button>
         <button type="button" className="tl-btn" onClick={markStart} disabled={!markable} aria-label="Start scene here" title="Start scene here: the selected scene begins at the playhead">
           Start here

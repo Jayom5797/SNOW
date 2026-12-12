@@ -110,6 +110,7 @@ try {
   );
   const sceneInDb = async (key) => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === key);
 
+  const scenesInDb = async () => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes;
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, permissions: ["microphone", "camera"] });
   await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
   const page = await context.newPage();
@@ -283,6 +284,19 @@ try {
   await page.getByRole("button", { name: "Undo", exact: true }).click();
   await settle();
   check("Undo brings the cuts back", (await sceneInDb("scene-1")).cuts?.length === 3);
+  // The skipped parts can become real cuts: every kept part is its own scene.
+  await page.getByTestId("clip-scene-1").click();
+  const scenesBefore = await scenesInDb();
+  await page.getByRole("button", { name: "Split at the skipped parts" }).click();
+  await settle();
+  const scenesAfter = await scenesInDb();
+  const pieces = scenesAfter.filter((item) => item.recording?.id === rec.id);
+  check("Cut out makes one scene for each part that is kept", scenesAfter.length > scenesBefore.length && pieces.length >= 2 && pieces[0].key === "scene-1", `${scenesBefore.length} to ${scenesAfter.length} scenes, ${pieces.length} from the recording`);
+  check("The new scenes play only their own part, with no skipped parts left", pieces.every((item) => item.trim && !item.cuts) && pieces.every((item, i) => i === 0 || item.trim.start_ms >= pieces[i - 1].trim.end_ms));
+  check("No part that was skipped is left in any new scene", pieces.every((item) => !(scenesBefore.find((x) => x.key === "scene-1").cuts ?? []).some((cut) => item.trim.start_ms < cut.end_ms && item.trim.end_ms > cut.start_ms)));
+  await page.getByRole("button", { name: "Undo", exact: true }).click();
+  await settle();
+  check("Undo puts the one scene and its skipped parts back", (await scenesInDb()).length === scenesBefore.length && (await sceneInDb("scene-1")).cuts?.length === 3);
   await page.getByTestId("clip-scene-3").click();
   check("Selecting a scene with no diagram changes the cards", /Choose a diagram/.test(await page.getByTestId("next-steps").innerText()));
 
