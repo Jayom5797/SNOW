@@ -28,7 +28,73 @@ const TIMELINE_KEY = "codetrail.studio.timeline";
 const PANELS_KEY = "codetrail.studio.panel";
 const BOARD_KEY = "codetrail.studio.board";
 const MIN_TIMELINE = 190;
-const clampTimeline = (height) => Math.min(Math.max(height, MIN_TIMELINE), Math.max(MIN_TIMELINE, Math.round(window.innerHeight * 0.5)));
+// The timeline never takes more than 340 px or 40% of the window, so the stage above it always has room.
+const MAX_TIMELINE = 340;
+const clampTimeline = (height) => Math.min(Math.max(height, MIN_TIMELINE), Math.max(MIN_TIMELINE, Math.min(MAX_TIMELINE, Math.round(window.innerHeight * 0.4))));
+const PANEL_LIMITS = { left: { min: 200, max: 420, start: 232 }, dock: { min: 260, max: 520, start: 300 } };
+const clampPanel = (name, width) => Math.round(Math.min(Math.max(width, PANEL_LIMITS[name].min), PANEL_LIMITS[name].max));
+/** A column width that is dragged with the pointer or changed with the arrow keys, and remembered. */
+function useColumnWidth(name) {
+  const key = `${PANELS_KEY}.width.${name}`;
+  const [width, setWidth] = useState(() => {
+    const saved = Number(window.localStorage.getItem(key));
+    return Number.isFinite(saved) && saved > 0 ? clampPanel(name, saved) : PANEL_LIMITS[name].start;
+  });
+  const remember = (value) => window.localStorage.setItem(key, String(value));
+  function begin(event, direction) {
+    // direction is 1 when the handle sits on the right edge of its column and -1 when on the left edge
+    event.preventDefault();
+    const target = event.currentTarget;
+    target.setPointerCapture(event.pointerId);
+    const startX = event.clientX;
+    const startWidth = width;
+    let latest = width;
+    const move = (e) => {
+      latest = clampPanel(name, startWidth + direction * (e.clientX - startX));
+      setWidth(latest);
+    };
+    const stop = () => {
+      target.removeEventListener("pointermove", move);
+      target.removeEventListener("pointerup", stop);
+      target.removeEventListener("pointercancel", stop);
+      remember(latest);
+    };
+    target.addEventListener("pointermove", move);
+    target.addEventListener("pointerup", stop);
+    target.addEventListener("pointercancel", stop);
+  }
+  function keys(event, direction) {
+    const step = event.shiftKey ? 48 : 16;
+    let next = null;
+    if (event.key === "ArrowRight") next = width + direction * step;
+    else if (event.key === "ArrowLeft") next = width - direction * step;
+    else if (event.key === "Home") next = PANEL_LIMITS[name].start;
+    if (next === null) return;
+    event.preventDefault();
+    const clamped = clampPanel(name, next);
+    setWidth(clamped);
+    remember(clamped);
+  }
+  return { width, begin, keys };
+}
+function ColumnHandle({ column, side, label, direction }) {
+  const limits = PANEL_LIMITS[column.name];
+  return (
+    <div
+      className={`studio-split studio-split--${side}`}
+      role="separator"
+      aria-orientation="vertical"
+      aria-label={label}
+      aria-valuemin={limits.min}
+      aria-valuemax={limits.max}
+      aria-valuenow={column.width}
+      tabIndex={0}
+      data-testid={`split-${column.name}`}
+      onPointerDown={(event) => column.begin(event, direction)}
+      onKeyDown={(event) => column.keys(event, direction)}
+    />
+  );
+}
 
 const Icon = ({ children }) => (
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -148,6 +214,8 @@ function Studio({ tourId, sceneKey }) {
     setBoardOpen(open);
     window.localStorage.setItem(BOARD_KEY, open ? "open" : "closed");
   };
+  const leftColumn = { ...useColumnWidth("left"), name: "left" };
+  const dockColumn = { ...useColumnWidth("dock"), name: "dock" };
   const [timelineMin, setTimelineMin] = useState(() => window.localStorage.getItem(PANELS_KEY + ".timeline") === "closed");
   const toggleTimeline = () => {
     const next = !timelineMin;
@@ -381,7 +449,7 @@ function Studio({ tourId, sceneKey }) {
       ) : null}
       <SaveBanner save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
 
-      <div className="studio-body" data-left={leftOpen ? "open" : "closed"} data-dock={dockOpen && !inScene ? "open" : "closed"}>
+      <div className="studio-body" data-left={leftOpen ? "open" : "closed"} data-dock={dockOpen && !inScene ? "open" : "closed"} style={{ ...(leftOpen ? { "--w-left": `${leftColumn.width}px` } : {}), ...(dockOpen && !inScene ? { "--w-dock": `${dockColumn.width}px` } : {}) }}>
         <nav className="studio-rail" aria-label="Editor sections">
           <button type="button" className="studio-rail__item" aria-pressed={leftOpen && leftTab === "scenes"} onClick={() => toggleLeft("scenes")} title={leftOpen && leftTab === "scenes" ? "Hide the scene list" : "Show the scene list"}>
             <Icon><rect x="3" y="5" width="18" height="5" rx="1.5" /><rect x="3" y="14" width="18" height="5" rx="1.5" /></Icon>
@@ -398,6 +466,7 @@ function Studio({ tourId, sceneKey }) {
         </nav>
 
         <aside className="studio-left" aria-label={leftTab === "scenes" ? "Scenes" : "Diagram library"} data-open={drawer === "left"}>
+          <ColumnHandle column={leftColumn} side="right" label="Resize the left panel. Arrow keys change its width, Home resets it." direction={1} />
           {leftTab === "scenes" ? (
             <section className="editor__scenes" aria-labelledby="scenes-title">
               <div className="studio-panel__head">
@@ -521,6 +590,7 @@ function Studio({ tourId, sceneKey }) {
 
         {!inScene ? (
           <aside className="studio-right" aria-label="Suggestions and publishing" data-open={drawer === "right"}>
+            <ColumnHandle column={dockColumn} side="left" label="Resize the right panel. Arrow keys change its width, Home resets it." direction={-1} />
             <div className="studio-tabs" role="tablist">
               <button type="button" role="tab" id="tab-steps" aria-selected={rightTab === "steps"} aria-controls="panel-right" onClick={() => setRightTab("steps")}>
                 Next steps

@@ -151,6 +151,48 @@ try {
   await page.locator(".agent-fold summary").first().click();
   check("Opening one shows its form", await page.getByLabel("What should the tour explain?").isVisible());
 
+  // The side panels can be dragged wider or narrower; the timeline has a height limit ---------------------------------
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await page.reload();
+  await stage.waitFor();
+  const widthOf = async (selector) => Math.round((await page.locator(selector).boundingBox()).width);
+  const leftBefore = await widthOf(".studio-left");
+  const leftHandle = await page.getByTestId("split-left").boundingBox();
+  await page.mouse.move(leftHandle.x + leftHandle.width / 2, leftHandle.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(leftHandle.x + leftHandle.width / 2 + 80, leftHandle.y + 200, { steps: 6 });
+  await page.mouse.up();
+  const leftAfter = await widthOf(".studio-left");
+  check("Dragging the left panel's edge makes it wider", leftAfter >= leftBefore + 70, `${leftBefore} to ${leftAfter}`);
+  await page.reload();
+  await stage.waitFor();
+  check("The left panel's width is remembered", Math.abs((await widthOf(".studio-left")) - leftAfter) <= 1);
+  const dockBefore = await widthOf(".studio-right");
+  const dockHandle = await page.getByTestId("split-dock").boundingBox();
+  await page.mouse.move(dockHandle.x + dockHandle.width / 2, dockHandle.y + 200);
+  await page.mouse.down();
+  await page.mouse.move(dockHandle.x + dockHandle.width / 2 - 90, dockHandle.y + 200, { steps: 6 });
+  await page.mouse.up();
+  check("Dragging the right panel's edge makes it wider", (await widthOf(".studio-right")) >= dockBefore + 80, `${dockBefore} to ${await widthOf(".studio-right")}`);
+  await page.getByTestId("split-dock").focus();
+  await page.keyboard.press("Home");
+  check("Home puts the right panel back to its first width", Math.abs((await widthOf(".studio-right")) - dockBefore) <= 1);
+  await page.keyboard.press("ArrowLeft");
+  check("The arrow keys change the width too", (await widthOf(".studio-right")) === dockBefore + 16);
+  await page.getByTestId("split-left").focus();
+  for (let i = 0; i < 40; i += 1) await page.keyboard.press("Shift+ArrowRight");
+  check("A panel stops growing at its limit", (await widthOf(".studio-left")) <= 420 && (await widthOf(".studio-left")) >= 400);
+  await page.getByTestId("split-left").focus();
+  await page.keyboard.press("Home");
+  const handle = await page.locator(".studio-timeline__resize").boundingBox();
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + 4);
+  await page.mouse.down();
+  await page.mouse.move(handle.x + handle.width / 2, 10, { steps: 8 });
+  await page.mouse.up();
+  const tall = (await page.locator(".studio-timeline").boundingBox()).height;
+  check("The timeline stops growing at 340 px", tall <= 342 && tall >= 300, String(Math.round(tall)));
+  check("The stage above it keeps its room", (await page.getByTestId("studio-stage").boundingBox()).height >= 300);
+
   // A phone ------------------------------------------------------------------------------------------------------------------------
   const phone = await browser.newContext({ viewport: { width: 360, height: 740 }, hasTouch: true });
   const mobile = await phone.newPage();

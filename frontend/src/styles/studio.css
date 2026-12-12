@@ -338,6 +338,17 @@
 @media (max-width: 760px) {
   .studio-body, .studio-app[data-mode="scene"] .studio-body { grid-template-columns: minmax(0, 1fr); }
 }
+/* Drag handles on the inner edge of the side panels (wide screens only: narrower ones use drawers). */
+@media (min-width: 761px) { .studio-left { position: relative; } }
+@media (min-width: 1101px) { .studio-right { position: relative; } }
+.studio-split { position: absolute; top: 0; bottom: 0; z-index: 14; display: none; width: 9px; cursor: col-resize; touch-action: none; }
+.studio-split--right { right: 0; }
+.studio-split--left { left: 0; }
+.studio-split::after { content: ""; position: absolute; top: 0; bottom: 0; left: 4px; width: 2px; background: transparent; transition: background 120ms; }
+.studio-split:hover::after, .studio-split:focus-visible::after { background: var(--color-flame); }
+@media (min-width: 1101px) { .studio-split { display: block; } }
+@media (min-width: 761px) and (max-width: 1100px) { .studio-split--right { display: block; } }
+.studio-body[data-left="closed"] .studio-split--right { display: none; }
 .studio-dock-open { display: none; }
 @media (min-width: 1101px) {
   .studio-dock-open { position: absolute; top: 10px; right: 0; z-index: 6; display: grid; place-items: center; width: 22px; height: 56px; padding: 0; border: 1px solid var(--st-line); border-right: 0; border-radius: 8px 0 0 8px; background: var(--st-panel-2); color: var(--st-muted); cursor: pointer; }
