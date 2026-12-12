@@ -2,16 +2,19 @@
 // the code checks it (here), the creator reviews it, and accepting turns it into an ordinary tour that
 // can be edited, narrated and exported. No dependencies, so the worker and the browser share it.
 //
-//   { title, scenes: [ { layout, seconds, lines: [text, ...], narration?: text, diagram?: {name, nodes, edges} } ] }
+//   { title, scenes: [ { layout, seconds, lines: [text, ...], narration?: text, diagram?: {name, nodes, edges}, picture?: {path} } ] }
+//
+// A "picture" scene shows one image from the repository itself (a logo, a screenshot). `picture.path` is the image's path in the
+// imported commit. The worker checks that it exists; accepting the plan copies it into the tour as a picture the creator owns.
 //
 // `narration` is what the presenter says over the scene, written to be read aloud. It becomes the scene's script: the creator reads it
 // while recording, and a made voice could read it later.
 //
-// The model never chooses positions or sizes. It picks one of four layouts and writes the lines, and
+// The model never chooses positions or sizes. It picks one of five layouts and writes the lines, and
 // `storyboardToScenes` puts them where a title, a statement, a caption or an end card belongs.
 import { TOUR_LIMITS } from "./tour-schema.js";
 
-export const LAYOUTS = ["title", "statement", "diagram", "end"];
+export const LAYOUTS = ["title", "statement", "diagram", "picture", "end"];
 export const STORYBOARD_LIMITS = {
   minScenes: 3,
   maxScenes: 10,
@@ -19,12 +22,13 @@ export const STORYBOARD_LIMITS = {
   maxSeconds: 20,
   maxTotalSeconds: 180,
   maxDiagrams: 3,
+  maxPictures: 4,
   titleLength: 120,
   firstLine: 70,
   otherLine: 120,
   narration: 600,
   wordsPerSecond: 3,
-  lines: { title: [1, 2], statement: [1, 4], diagram: [1, 1], end: [1, 3] },
+  lines: { title: [1, 2], statement: [1, 4], diagram: [1, 1], picture: [1, 2], end: [1, 3] },
 };
 
 // A dash used as a pause is a mark of machine-written text, and our writing rules forbid it.
@@ -51,6 +55,7 @@ export function checkStoryboard(input) {
   const scenes = [];
   let total = 0;
   let diagrams = 0;
+  let pictures = 0;
   source.slice(0, L.maxScenes).forEach((scene, index) => {
     const where = `scene ${index + 1}`;
     const layout = scene?.layout;
@@ -81,9 +86,16 @@ export function checkStoryboard(input) {
       if (!scene?.diagram || typeof scene.diagram !== "object") problems.push(`${where}: a diagram scene needs a diagram with nodes, edges and code references.`);
       else made.diagram = scene.diagram;
     }
+    if (layout === "picture") {
+      pictures += 1;
+      const path = typeof scene?.picture?.path === "string" ? scene.picture.path.replace(CONTROL, "").trim() : "";
+      if (!path || path.length > 1024 || path.startsWith("/") || path.split("/").some((part) => part === ".." || part === ".")) problems.push(`${where}: a picture scene needs picture.path, the path of an image from list_images.`);
+      else made.picture = { path };
+    }
     total += Number.isFinite(seconds) ? Math.round(seconds) : 0;
     scenes.push(made);
   });
+  if (pictures > L.maxPictures) problems.push(`Use at most ${L.maxPictures} picture scenes (you used ${pictures}).`);
   if (diagrams > L.maxDiagrams) problems.push(`Use at most ${L.maxDiagrams} diagram scenes (you used ${diagrams}).`);
   if (total > L.maxTotalSeconds) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${L.maxTotalSeconds} seconds or less.`);
   if (problems.length > 0) return { ok: false, problems };
@@ -92,9 +104,21 @@ export function checkStoryboard(input) {
 
 const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
 
-/** The text layers of one scene, placed by layout. Positions are tenths of a percent of the stage. */
-export function layersFor(scene) {
+/**
+ * The layers of one scene, placed by layout. Positions are tenths of a percent of the stage.
+ * `assetFor(path)` gives the id of the picture made from a repository image; with none, a picture scene shows only its caption.
+ */
+export function layersFor(scene, assetFor = () => null) {
   const [first, ...rest] = scene.lines;
+  if (scene.layout === "picture") {
+    const asset = scene.picture ? assetFor(scene.picture.path) : null;
+    const name = scene.picture?.path.split("/").pop() ?? "picture";
+    return [
+      ...(asset ? [{ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 2500, y: 600, w: 5000 }] : []),
+      text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" }),
+      ...rest.map((line) => text(line, "small", "plain", 2000, 9000, 6000, { align: "center", opacity: 80 })),
+    ];
+  }
   if (scene.layout === "title") {
     return [text(first, "large", "plain", 1000, 3300, 8000, { align: "center" }), ...rest.map((line) => text(line, "medium", "plain", 1500, 5400, 7000, { align: "center", opacity: 80 }))];
   }
@@ -112,12 +136,13 @@ export function layersFor(scene) {
 }
 
 /**
- * Turns a checked storyboard into tour scenes. `diagramIds[i]` is the library diagram made for scene i (or null).
+ * Turns a checked storyboard into tour scenes. `diagramIds[i]` is the library diagram made for scene i (or null), and
+ * `assetIds[path]` the picture made from the repository image at `path`.
  * Every scene gets a length of its own, so the tour plays by itself until the creator records over it.
  */
-export function storyboardToScenes(storyboard, diagramIds = []) {
+export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}) {
   return storyboard.scenes.map((scene, index) => {
-    const layers = layersFor(scene).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
+    const layers = layersFor(scene, (path) => assetIds[path] ?? null).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
     const label = scene.layout === "diagram" ? scene.diagram?.name || scene.lines[0] : scene.lines[0];
     return {
       key: `scene-${index + 1}`,

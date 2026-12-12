@@ -1,6 +1,6 @@
 import express, { Router } from "express";
-import { deleteObject, localPathFor, objectSize, presignGet, presignPut, putLocalFile, readHead, usesS3 } from "../lib/storage.js";
-import { detectImageMime } from "./files.routes.js";
+import { deleteObject, getObject, localPathFor, objectSize, presignGet, presignPut, putBytes, putLocalFile, readHead, usesS3 } from "../lib/storage.js";
+import { detectImageMime, imageMimeForPath } from "./files.routes.js";
 import { requireUser, sendDataError } from "../middleware/auth.middleware.js";
 
 export const recordingsRouter = Router();
@@ -80,6 +80,69 @@ recordingsRouter.post("/recordings", requireUser, async (request, response) => {
     return;
   }
   response.status(201).json({ id: row.id, upload: { method: "PUT", url: `/api/recordings/${row.id}/local-upload`, headers: { "Content-Type": mime }, direct: false } });
+});
+
+// A picture that is already in the creator's imported repository (a logo, a screenshot) becomes a picture of the tour: the
+// bytes are copied on the server, from the import to the recordings folder, so nothing passes through the browser. The row is
+// made as the user (so the tour and the snapshot must be theirs), and the file is believed only after its first bytes are checked.
+recordingsRouter.post("/recordings/from-snapshot", requireUser, async (request, response) => {
+  const { tourId, sceneKey, snapshotId, path } = request.body ?? {};
+  if (typeof tourId !== "string" || !UUID.test(tourId) || typeof sceneKey !== "string" || !SCENE_KEY.test(sceneKey) || typeof snapshotId !== "string" || !UUID.test(snapshotId)) {
+    response.status(400).json({ error: "Choose a scene of one of your tours and a repository picture." });
+    return;
+  }
+  if (typeof path !== "string" || !path || path.length > 1024) {
+    response.status(400).json({ error: "Choose a picture from the repository." });
+    return;
+  }
+  const file = await request.db.from("snapshot_files").select("path,size_bytes,language").eq("snapshot_id", snapshotId).eq("path", path).maybeSingle();
+  if (file.error) return sendDataError(response, file.error);
+  const mime = file.data?.language === "image" ? imageMimeForPath(file.data.path) : null;
+  if (!mime) {
+    response.status(404).json({ error: "That picture wasn't found in the repository." });
+    return;
+  }
+  if ((file.data.size_bytes ?? 0) > MAX_BYTES.image) {
+    response.status(413).json({ error: `That picture is larger than the ${MAX_BYTES.image / MIB} MB limit.` });
+    return;
+  }
+  let bytes;
+  try {
+    bytes = await getObject(`snapshots/${snapshotId}/${file.data.path}`);
+  } catch (error) {
+    console.error("Could not read a stored picture:", error?.message ?? error);
+    response.status(502).json({ error: "The picture couldn't be read. Try again in a moment." });
+    return;
+  }
+  if (bytes.length < 1 || bytes.length > MAX_BYTES.image || detectImageMime(bytes) !== mime) {
+    response.status(415).json({ error: "That file isn't the kind of picture it says it is." });
+    return;
+  }
+  const created = await request.db.from("recordings").insert({ tour_id: tourId, scene_key: sceneKey, kind: "image", mime }).select("id,owner_id").single();
+  if (created.error) {
+    const message = String(created.error.message ?? "");
+    if (message.includes("too_many_recordings")) {
+      response.status(429).json({ error: "You have 400 recordings and pictures stored, which is the limit. Delete some you don't use." });
+      return;
+    }
+    if (["42501", "23503", "WRITE_CONFLICT"].includes(created.error.code)) {
+      response.status(404).json({ error: "That tour wasn't found." });
+      return;
+    }
+    return sendDataError(response, created.error);
+  }
+  const row = created.data;
+  try {
+    await putBytes(keyFor(row), bytes, mime);
+  } catch (error) {
+    console.error("Could not store a copied picture:", error?.message ?? error);
+    await request.db.from("recordings").delete().eq("id", row.id);
+    response.status(502).json({ error: "The picture couldn't be saved. Try again in a moment." });
+    return;
+  }
+  const saved = await request.db.from("recordings").update({ status: "ready", size_bytes: bytes.length, duration_ms: 0 }).eq("id", row.id).select("id,kind,mime,size_bytes,duration_ms").single();
+  if (saved.error) return sendDataError(response, saved.error);
+  response.status(201).json(saved.data);
 });
 
 // Local development only: the stand-in for the S3 upload address.

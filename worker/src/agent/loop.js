@@ -123,13 +123,19 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
       const tool = byName.get(call.name);
       const ranAt = now();
       let output;
+      let image = null;
       let isError = false;
       if (!tool) {
         isError = true;
         output = `There is no tool named "${call.name}". The tools are: ${[...byName.keys()].join(", ")}.`;
       } else {
         try {
-          output = await tool.run(call.input ?? {});
+          const ran = await tool.run(call.input ?? {});
+          // A tool can return plain text, or { text, image: { format, bytes } } when the model should look at a picture.
+          if (ran && typeof ran === "object" && ran.image) {
+            output = ran.text;
+            image = ran.image;
+          } else output = ran;
         } catch (error) {
           isError = true;
           output = `The tool failed: ${String(error?.message ?? error).slice(0, 500)}`;
@@ -138,7 +144,7 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
       failedInARow = isError ? failedInARow + 1 : 0;
       if (failedInARow >= MAX_FAILED_IN_A_ROW) stuck = true;
       await onStep({ kind: "tool", step: steps, tool: call.name, input: JSON.stringify(call.input ?? {}), output: String(output ?? ""), isError, latencyMs: now() - ranAt });
-      results.push({ toolResult: { toolUseId: call.toolUseId, content: [{ text: asData(call.name, output, max.maxToolResultChars) }], status: isError ? "error" : "success" } });
+      results.push({ toolResult: { toolUseId: call.toolUseId, content: [{ text: asData(call.name, output, max.maxToolResultChars) }, ...(image ? [{ image: { format: image.format, source: { bytes: image.bytes } } }] : [])], status: isError ? "error" : "success" } });
     }
     messages.push({ role: "user", content: results });
     if (stuck) return done("stuck");
