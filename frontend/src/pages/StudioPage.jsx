@@ -5,18 +5,21 @@ import BrandMark from "../components/BrandMark.jsx";
 import { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
 import StageWorkspace from "../components/studio/StageWorkspace.jsx";
 import TourBoard from "../components/studio/TourBoard.jsx";
+import FeedbackPanel from "../components/tours/FeedbackPanel.jsx";
 import NextSteps from "../components/tours/NextSteps.jsx";
 import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
+import { useFeedbackPins } from "../hooks/useFeedback.js";
 import useDraft from "../hooks/useDraft.js";
 import useSession from "../hooks/useSession.js";
 import useTimelineData from "../hooks/useTimelineData.js";
 import useTranscriptWords from "../hooks/useTranscriptWords.js";
 import { backend } from "../lib/backend.js";
 import { activeHighlight, addHighlight } from "../lib/playback.js";
+import { openCount } from "../lib/feedback.js";
 import { moveClip } from "../lib/timeline.js";
 import { SceneWorkflow } from "./SceneEditorPage.jsx";
 import "../styles/studio.css";
@@ -127,6 +130,7 @@ function Studio({ tourId, sceneKey }) {
   const navigate = useNavigate();
   const draft = useDraft(tourId);
   const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
+  const feedback = useFeedbackPins(tourId);
   const [params, setParams] = useSearchParams();
   // From the Make a video page: ?record=<scene> selects that scene and opens the recorder on it.
   const recordKey = params.get("record");
@@ -524,13 +528,21 @@ function Studio({ tourId, sceneKey }) {
               <button type="button" role="tab" id="tab-publish" aria-selected={rightTab === "publish"} aria-controls="panel-right" onClick={() => setRightTab("publish")}>
                 Publish
               </button>
+              <button type="button" role="tab" id="tab-notes" aria-selected={rightTab === "notes"} aria-controls="panel-right" onClick={() => setRightTab("notes")}>
+                {openCount(feedback.pins) > 0 ? `Notes (${openCount(feedback.pins)})` : "Notes"}
+              </button>
               <button type="button" className="studio-tabs__fold" onClick={() => toggleDock(false)} aria-label="Hide the side panel" title="Hide the side panel">
                 <Icon><path d="M9 6l6 6-6 6" /></Icon>
               </button>
             </div>
-            <div className="studio-panel__scroll" role="tabpanel" id="panel-right" aria-labelledby={rightTab === "steps" ? "tab-steps" : "tab-publish"}>
+            <div className="studio-panel__scroll" role="tabpanel" id="panel-right" aria-labelledby={`tab-${rightTab}`}>
               {rightTab === "steps" ? (
                 <NextSteps tourId={tourId} repositoryId={tour.repository_id} scene={selected} diagram={selectedDiagram} words={words.words} wordsStatus={words.status} edit={draft.edit} disabled={conflict} />
+              ) : rightTab === "notes" ? (
+                <section className="editor__publish" aria-labelledby="notes-title">
+                  <h2 id="notes-title">Notes from viewers</h2>
+                  <FeedbackPanel tourId={tourId} scenes={scenes} feedback={feedback} />
+                </section>
               ) : (
                 <section className="editor__publish" aria-labelledby="publish-title">
                   <h2 id="publish-title">Publish</h2>

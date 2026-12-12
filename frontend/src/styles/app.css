@@ -656,3 +656,6 @@ path.art-line { fill: none; stroke: #ece4d466; stroke-width: 2; }
 
 .auth-form .auth-link { align-self: flex-end; }
 .auth-showcase__dots button::after { background: #ece4d466; }
+.auth-field textarea { width: 100%; min-height: 84px; padding: 10px 14px; border: 1px solid #ece4d433; border-radius: 10px; background: var(--color-ink); color: var(--color-text); font: inherit; font-size: 15px; line-height: 1.4; resize: vertical; }
+.auth-field textarea:disabled { opacity: 0.6; }
+.auth-field textarea:focus-visible, .auth-field input:focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }

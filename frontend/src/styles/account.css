@@ -1709,3 +1709,27 @@
   .home-steps { padding: 18px 0 0; border-left: 0; border-top: 1px solid var(--color-line); }
   .home-continue__actions .auth-button, .home-next__actions .auth-button { flex: 1 1 100%; justify-content: center; }
 }
+
+/* Notes: a viewer pins a note to a moment; the author reads them. */
+.player__seekwrap { position: relative; flex: 1 1 200px; min-width: 0; display: flex; align-items: center; }
+.player__seekwrap input[type="range"] { width: 100%; }
+.player__pin { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 2px; background: var(--color-flame); transform: rotate(45deg); pointer-events: none; box-shadow: 0 0 0 2px var(--color-ink); }
+.player__note { display: grid; gap: 12px; margin: 14px 0; padding: 16px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.player__note h3 { margin: 0; font-size: 16px; }
+.player__note h4 { margin: 0 0 6px; font-size: 14px; color: var(--color-muted); font-weight: 500; }
+.player__note textarea { width: 100%; min-height: 84px; resize: vertical; }
+.player__note-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.player__note-actions .auth-button, [data-testid="note-button"] { min-height: 44px; }
+.player__note-list { margin: 0; padding: 0; list-style: none; display: grid; gap: 6px; font-size: 14px; }
+.player__note-list span { color: var(--color-flame); font-size: 12px; }
+.notes { display: grid; gap: 10px; }
+.notes__summary { margin: 0; font-size: 14px; font-weight: 600; }
+.notes__toggle { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--st-text-2); }
+.notes__list { margin: 0; padding: 0; list-style: none; display: grid; gap: 10px; }
+.notes__list li { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--st-line); border-radius: 10px; background: var(--st-panel-2); }
+.notes__list li[data-resolved="true"] { opacity: 0.65; }
+.notes__where { margin: 0; font-size: 12px; color: var(--color-flame); }
+.notes__body { margin: 0; font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; white-space: pre-wrap; }
+.notes__who { margin: 0; font-size: 12px; color: var(--st-muted); }
+.notes__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+@media (max-width: 760px), (pointer: coarse) { .notes__actions .studio-btn { min-height: 44px; } .notes__toggle { min-height: 44px; } }

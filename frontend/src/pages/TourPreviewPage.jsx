@@ -1,10 +1,13 @@
-import { Link, useParams } from "react-router-dom";
+import { Link, useParams, useSearchParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import TourPlayer from "../components/tours/TourPlayer.jsx";
+import { useFeedbackPins } from "../hooks/useFeedback.js";
 import useTourPlayback from "../hooks/useTourPlayback.js";
 
 function Preview({ tourId }) {
   const playback = useTourPlayback(tourId);
+  const feedback = useFeedbackPins(tourId);
+  const [params] = useSearchParams();
   if (playback.status === "loading") return <p className="acct-notice" role="status">Loading the tour...</p>;
   if (playback.status === "missing" || playback.status === "error") {
     return (
@@ -19,7 +22,7 @@ function Preview({ tourId }) {
       <p className="acct-note">
         This is a preview of your draft, visible only to you. <Link to={`/tours/${tourId}`}>Back to editing</Link>
       </p>
-      <TourPlayer title={playback.title} tourKey={tourId} scenes={playback.scenes} files={playback.files} onSceneShown={playback.loadMedia} />
+      <TourPlayer title={playback.title} tourKey={tourId} scenes={playback.scenes} files={playback.files} onSceneShown={playback.loadMedia} pins={feedback.pins} initialIndex={Math.max(0, playback.scenes.findIndex((scene) => scene.key === params.get("scene")))} />
     </>
   );
 }

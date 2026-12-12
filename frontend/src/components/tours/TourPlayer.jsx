@@ -1,4 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { markersFor } from "../../lib/feedback.js";
+import FeedbackPrompt from "./FeedbackPrompt.jsx";
 import useMediaClock from "../../hooks/useMediaClock.js";
 import { loadInspectorState, defaultRect, clampRect, nodesWithCode, referencesFor, saveInspectorState } from "../../lib/inspector.js";
 import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
@@ -41,13 +43,14 @@ function useCompact() {
  *     media: { status: "none" | "loading" | "ready" | "error", url, kind, durationMs, message } }
  * `onSceneShown(index)` lets the page load the recording for that scene.
  */
-export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false }) {
+export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, feedback = null, pins = [] }) {
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
   const [captions, setCaptions] = useState(true);
   const [autoNext, setAutoNext] = useState(true);
   const [showPointer, setShowPointer] = useState(true);
   const [speed, setSpeed] = useState(1);
+  const [note, setNote] = useState(null); // where a viewer is pinning a note: { sceneKey, sceneNumber, sceneTitle, atMs }
   const wantPlay = useRef(false);
   const compact = useCompact();
   const opener = useRef(null);
@@ -307,7 +310,12 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
             <label className="visually-hidden" htmlFor="player-seek">
               Position in this scene
             </label>
-            <input id="player-seek" type="range" min={from} max={to} value={Math.min(Math.max(clock.ms, from), to)} onChange={(event) => clock.seek(Number(event.target.value))} disabled={!hasMedia} />
+            <span className="player__seekwrap">
+              <input id="player-seek" type="range" min={from} max={to} value={Math.min(Math.max(clock.ms, from), to)} onChange={(event) => clock.seek(Number(event.target.value))} disabled={!hasMedia} />
+              {markersFor(pins, scene.key, total).map((marker) => (
+                <span key={marker.id} className="player__pin" style={{ left: `${marker.percent}%` }} title={`Note at ${formatClock(marker.atMs)}: ${marker.body}`} data-testid="pin-marker" aria-hidden="true" />
+              ))}
+            </span>
             <span className="player__time" data-testid="time">
               {formatClock(heard)} / {formatClock(total)}
             </span>
@@ -331,10 +339,31 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
                 ))}
               </select>
             </div>
+            {feedback ? (
+              <button
+                type="button"
+                className="auth-button auth-button--ghost"
+                data-testid="note-button"
+                onClick={() => {
+                  if (clock.playing) clock.toggle();
+                  setNote({ sceneKey: scene.key, sceneNumber: index + 1, sceneTitle: scene.title, atMs: Math.round(heard) });
+                }}
+              >
+                Leave a note at {formatClock(heard)}
+              </button>
+            ) : null}
             <label className="player__check">
               <input type="checkbox" checked={autoNext} onChange={(event) => setAutoNext(event.target.checked)} /> Play the next scene automatically
             </label>
           </div>
+          {feedback && note ? (
+            <FeedbackPrompt
+              target={note}
+              sent={feedback.sent}
+              onClose={() => setNote(null)}
+              onSend={(body, name) => feedback.send({ sceneKey: note.sceneKey, sceneNumber: note.sceneNumber, atMs: note.atMs, body, name })}
+            />
+          ) : null}
           {codeNodes.length > 0 ? (
             <section className="player__code" aria-label="Code behind the diagram">
               <h3>Code behind the diagram</h3>
