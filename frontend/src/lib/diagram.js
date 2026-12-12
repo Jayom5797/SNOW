@@ -138,3 +138,64 @@ export function addNodeFrom(scene, fromKey, x, y, label = "New node") {
   const linked = addEdge(made.scene, fromKey, made.key);
   return linked.key ? { scene: linked.scene, key: made.key, edgeKey: linked.key } : { scene: made.scene, key: made.key, edgeKey: null };
 }
+
+/**
+ * Lays a diagram out left to right: a node sits one column right of the nodes that feed it. Order inside a column
+ * follows where the nodes were (top to bottom), so tidying keeps the shape you drew. A connection that would loop back
+ * to a node already on the path is ignored for placement (it still draws). Returns a new diagram; nothing else changes.
+ */
+export function tidyDiagram(diagram) {
+  const nodes = diagram.nodes;
+  if (nodes.length === 0) return diagram;
+  const keys = new Set(nodes.map((node) => node.key));
+  const out = new Map(nodes.map((node) => [node.key, []]));
+  const hasIncoming = new Set();
+  for (const edge of diagram.edges) {
+    if (keys.has(edge.from) && keys.has(edge.to) && edge.from !== edge.to) {
+      out.get(edge.from).push(edge.to);
+      hasIncoming.add(edge.to);
+    }
+  }
+  // Depth first, dropping edges that point back at a node still on the path, so a loop cannot push columns forever.
+  const forward = new Map(nodes.map((node) => [node.key, []]));
+  const state = new Map(); // 1 = on the path, 2 = finished
+  const visit = (key) => {
+    state.set(key, 1);
+    for (const to of out.get(key)) {
+      if (state.get(to) === 1) continue;
+      forward.get(key).push(to);
+      if (!state.has(to)) visit(to);
+    }
+    state.set(key, 2);
+  };
+  const byPosition = [...nodes].sort((a, b) => a.y - b.y || a.x - b.x || a.label.localeCompare(b.label));
+  for (const node of byPosition) if (!hasIncoming.has(node.key) && !state.has(node.key)) visit(node.key);
+  for (const node of byPosition) if (!state.has(node.key)) visit(node.key);
+
+  const rank = new Map(nodes.map((node) => [node.key, 0]));
+  for (let pass = 0; pass < nodes.length; pass += 1) {
+    let changed = false;
+    for (const [from, targets] of forward) {
+      for (const to of targets) {
+        if (rank.get(to) < rank.get(from) + 1) {
+          rank.set(to, rank.get(from) + 1);
+          changed = true;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  const columns = new Map();
+  for (const node of byPosition) {
+    const column = rank.get(node.key);
+    if (!columns.has(column)) columns.set(column, []);
+    columns.get(column).push(node.key);
+  }
+  const tallest = Math.max(...[...columns.values()].map((list) => list.length));
+  const clamp = (value) => Math.max(-TOUR_LIMITS.coordinate, Math.min(TOUR_LIMITS.coordinate, Math.round(value)));
+  const place = new Map();
+  for (const [column, list] of columns) {
+    list.forEach((key, row) => place.set(key, { x: clamp(40 + column * 300), y: clamp(40 + row * 120 + ((tallest - list.length) * 120) / 2) }));
+  }
+  return { ...diagram, nodes: nodes.map((node) => ({ ...node, ...place.get(node.key) })) };
+}

@@ -177,9 +177,10 @@ try {
   // Dragging ---------------------------------------------------------------------------------
   const before = (await diagramInDb()).nodes.find((node) => node.key === "node-1");
   const box = await page.locator(".react-flow__node").first().boundingBox();
-  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  // Grab the box near its top edge: a connection that is drawn across the middle of a box can sit above it.
+  await page.mouse.move(box.x + box.width / 2, box.y + 5);
   await page.mouse.down();
-  await page.mouse.move(box.x + box.width / 2 + 60, box.y + box.height / 2 + 50, { steps: 8 });
+  await page.mouse.move(box.x + box.width / 2 + 60, box.y + 5 + 50, { steps: 8 });
   await page.mouse.up();
   await waitSaved(page);
   const after = (await diagramInDb()).nodes.find((node) => node.key === "node-1");
