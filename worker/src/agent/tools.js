@@ -95,7 +95,7 @@ const safeWord = (text) => String(text ?? "").replace(/[^A-Za-z0-9_.-]/g, "").sl
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null }) {
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false }) {
   const fileRows = must(await client.from("snapshot_files").select("path,language,support_level,line_count,size_bytes").eq("snapshot_id", snapshotId).order("path").limit(5000), "load files");
   const files = new Map(fileRows.map((row) => [row.path, row]));
   const texts = new Map();
@@ -248,7 +248,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       ),
       run: async (input) => {
         if (stored >= 1) throw new Error("You have already proposed a storyboard. Finish with a short summary.");
-        const shape = checkStoryboard(input, { maxSeconds });
+        const shape = checkStoryboard(input, { maxSeconds, needDiagram });
         if (!shape.ok) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
         const problems = [];
         const scenes = [];

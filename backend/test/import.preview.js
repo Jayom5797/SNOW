@@ -213,7 +213,7 @@ try {
   await page.getByRole("button", { name: "Create diagram" }).click();
   await page.getByTestId("current-diagram").waitFor();
   await page.getByRole("link", { name: "Edit diagram" }).click();
-  await page.waitForURL(/\/diagrams\/[0-9a-f-]{36}$/);
+  await page.waitForURL(/\/diagrams\/[0-9a-f-]{36}(\?|$)/);
   await page.getByRole("button", { name: "Add a node" }).click();
   await page.getByLabel("Node name").fill("Upload endpoint");
   await page.getByRole("button", { name: "Add a code reference" }).click();
