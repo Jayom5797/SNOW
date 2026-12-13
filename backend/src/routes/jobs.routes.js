@@ -141,13 +141,18 @@ const AGENTS = ["tour_builder"];
 // Starts one agent run over one imported repository. The agent can only read the code and
 // propose; the worker takes the repository and goal from the job row.
 async function startAgent(request, response) {
-  const { agent, repositoryId, goal: rawGoal, mode } = request.body ?? {};
+  const { agent, repositoryId, goal: rawGoal, mode, seconds } = request.body ?? {};
   const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
   if (mode !== undefined && mode !== "storyboard" && mode !== "chat") {
     response.status(400).json({ error: "That kind of agent run isn't supported." });
     return;
   }
   const goalMax = mode === "storyboard" ? STORYBOARD_GOAL_MAX : AGENT_GOAL_MAX;
+  // A storyboard may ask for a short video (the first-video walk asks for 10 seconds).
+  if (seconds !== undefined && (mode !== "storyboard" || !Number.isInteger(seconds) || seconds < 6 || seconds > 180)) {
+    response.status(400).json({ error: "The length of a video is a whole number of seconds from 6 to 180." });
+    return;
+  }
   if (!AGENTS.includes(agent)) {
     response.status(400).json({ error: "That kind of agent isn't supported." });
     return;
@@ -194,7 +199,7 @@ async function startAgent(request, response) {
     response.status(429).json({ error: `You've started ${MAX_AGENT_RUNS_PER_DAY} agent runs today, which is the daily limit. Try again tomorrow.` });
     return;
   }
-  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(mode === "storyboard" || mode === "chat" ? { mode } : {}) } }).select("id").single();
+  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(mode === "storyboard" || mode === "chat" ? { mode } : {}), ...(seconds !== undefined ? { seconds } : {}) } }).select("id").single();
   if (created.error) return sendDataError(response, created.error);
   const jobId = created.data.id;
   try {

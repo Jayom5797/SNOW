@@ -1,9 +1,11 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import ImportPanel from "../components/ImportPanel.jsx";
 import { StartTourButton, TourOffer } from "../components/onboarding/StartTour.jsx";
 import useHome from "../hooks/useHome.js";
+import useOnboarding from "../hooks/useOnboarding.js";
+import { shouldAutoStart } from "../lib/onboarding.js";
 import { displayName, formatDate } from "../lib/account.js";
 import { isReady, nextAction, progressText, publishText, startSteps } from "../lib/home.js";
 
@@ -197,6 +199,11 @@ function RepositoriesSection({ repositories, onImported }) {
 function Home({ user }) {
   const [version, setVersion] = useState(0);
   const home = useHome(version);
+  const guide = useOnboarding();
+  // Someone with nothing yet, on their first visit, is taken straight into the guide. They can leave it at any point.
+  useEffect(() => {
+    if (home.status === "ready" && shouldAutoStart(guide.state, { repositories: home.repositories.length, tours: home.tours.length })) guide.start();
+  }, [home.status, home.repositories?.length, home.tours?.length, guide.state.status, guide.state.offered]);
 
   if (home.status === "loading") {
     return (

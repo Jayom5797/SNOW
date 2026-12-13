@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import useOnboarding from "../../hooks/useOnboarding.js";
-import { STEPS, isOnScreen, placeCard, stepMode } from "../../lib/onboarding.js";
+import { STEPS, isPresent, placeCard, stepMode, whereFor } from "../../lib/onboarding.js";
 import { recordFinished, recordLeft } from "../../lib/stuck.js";
 
 // Pages where the walk can be shown. The public player, the owner's preview and the sign-in pages are left alone.
@@ -16,7 +16,7 @@ function locate(step) {
     const element = document.querySelector(selector);
     if (!element) continue;
     const box = element.getBoundingClientRect();
-    if (isOnScreen(box, viewport())) return { element, box };
+    if (isPresent(box, viewport())) return { element, box };
   }
   return null;
 }
@@ -141,7 +141,7 @@ export default function TourGuide() {
         ) : null}
         <div className="guide-card__actions">
           {mode === "wrong-page" ? (
-            <Link to={step.where} className="guide-btn guide-btn--primary" data-testid="guide-go">
+            <Link to={whereFor(step, window.localStorage)} className="guide-btn guide-btn--primary" data-testid="guide-go">
               {step.whereLabel}
             </Link>
           ) : null}
@@ -152,7 +152,7 @@ export default function TourGuide() {
             {isLast ? "Finish" : "Next stop"}
           </button>
           <button type="button" className="guide-btn guide-btn--quiet" onClick={leaveTour} data-testid="guide-leave">
-            Leave the tour
+            Leave the guide
           </button>
         </div>
       </aside>

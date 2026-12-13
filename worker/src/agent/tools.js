@@ -95,7 +95,7 @@ const safeWord = (text) => String(text ?? "").replace(/[^A-Za-z0-9_.-]/g, "").sl
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram" }) {
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null }) {
   const fileRows = must(await client.from("snapshot_files").select("path,language,support_level,line_count,size_bytes").eq("snapshot_id", snapshotId).order("path").limit(5000), "load files");
   const files = new Map(fileRows.map((row) => [row.path, row]));
   const texts = new Map();
@@ -233,7 +233,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
     const storyboardTool = {
       name: "propose_storyboard",
       description:
-        `Propose ONE storyboard for a short video. ${STORYBOARD_LIMITS.minScenes} to ${STORYBOARD_LIMITS.maxScenes} scenes, ${STORYBOARD_LIMITS.maxTotalSeconds} seconds in total at most. Each scene has a layout: "title" (first scene only: a headline and an optional line under it), "statement" (a headline and up to 3 short lines), ` +
+        `Propose ONE storyboard for a short video. ${STORYBOARD_LIMITS.minScenes} to ${STORYBOARD_LIMITS.maxScenes} scenes, ${Math.min(STORYBOARD_LIMITS.maxTotalSeconds, maxSeconds ?? STORYBOARD_LIMITS.maxTotalSeconds)} seconds in total at most. Each scene has a layout: "title" (first scene only: a headline and an optional line under it), "statement" (a headline and up to 3 short lines), ` +
         `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
         `Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}: "calm" for a thoughtful walk through (slow fades, gentle drift on pictures), "lively" for a normal explainer, "punchy" for a fast, energetic pitch (quick entrances, camera push, slide between scenes). Match it to the brief; if the brief says nothing, use "lively". ` +
         `Each scene also has a "narration": what the presenter says aloud over that scene, 1 to 3 plain sentences (at most ${STORYBOARD_LIMITS.narration} characters and about three words for every second the scene lasts). ` +
@@ -248,7 +248,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       ),
       run: async (input) => {
         if (stored >= 1) throw new Error("You have already proposed a storyboard. Finish with a short summary.");
-        const shape = checkStoryboard(input);
+        const shape = checkStoryboard(input, { maxSeconds });
         if (!shape.ok) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
         const problems = [];
         const scenes = [];

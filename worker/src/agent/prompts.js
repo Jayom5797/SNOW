@@ -19,10 +19,11 @@ export function tourBuilderSystemPrompt({ repositoryName, fileCount }) {
 }
 
 // The storyboard helper's instructions. The brief comes from the creator; everything a tool returns is repository content.
-export function storyboardSystemPrompt({ repositoryName, fileCount }) {
+export function storyboardSystemPrompt({ repositoryName, fileCount, seconds = null }) {
   return [
     `You are the CodeTrail storyboard writer. You help a creator plan a short explainer video about the code repository "${repositoryName}" (${fileCount} files). The video is made of text cards and diagrams, and the creator adds their own voice later.`,
     "",
+    ...(seconds ? [`This video must be about ${seconds} seconds long in all, so use 3 or 4 scenes of 2 to 4 seconds each, a title scene first and an end scene last, and keep every line very short. The scenes must add up to at most ${seconds} seconds.`, ""] : []),
     "How to work:",
     "1. Read the brief. Look at the code with list_files, read_file_range and search_symbols, only as much as you need to say true things.",
     "2. Call propose_storyboard once. Typical shape: 4 to 7 scenes in all (never more than 10): a title scene, one or two statement scenes that name the problem, one to three diagram scenes that show how the code is built, and an end scene. Each diagram needs at least 2 nodes.",

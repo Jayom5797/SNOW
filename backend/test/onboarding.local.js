@@ -1,5 +1,5 @@
 import { randomBytes } from "node:crypto";
-// Browser test of the start tour for new people and of the anonymous counts, LOCAL app only.
+// Browser test of the first-video guide for new people and of the anonymous counts, LOCAL app only.
 // Run with the local stack up:  node test/onboarding.local.js
 import { existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -63,6 +63,21 @@ const inView = (box, width, height) => box && box.x >= 0 && box.y >= 0 && box.x 
 
 const browser = await chromium.launch({ executablePath: chromePath, headless: true });
 try {
+  // A brand new person: no repository, no tour --------------------------------------------------------------------------------------------------
+  const fresh = await makeUser("fresh");
+  const context0 = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const first = await context0.newPage();
+  first.on("pageerror", (error) => consoleErrors.push(error.message));
+  await signIn(first, fresh);
+  await first.getByTestId("guide-card").waitFor({ timeout: 10000 });
+  check("Someone with nothing yet is taken straight into the guide", (await stopOf(first)) === "import");
+  check("There is no separate offer on top of it", (await first.getByTestId("tour-offer").count()) === 0);
+  await first.getByTestId("guide-ring").waitFor({ timeout: 8000 });
+  check("The import form is circled", (await first.locator("#import-url").count()) === 1 && (await first.getByTestId("guide-card").getAttribute("data-mode")) === "ready");
+  check("It says this makes a video and how many stops there are", /Stop 1 of 8/.test(await guide(first).innerText()));
+  await context0.close();
+
+  // Someone who already has work: the offer ------------------------------------------------------------------------------------------------------
   const user = await makeUser("a");
   const repo = must(await service.from("repositories").insert({ owner_id: user.id, github_owner: "tour", github_name: `demo-${run}` }).select("id").single(), "repo");
   const snap = must(await service.from("snapshots").insert({ repository_id: repo.id, owner_id: user.id, commit_sha: "4".repeat(40), status: "ready", completed_at: new Date().toISOString() }).select("id").single(), "snapshot");
@@ -83,60 +98,72 @@ try {
     if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
   });
 
-  // The offer ------------------------------------------------------------------------------------------------------------------------------
   await signIn(page, user);
   await page.getByTestId("tour-offer").waitFor({ timeout: 10000 });
-  check("A new person sees the offer on the dashboard", (await page.getByTestId("tour-offer").count()) === 1);
-  check("Nothing is circled before they say yes", (await guide(page).count()) === 0);
+  check("Someone who already has work is offered the guide, not pushed into it", (await page.getByTestId("tour-offer").count()) === 1 && (await guide(page).count()) === 0);
+  check("The offer says what it makes", /10 second video/.test(await page.getByTestId("tour-offer").innerText()));
   await page.getByTestId("tour-offer-decline").click();
   check("No thanks takes the offer away", (await page.getByTestId("tour-offer").count()) === 0);
   await page.reload();
   await page.getByTestId("tour-start").waitFor({ timeout: 10000 });
-  check("It does not come back after a reload", (await page.getByTestId("tour-offer").count()) === 0);
-  check("The tour can still be started from the dashboard", (await page.getByTestId("tour-start").innerText()) === "Take the tour");
+  check("It does not come back after a reload, and nothing starts by itself", (await page.getByTestId("tour-offer").count()) === 0 && (await guide(page).count()) === 0);
+  check("The guide can still be started from the dashboard", (await page.getByTestId("tour-start").innerText()) === "Make my first video");
 
   // Walking ------------------------------------------------------------------------------------------------------------------------------
   await page.getByTestId("tour-start").click();
-  check("Starting opens the first stop", (await waitStop(page, "next-step")) === "next-step");
+  check("Starting opens the first stop", (await waitStop(page, "import")) === "import");
   const ring = page.getByTestId("guide-ring");
   await ring.waitFor({ timeout: 5000 });
-  const target = await page.locator(".home-next").boundingBox();
+  await page.waitForTimeout(700);
+  const target = await page.locator("#import-url").boundingBox();
   const ringBox = await ring.boundingBox();
-  check("The ring surrounds the control it talks about", ringBox.x <= target.x && ringBox.y <= target.y && ringBox.x + ringBox.width >= target.x + target.width && ringBox.y + ringBox.height >= target.y + target.height);
+  check("The ring surrounds the control it talks about", ringBox.x <= target.x && ringBox.y <= target.y && ringBox.x + ringBox.width >= target.x + target.width && ringBox.y + ringBox.height >= target.y + target.height, JSON.stringify({ ringBox, target }));
   check("The ring does not catch clicks", (await ring.evaluate((node) => getComputedStyle(node).pointerEvents)) === "none");
   const cardBox = await guide(page).boundingBox();
   const overlaps = cardBox.x < target.x + target.width && cardBox.x + cardBox.width > target.x && cardBox.y < target.y + target.height && cardBox.y + cardBox.height > target.y;
   check("The card sits beside the control, not over it, and inside the window", !overlaps && inView(cardBox, 1440, 900));
-  check("It says which stop this is", /Stop 1 of 9/.test(await guide(page).innerText()));
   check("Back is off on the first stop", await guide(page).getByRole("button", { name: "Back" }).isDisabled());
-  check("The page behind still works (the dashboard's own link can be reached)", (await page.getByRole("link", { name: "Make a video" }).first().isVisible()));
 
   await guide(page).getByTestId("guide-next").click();
-  check("Next moves to the Make a video link", (await waitStop(page, "make-link")) === "make-link");
-  await ring.waitFor({ timeout: 5000 });
-  const linkBox = await page.locator('nav[aria-label="Account"] a[href="/make"]').boundingBox();
-  const ring2 = await ring.boundingBox();
-  check("The ring moved to that link", Math.abs(ring2.x + 5 - linkBox.x) < 3 && Math.abs(ring2.y + 5 - linkBox.y) < 3);
+  check("The brief stop belongs on the Make a video page, and says so", (await waitStop(page, "brief")) === "brief" && (await guide(page).getAttribute("data-mode")) === "wrong-page");
   check("Keyboard focus moved to the new stop's heading", (await page.evaluate(() => document.activeElement?.id)) === "guide-title");
-
-  await guide(page).getByTestId("guide-next").click();
-  check("The next stop belongs on another page, and says so", (await waitStop(page, "brief")) === "brief" && (await guide(page).getAttribute("data-mode")) === "wrong-page");
-  check("There is no ring when the control is not here", (await ring.count()) === 0);
   await guide(page).getByTestId("guide-go").click();
-  await page.waitForURL("**/make");
+  await page.waitForURL("**/make?first=1");
   await ring.waitFor({ timeout: 8000 });
-  check("Following the link opens that page and circles the brief box", (await guide(page).getAttribute("data-mode")) === "ready" && (await stopOf(page)) === "brief");
+  check("Following the link circles the brief box", (await guide(page).getAttribute("data-mode")) === "ready" && (await stopOf(page)) === "brief");
+  const written = await page.locator("#make-brief").inputValue();
+  check("A brief for a 10 second video is already written", /10 second video/.test(written) && (await page.getByTestId("make-first").count()) === 1);
+  check("Making the whole video is switched on", await page.getByTestId("make-auto").getByRole("checkbox").isChecked());
+  // Press the button, but answer the request ourselves: this test never calls the model.
+  let sent = null;
+  await page.route("**/api/jobs", async (route) => {
+    sent = JSON.parse(route.request().postData() ?? "{}");
+    await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Held back by the test." }) });
+  });
+  await page.getByRole("button", { name: "Make my video" }).click();
+  await page.getByText("Held back by the test.").waitFor({ timeout: 8000 });
+  await page.unroute("**/api/jobs");
+  check("The request asks for 10 seconds, in storyboard mode, with that brief", sent?.seconds === 10 && sent?.mode === "storyboard" && sent?.goal === written, JSON.stringify({ ...sent, goal: sent?.goal?.slice(0, 20) }));
+  check("The plan's address is remembered only when the request worked", (await page.evaluate(() => window.localStorage.getItem("codetrail.first.run"))) === null);
+
+  // The plan and the finished video: pages that need a run are covered by make.local.js; here the stops that point at them ---------------------------
+  await page.evaluate(() => window.localStorage.setItem("codetrail.first.run", "11111111-2222-4333-8444-555555555555"));
+  await guide(page).getByTestId("guide-next").click();
+  check("The plan stop belongs on a plan page", (await waitStop(page, "plan")) === "plan" && (await guide(page).getAttribute("data-mode")) === "wrong-page");
+  check("Its link goes to the plan this walk started", (await guide(page).getByTestId("guide-go").getAttribute("href")) === "/make/11111111-2222-4333-8444-555555555555");
+  await guide(page).getByTestId("guide-next").click();
+  check("The ready stop is next", (await waitStop(page, "ready")) === "ready");
 
   // The studio -----------------------------------------------------------------------------------------------------------------------------
+  await page.evaluate((id) => window.localStorage.setItem("codetrail.first.tour", id), tour.id);
   await guide(page).getByTestId("guide-next").click();
-  check("The scene list stop belongs in the studio", (await waitStop(page, "scenes")) === "scenes" && (await guide(page).getAttribute("data-mode")) === "wrong-page");
+  check("The editing stop belongs in the studio", (await waitStop(page, "edit")) === "edit" && (await guide(page).getAttribute("data-mode")) === "wrong-page");
+  check("Its link opens the video this walk made", (await guide(page).getByTestId("guide-go").getAttribute("href")) === `/tours/${tour.id}`);
   await guide(page).getByTestId("guide-go").click();
-  await page.waitForURL("**/tours");
-  await page.getByRole("link", { name: "Walk tour" }).first().click();
   await page.waitForURL(`**/tours/${tour.id}`);
   await ring.waitFor({ timeout: 8000 });
-  check("In the studio the scene list is circled", (await guide(page).getAttribute("data-mode")) === "ready");
-  const stops = ["stage", "voice", "chat", "timeline", "publish"];
+  check("In the studio the stage is circled", (await guide(page).getAttribute("data-mode")) === "ready" && (await stopOf(page)) === "edit");
+  const stops = ["voice", "publish", "share"];
   for (const id of stops) {
     await guide(page).getByTestId("guide-next").click();
     const got = await waitStop(page, id);
@@ -149,20 +176,21 @@ try {
 
   // Leaving, resuming ----------------------------------------------------------------------------------------------------------------------
   await guide(page).getByRole("button", { name: "Back" }).click();
-  await waitStop(page, "timeline");
+  await waitStop(page, "publish");
   await page.reload();
   await ring.waitFor({ timeout: 8000 });
-  check("A reload in the middle keeps the place", (await stopOf(page)) === "timeline");
+  check("A reload in the middle keeps the place", (await stopOf(page)) === "publish");
   await page.keyboard.press("Escape");
-  check("Escape leaves the tour", (await guide(page).count()) === 0 && (await ring.count()) === 0);
+  check("Escape leaves the guide", (await guide(page).count()) === 0 && (await ring.count()) === 0);
   await page.goto(`${APP}/dashboard`);
   await page.getByTestId("tour-start").waitFor({ timeout: 10000 });
-  check("The button now offers to resume", (await page.getByTestId("tour-start").innerText()) === "Resume the tour");
+  check("The button now offers to resume", (await page.getByTestId("tour-start").innerText()) === "Resume the guide");
   check("No request counted anything while the setting is off", countRequests.length === 0, `${countRequests.length}`);
   await page.getByTestId("tour-start").click();
-  check("Resume goes back to the stop that was left", (await waitStop(page, "timeline")) === "timeline" && (await guide(page).getAttribute("data-mode")) === "wrong-page");
+  await page.waitForURL(`**/tours/${tour.id}`);
+  check("Resume takes the person to the stop that was left, on the page it belongs to", (await waitStop(page, "publish")) === "publish");
   await guide(page).getByTestId("guide-leave").click();
-  check("Leave the tour closes it", (await guide(page).count()) === 0);
+  check("Leave the guide closes it", (await guide(page).count()) === 0);
 
   // Anonymous counts -----------------------------------------------------------------------------------------------------------------------
   check("A visitor's call with a name that is not on the list adds nothing", await (async () => {
@@ -184,31 +212,31 @@ try {
   check("Turning it on is remembered on this device", (await page.evaluate(() => window.localStorage.getItem("codetrail.stuck"))) === "on");
   await page.goto(`${APP}/dashboard`);
   await page.getByTestId("tour-start").click();
-  await waitStop(page, "timeline");
+  await waitStop(page, "publish");
   await guide(page).getByTestId("guide-leave").click();
   await page.waitForTimeout(800);
   check("Leaving with the setting on sends one count", countRequests.length === 1, `${countRequests.length}`);
   if (countRequests.length === 1) {
     const request = countRequests[0];
     const headers = await request.allHeaders();
-    check("It carries the name of the stop and nothing about the person", request.postData() === JSON.stringify({ p_kind: "tour_leave", p_key: "timeline" }));
+    check("It carries the name of the stop and nothing about the person", request.postData() === JSON.stringify({ p_kind: "tour_leave", p_key: "publish" }));
     check("It has no sign-in token and no cookie", !("authorization" in headers) && !("cookie" in headers), Object.keys(headers).join(","));
   }
   const afterLeave = await totals();
-  check("The database holds a total for that stop and day", (afterLeave?.["tour_leave:timeline"] ?? 0) === (before?.["tour_leave:timeline"] ?? 0) + 1);
+  check("The database holds a total for that stop and day", (afterLeave?.["tour_leave:publish"] ?? 0) === (before?.["tour_leave:publish"] ?? 0) + 1);
 
   // Finishing ------------------------------------------------------------------------------------------------------------------------------
-  await page.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 8, offered: true })));
+  await page.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 7, offered: true })));
   await page.goto(`${APP}/tours/${tour.id}`);
   await page.getByTestId("guide-card").waitFor({ timeout: 10000 });
-  check("A tour set to the last stop shows Finish", (await guide(page).getByTestId("guide-next").innerText()) === "Finish");
+  check("A guide set to the last stop shows Finish", (await guide(page).getByTestId("guide-next").innerText()) === "Finish");
   await guide(page).getByTestId("guide-next").click();
-  check("Finish closes the tour", (await guide(page).count()) === 0);
+  check("Finish closes the guide", (await guide(page).count()) === 0);
   await page.waitForTimeout(800);
   const afterFinish = await totals();
   check("Finishing adds one to the finished total", (afterFinish?.["tour_finish:all"] ?? 0) === (before?.["tour_finish:all"] ?? 0) + 1);
   await page.goto(`${APP}/help`);
-  check("Help offers the tour again", (await page.getByTestId("tour-start").innerText()) === "Take the tour again");
+  check("Help offers the guide again", (await page.getByTestId("tour-start").innerText()) === "Run the guide again");
 
   // Places it must not appear ----------------------------------------------------------------------------------------------------------------
   await page.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 0, offered: true })));
@@ -233,7 +261,7 @@ try {
   const buttons = await small.getByTestId("guide-card").getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
   check("Every button on the card is at least 44 px tall", buttons.length >= 3 && buttons.every((height) => height >= 43.5), buttons.join(","));
   check("The page does not scroll sideways", await small.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  await small.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 3, offered: true })));
+  await small.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 5, offered: true })));
   await small.goto(`${APP}/tours/${tour.id}`);
   await small.getByTestId("guide-card").waitFor({ timeout: 10000 });
   await small.waitForTimeout(3600);

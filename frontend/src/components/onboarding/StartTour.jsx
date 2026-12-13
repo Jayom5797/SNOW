@@ -1,6 +1,6 @@
 import { useLocation, useNavigate } from "react-router-dom";
 import useOnboarding from "../../hooks/useOnboarding.js";
-import { STEPS, buttonLabel, shouldOffer, start as startState } from "../../lib/onboarding.js";
+import { FIRST_VIDEO, STEPS, buttonLabel, shouldOffer, start as startState, whereFor } from "../../lib/onboarding.js";
 
 // Starts the walk, or picks it up where the person left it. If the first stop to show belongs on another page, goes there.
 function useBegin() {
@@ -10,7 +10,7 @@ function useBegin() {
   const begin = () => {
     const target = STEPS[startState(state).index];
     start();
-    if (target.path && !target.path(pathname)) navigate(target.where);
+    if (target.path && !target.path(pathname)) navigate(whereFor(target, window.localStorage));
   };
   return { state, begin };
 }
@@ -36,13 +36,12 @@ export function TourOffer() {
       <div>
         <h2 id="tour-offer-title">New here?</h2>
         <p>
-          A walk through the app takes about two minutes and stops at {STEPS.length} places: the dashboard, making a video, and the studio.
-          You can leave it at any point and pick it up again from the dashboard or Help.
+          You make a {FIRST_VIDEO.seconds} second video of your own code, from a repository to a link you can share. It takes {STEPS.length} stops. Leave at any point and pick it up again from the dashboard or Help.
         </p>
       </div>
       <p className="tour-offer__actions">
         <button type="button" className="auth-button auth-button--primary" onClick={accept} data-testid="tour-offer-accept">
-          Walk me through it
+          Make my first video
         </button>
         <button type="button" className="auth-button auth-button--ghost" onClick={declineOffer} data-testid="tour-offer-decline">
           No thanks

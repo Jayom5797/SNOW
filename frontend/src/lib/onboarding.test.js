@@ -20,7 +20,12 @@ describe("steps", () => {
     }
   });
   it("every page rule accepts its own way there", () => {
-    for (const step of walk.STEPS) if (step.path) expect(step.path(step.where === "/tours" ? "/tours/abc" : step.where)).toBe(true);
+    for (const step of walk.STEPS) {
+      if (!step.path) continue;
+      const place = step.where.split("?")[0];
+      const sample = place === "/tours" ? "/tours/abc" : step.whereKey?.prefix === "/make/" ? "/make/abc" : place;
+      expect(step.path(sample), step.id).toBe(true);
+    }
   });
 });
 
@@ -52,13 +57,13 @@ describe("state", () => {
     state = walk.leave(state);
     expect(state.status).toBe("dismissed");
     expect(walk.currentStep(state)).toBeNull();
-    expect(walk.buttonLabel(state)).toBe("Resume the tour");
+    expect(walk.buttonLabel(state)).toBe("Resume the guide");
     expect(walk.start(state).index).toBe(2);
     expect(walk.start(state, { fresh: true }).index).toBe(0);
   });
   it("labels the button by what it does", () => {
-    expect(walk.buttonLabel(walk.initialState())).toBe("Take the tour");
-    expect(walk.buttonLabel({ status: "done", index: 3, offered: true })).toBe("Take the tour again");
+    expect(walk.buttonLabel(walk.initialState())).toBe("Make my first video");
+    expect(walk.buttonLabel({ status: "done", index: 3, offered: true })).toBe("Run the guide again");
   });
   it("starting after finishing begins at the first stop", () => {
     expect(walk.start({ status: "done", index: 5, offered: true }).index).toBe(0);
@@ -112,8 +117,8 @@ describe("stepMode", () => {
     expect(walk.stepMode(step, { pathname: "/make", found: false, waited: true })).toBe("hidden");
   });
   it("a stop with no page rule never says wrong page", () => {
-    const link = walk.STEPS.find((item) => item.id === "make-link");
-    expect(walk.stepMode(link, { pathname: "/profile", found: false, waited: false })).toBe("waiting");
+    const loose = { ...walk.STEPS[0], path: null };
+    expect(walk.stepMode(loose, { pathname: "/profile", found: false, waited: false })).toBe("waiting");
   });
 });
 
@@ -161,5 +166,51 @@ describe("placeCard", () => {
   });
   it("is a bottom sheet on a phone", () => {
     expect(walk.placeCard(box(60, 20, 200, 40), card, { width: 360, height: 640 }).placement).toBe("sheet");
+  });
+});
+describe("the first video", () => {
+  it("asks for a 10 second video with a brief the server accepts", () => {
+    expect(walk.FIRST_VIDEO.seconds).toBe(10);
+    expect(walk.FIRST_VIDEO.brief.length).toBeGreaterThan(20);
+    expect(walk.FIRST_VIDEO.brief.length).toBeLessThanOrEqual(800);
+    expect(walk.FIRST_VIDEO.brief).not.toMatch(/[\u2013\u2014]/);
+  });
+  it("follows the order a person works in", () => {
+    expect(walk.STEPS.map((step) => step.id)).toEqual(["import", "brief", "plan", "ready", "edit", "voice", "publish", "share"]);
+  });
+  it("sends a person to the plan or tour this walk made, and to the general page when it is not known", () => {
+    const stored = new Map([[walk.FIRST_RUN_KEY, "0a1b2c3d-1111-4222-8333-444455556666"], [walk.FIRST_TOUR_KEY, "9f8e7d6c-1111-4222-8333-444455556666"]]);
+    const storage = { getItem: (key) => stored.get(key) ?? null };
+    const byId = (id) => walk.STEPS.find((step) => step.id === id);
+    expect(walk.whereFor(byId("plan"), storage)).toBe("/make/0a1b2c3d-1111-4222-8333-444455556666");
+    expect(walk.whereFor(byId("publish"), storage)).toBe("/tours/9f8e7d6c-1111-4222-8333-444455556666");
+    expect(walk.whereFor(byId("publish"), { getItem: () => null })).toBe("/tours");
+    expect(walk.whereFor(byId("brief"), storage)).toBe("/make?first=1");
+  });
+  it("ignores a stored value that is not an id, so a changed value cannot send a person elsewhere", () => {
+    const step = walk.STEPS.find((item) => item.id === "edit");
+    for (const bad of ["../settings", "x", "a/b", "https://evil.example", "a".repeat(80)]) expect(walk.whereFor(step, { getItem: () => bad })).toBe("/tours");
+    expect(walk.whereFor(step, { getItem() { throw new Error("blocked"); } })).toBe("/tours");
+  });
+  it("starts by itself only for someone with nothing yet who has not seen it", () => {
+    const idle = walk.initialState();
+    expect(walk.shouldAutoStart(idle, { repositories: 0, tours: 0 })).toBe(true);
+    expect(walk.shouldAutoStart(idle, { repositories: 1, tours: 0 })).toBe(false);
+    expect(walk.shouldAutoStart(idle, { repositories: 0, tours: 2 })).toBe(false);
+    expect(walk.shouldAutoStart(walk.declineOffer(idle), { repositories: 0, tours: 0 })).toBe(false);
+    expect(walk.shouldAutoStart(walk.start(idle), { repositories: 0, tours: 0 })).toBe(false);
+    expect(walk.shouldAutoStart(walk.leave(walk.start(idle)), { repositories: 0, tours: 0 })).toBe(false);
+  });
+});
+describe("isPresent", () => {
+  it("accepts a control below or above the window, which only needs a scroll", () => {
+    expect(walk.isPresent({ top: 1200, left: 10, right: 110, bottom: 1250, width: 100, height: 50 }, view)).toBe(true);
+    expect(walk.isPresent({ top: -300, left: 10, right: 110, bottom: -250, width: 100, height: 50 }, view)).toBe(true);
+  });
+  it("refuses a missing, tiny or sideways box, such as a closed drawer", () => {
+    expect(walk.isPresent(null, view)).toBe(false);
+    expect(walk.isPresent({ top: 0, left: 0, right: 2, bottom: 2, width: 2, height: 2 }, view)).toBe(false);
+    expect(walk.isPresent({ top: 0, left: -400, right: -10, bottom: 600, width: 390, height: 600 }, view)).toBe(false);
+    expect(walk.isPresent({ top: 0, left: 1400, right: 1700, bottom: 600, width: 300, height: 600 }, view)).toBe(false);
   });
 });

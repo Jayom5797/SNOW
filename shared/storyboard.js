@@ -61,7 +61,7 @@ export function checkNarration(value, where = "the script") {
  * their code references against the repository.
  * @returns {{ok: true, storyboard: object} | {ok: false, problems: string[]}}
  */
-export function checkStoryboard(input) {
+export function checkStoryboard(input, { maxSeconds = null } = {}) {
   const problems = [];
   const L = STORYBOARD_LIMITS;
   const title = clean(input?.title);
@@ -116,7 +116,8 @@ export function checkStoryboard(input) {
   });
   if (pictures > L.maxPictures) problems.push(`Use at most ${L.maxPictures} picture scenes (you used ${pictures}).`);
   if (diagrams > L.maxDiagrams) problems.push(`Use at most ${L.maxDiagrams} diagram scenes (you used ${diagrams}).`);
-  if (total > L.maxTotalSeconds) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${L.maxTotalSeconds} seconds or less.`);
+  const limit = Math.min(L.maxTotalSeconds, maxSeconds ?? L.maxTotalSeconds);
+  if (total > limit) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${limit} seconds or less.`);
   if (problems.length > 0) return { ok: false, problems };
   return { ok: true, storyboard: { title, scenes, look } };
 }

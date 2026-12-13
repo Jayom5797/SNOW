@@ -244,3 +244,19 @@ describe("the look of the whole video", () => {
     expect(cameraFor({ layout: "title" }, "lively")).toBeNull();
   });
 });
+describe("a video of a set length", () => {
+  const scene = (layout, seconds, lines) => ({ layout, seconds, lines, narration: "Short words here." });
+  const ten = (...seconds) => ({ title: "Short", scenes: [scene("title", seconds[0], ["Name"]), scene("statement", seconds[1], ["One idea"]), scene("end", seconds[2], ["Name"])] });
+  it("accepts scenes that add up to the length", () => {
+    expect(checkStoryboard(ten(3, 4, 3), { maxSeconds: 10 }).ok).toBe(true);
+  });
+  it("refuses scenes that add up to more, and says the length", () => {
+    const checked = checkStoryboard(ten(4, 5, 4), { maxSeconds: 10 });
+    expect(checked.ok).toBe(false);
+    expect(checked.problems.join(" ")).toMatch(/13 seconds\. Keep the whole video to 10 seconds or less/);
+  });
+  it("never allows more than the general limit, and without a length it is unchanged", () => {
+    expect(checkStoryboard(ten(4, 5, 4), {}).ok).toBe(true);
+    expect(checkStoryboard(ten(20, 20, 20), { maxSeconds: 900 }).ok).toBe(true);
+  });
+});

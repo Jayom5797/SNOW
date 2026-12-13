@@ -27,7 +27,9 @@ const isBlocked = (error) => /REQUEST_BLOCKED|firewall|\bWAF\b/i.test(String(err
 const NOT_SAVED = "[This text was not saved: the data service's firewall refused it because it looks like an attack. The agent still received it.]";
 
 export async function runAgent({ client, storage, job, report, bedrock, limits = {} }) {
-  const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode } = job.input ?? {};
+  const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode, seconds: rawSeconds } = job.input ?? {};
+  // A creator may ask for a short video (the first-video walk asks for 10 seconds). Only whole seconds from 6 to 180 are used.
+  const maxSeconds = Number.isInteger(rawSeconds) && rawSeconds >= 6 && rawSeconds <= 180 ? rawSeconds : null;
   if (agent !== "tour_builder") throw new UserError("That kind of agent isn't available yet.");
   // "chat" is a diagram run with a shorter brief, one diagram, and a script to say over it.
   const mode = rawMode === "storyboard" ? "storyboard" : rawMode === "chat" ? "chat" : "diagram";
@@ -60,6 +62,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     storage,
     snapshotId: snapshot.id,
     mode: mode === "chat" ? "diagram" : mode,
+    maxSeconds: mode === "storyboard" ? maxSeconds : null,
     onProposal: async ({ target, title, proposal }) => {
       const saved = await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target, title, proposal });
       // A refusal goes back to the agent as a tool error, so it can propose again in plainer words.
@@ -73,7 +76,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   const result = await runAgentLoop({
     converse: bedrock,
     model: MODEL_ID,
-    system: (mode === "storyboard" ? storyboardSystemPrompt : mode === "chat" ? chatSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0 }),
+    system: (mode === "storyboard" ? storyboardSystemPrompt : mode === "chat" ? chatSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0, seconds: mode === "storyboard" ? maxSeconds : null }),
     goal,
     tools,
     limits,

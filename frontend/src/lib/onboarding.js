@@ -1,109 +1,130 @@
-// The "Start tour" for new people: a short walk through the app that points at the real controls on the real pages.
+// The "Start tour" for new people: a guided first video, made from a repository to a share link, pointing at the real controls on the real pages.
 // Everything here is plain data and pure functions, so the rules are tested without a browser. The component that draws the ring
 // and the card is components/onboarding/TourGuide.jsx. Progress is kept on this device only, under one key.
 
 export const STORAGE_KEY = "codetrail.onboarding";
 
+// The walk is a first video made start to end: about 10 seconds, from a repository to a link that can be shared. Each stop is
+// a real step on a real page, in the order a new person does them. Nothing is simulated: the video it makes is theirs.
+export const FIRST_VIDEO = {
+  seconds: 10,
+  brief: "A 10 second video that says what this project does and who it is for. Three short scenes: the name, the main idea, and where to find it.",
+};
+export const FIRST_RUN_KEY = "codetrail.first.run"; // the plan the walk started (a job id)
+export const FIRST_TOUR_KEY = "codetrail.first.tour"; // the tour made from the newest plan (a tour id)
+
+const IN_STUDIO = (pathname) => /^\/tours\/[^/]+/.test(pathname);
+const ON_PLAN = (pathname) => /^\/make\/[^/]+$/.test(pathname);
+
 /**
  * One stop of the walk.
  *  - `selectors`: tried in order, the first one that is on screen is circled.
  *  - `path`: the pages the stop makes sense on (a test on the pathname). `null` means any page that has the control.
- *  - `where` / `whereLabel`: a real page to go to when the person is on the wrong one.
+ *  - `where` / `whereLabel`: a real page to go to when the person is on the wrong one. `whereKey` names a localStorage key that holds
+ *    a more exact place (the plan or the tour made by this walk): `/make/<value>` or `/tours/<value>` when it is there.
  *  - `missing`: what to say when the page is right but the control is not on screen (a closed panel on a phone, for example).
  */
 export const STEPS = [
   {
-    id: "next-step",
-    selectors: [".home-next"],
+    id: "import",
+    selectors: ["#import-url", ".home-next"],
     path: (pathname) => pathname === "/dashboard",
     where: "/dashboard",
     whereLabel: "Go to the dashboard",
-    title: "Your next step",
-    body: "This card says what to do next: import a repository, plan a video, record, publish. It changes as you finish each one.",
-    missing: "The card shows up once your workspace has loaded.",
-  },
-  {
-    id: "make-link",
-    selectors: ['nav[aria-label="Account"] a[href="/make"]'],
-    path: null,
-    where: "/dashboard",
-    whereLabel: "Go to the dashboard",
-    title: "Make a video",
-    body: "Describe the video you want in a few lines. A helper reads your code and plans the scenes. You review the plan before anything is made.",
-    missing: "The top bar has a Make a video link on every account page.",
+    title: "Start with some code",
+    body: "Paste the address of a public GitHub repository and import it. A small one takes under a minute. If you already imported one, go on to the next stop.",
+    missing: "The import form shows up once your workspace has loaded.",
   },
   {
     id: "brief",
-    selectors: ["#make-brief"],
+    selectors: ['[data-testid="make-form"]', "#make-brief"],
     path: (pathname) => pathname === "/make",
-    where: "/make",
+    where: "/make?first=1",
     whereLabel: "Open Make a video",
-    title: "Say what the video is for",
-    body: "Who it is for and what it should show. Up to 800 characters. The more specific the brief, the closer the plan.",
-    missing: "Import a repository first, then this box appears.",
+    title: "Ask for a 10 second video",
+    body: "A short brief is already written for you. Change it if you like, then press Make my video. The helper reads your code and plans three short scenes, and an AI voice reads them.",
+    missing: "Import a repository first. This box appears once one is ready.",
   },
   {
-    id: "scenes",
-    selectors: [".studio-left"],
-    path: (pathname) => /^\/tours\/[^/]+/.test(pathname),
-    where: "/tours",
-    whereLabel: "Open your tours",
-    title: "Scenes",
-    body: "One card per scene. Click a card to work on it, and move it with the arrow buttons or by dragging.",
-    missing: "The scene list is closed. Open it with the list button in the top bar.",
+    id: "plan",
+    selectors: ['[data-testid="agent-progress"]', '[data-testid="make-status"]'],
+    path: ON_PLAN,
+    where: "/make?first=1",
+    whereKey: { key: FIRST_RUN_KEY, prefix: "/make/" },
+    whereLabel: "Go to the plan",
+    title: "The helper is working",
+    body: "It reads your code a few files at a time, writes the scenes, then the voices are made. This usually takes under a minute. You can wait here.",
+    missing: "Press Make my video on the previous page to start the plan.",
   },
   {
-    id: "stage",
+    id: "ready",
+    selectors: ['[data-testid="make-ready"]'],
+    path: ON_PLAN,
+    where: "/make?first=1",
+    whereKey: { key: FIRST_RUN_KEY, prefix: "/make/" },
+    whereLabel: "Go to the plan",
+    title: "Your video is ready",
+    body: "Press Watch to see it, about 10 seconds long. The voice is made by AI and the video says so. If something is off, the next stop shows how to change it.",
+    missing: "It appears when the plan and the voices are finished. Wait for the previous stop to end.",
+  },
+  {
+    id: "edit",
     selectors: [".studio__stage"],
-    path: (pathname) => /^\/tours\/[^/]+/.test(pathname),
+    path: IN_STUDIO,
     where: "/tours",
-    whereLabel: "Open your tours",
-    title: "The stage",
-    body: "Preview shows what viewers will see. Edit lets you change boxes, add pictures and text. Record this scene records your voice over it.",
-    missing: "Open a tour and pick a scene to see the stage.",
+    whereKey: { key: FIRST_TOUR_KEY, prefix: "/tours/" },
+    whereLabel: "Open the video in the studio",
+    title: "Change a line",
+    body: "This is the studio. Press Edit above the stage, click a line of text and change a word. It saves by itself, and Undo at the top takes a change back.",
+    missing: "Open the video in the studio to see its stage.",
   },
   {
     id: "voice",
     selectors: ['[data-testid="voice-panel"]', "#tab-steps"],
-    path: (pathname) => /^\/tours\/[^/]+/.test(pathname),
+    path: IN_STUDIO,
     where: "/tours",
-    whereLabel: "Open your tours",
-    title: "Voice and next steps",
-    body: "The Next steps tab lists what the selected scene is ready for. Its Voice section has an AI voice read the script, or you record your own.",
+    whereKey: { key: FIRST_TOUR_KEY, prefix: "/tours/" },
+    whereLabel: "Open the video in the studio",
+    title: "Say it differently",
+    body: "Each scene has a script. Change the words here and press Make the voice, or record your own voice instead with Record this scene.",
     missing: "The side panel is closed. Open it from the top bar.",
-  },
-  {
-    id: "chat",
-    selectors: ["#tab-chat"],
-    path: (pathname) => /^\/tours\/[^/]+/.test(pathname),
-    where: "/tours",
-    whereLabel: "Open your tours",
-    title: "Ask about the code",
-    body: "Ask how a part works. You get one diagram with real lines behind each box, and a script to say over it. Nothing changes until you press a button.",
-    missing: "The side panel is closed. Open it from the top bar.",
-  },
-  {
-    id: "timeline",
-    selectors: [".studio-timeline"],
-    path: (pathname) => /^\/tours\/[^/]+/.test(pathname),
-    where: "/tours",
-    whereLabel: "Open your tours",
-    title: "The timeline",
-    body: "Scenes, highlights, captions and narration on one line. Click to place the playhead, drag a scene's edge to trim it. Undo covers all of it.",
-    missing: "Open a tour to see its timeline.",
   },
   {
     id: "publish",
     selectors: ["#tab-publish"],
-    path: (pathname) => /^\/tours\/[^/]+/.test(pathname),
+    path: IN_STUDIO,
     where: "/tours",
-    whereLabel: "Open your tours",
-    title: "Publish",
-    body: "Publishing saves a frozen copy and gives you a link anyone can open without an account. Later edits do not change it until you publish again.",
+    whereKey: { key: FIRST_TOUR_KEY, prefix: "/tours/" },
+    whereLabel: "Open the video in the studio",
+    title: "Publish it",
+    body: "Open the Publish tab and press Publish. That saves a frozen copy and gives you a link that anyone can open without an account.",
     missing: "The side panel is closed. Open it from the top bar.",
+  },
+  {
+    id: "share",
+    selectors: ['[data-testid="publish-live"]', "#tab-publish"],
+    path: IN_STUDIO,
+    where: "/tours",
+    whereKey: { key: FIRST_TOUR_KEY, prefix: "/tours/" },
+    whereLabel: "Open the video in the studio",
+    title: "Send it to someone",
+    body: "This is your link. Copy it and send it to a person you know. They watch your video without signing in. Press Finish to end the guide.",
+    missing: "The link shows here once you have pressed Publish. Go back one stop to do that.",
   },
 ];
 
+/** Where "Go there" leads: the exact page this walk made, if the browser still has it, and the general page otherwise. */
+export function whereFor(step, storage) {
+  if (step.whereKey) {
+    try {
+      const value = storage.getItem(step.whereKey.key);
+      if (value && /^[A-Za-z0-9-]{8,64}$/.test(value)) return `${step.whereKey.prefix}${value}`;
+    } catch {
+      // Blocked storage: use the general page.
+    }
+  }
+  return step.where;
+}
 export const STATUSES = ["idle", "active", "done", "dismissed"];
 
 export const initialState = () => ({ status: "idle", index: 0, offered: false });
@@ -162,10 +183,16 @@ export const declineOffer = (state) => ({ ...state, status: state.status === "id
 /** The first-visit offer shows only to someone who has never seen it and is not already in the walk. */
 export const shouldOffer = (state) => state.status === "idle" && !state.offered;
 
+/**
+ * A person with nothing yet (no repository, no tour) who has never seen the guide starts it by themselves, on their first visit
+ * to the dashboard. They can leave it at any point. Everyone else gets the offer.
+ */
+export const shouldAutoStart = (state, { repositories, tours }) => shouldOffer(state) && repositories === 0 && tours === 0;
+
 export const buttonLabel = (state) => {
-  if (state.status === "active" || state.status === "dismissed") return state.index > 0 ? "Resume the tour" : "Take the tour";
-  if (state.status === "done") return "Take the tour again";
-  return "Take the tour";
+  if (state.status === "active" || state.status === "dismissed") return state.index > 0 ? "Resume the guide" : "Make my first video";
+  if (state.status === "done") return "Run the guide again";
+  return "Make my first video";
 };
 
 /**
@@ -213,4 +240,13 @@ export function placeCard(rect, card, viewport, gap = 14) {
 export function isOnScreen(rect, viewport) {
   if (!rect || rect.width < 4 || rect.height < 4) return false;
   return rect.bottom > 0 && rect.right > 0 && rect.top < viewport.height && rect.left < viewport.width;
+}
+
+/**
+ * A control that is there and can be reached by scrolling: it has a size and is not off to one side (a closed drawer). Being below
+ * or above the window only means the page has to scroll to it.
+ */
+export function isPresent(rect, viewport) {
+  if (!rect || rect.width < 4 || rect.height < 4) return false;
+  return rect.right > 0 && rect.left < viewport.width;
 }
