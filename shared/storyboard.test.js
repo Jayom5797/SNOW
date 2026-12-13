@@ -266,4 +266,11 @@ describe("a video of a set length", () => {
     expect(checkStoryboard(ten(4, 5, 4), {}).ok).toBe(true);
     expect(checkStoryboard(ten(20, 20, 20), { maxSeconds: 900 }).ok).toBe(true);
   });
+  it("can insist on a diagram scene, and says what it should look like", () => {
+    const without = ten(3, 4, 3);
+    const checked = checkStoryboard(without, { maxSeconds: 10, needDiagram: true });
+    expect(checked.ok).toBe(false);
+    expect(checked.problems.join(" ")).toMatch(/diagram scene.*3 or 4 boxes/);
+    expect(checkStoryboard(without, { maxSeconds: 10 }).ok).toBe(true);
+  });
 });

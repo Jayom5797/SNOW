@@ -111,6 +111,22 @@ try {
   check("The tools that edit the diagram are not offered in the preview", (await page.getByRole("button", { name: "Add a node" }).count()) === 0 && (await page.getByRole("button", { name: "Add text" }).count()) === 1);
   await page.waitForFunction(() => document.querySelectorAll(".monitor .react-flow__node.node-dim").length === 1, null, { timeout: 15000 });
   check("The part being discussed at the playhead is lit and the rest dims", (await monitor.locator(".react-flow__node.node-dim").innerText()).includes("Clean"));
+  const playButton = page.getByTestId("monitor-play");
+  check("Play and Play all sit on the monitor", (await playButton.isVisible()) && (await page.getByTestId("monitor-play-all").isVisible()));
+  const timeBefore = await page.getByTestId("timeline-time").innerText();
+  await playButton.click();
+  await page.waitForTimeout(1300);
+  check("Play on the monitor plays the selected scene and the button turns into Pause", /Pause/.test(await playButton.innerText()) && (await page.getByTestId("timeline-time").innerText()) !== timeBefore);
+  await playButton.click();
+  await page.waitForTimeout(300);
+  check("Pause stops it", /Play/.test(await playButton.innerText()) && !/Pause/.test(await playButton.innerText()));
+  await page.getByTestId("monitor-play-all").click();
+  await page.getByTestId("play-all").waitFor({ timeout: 10000 });
+  await page.getByTestId("play-all").locator('[data-testid="player"]').waitFor({ timeout: 10000 }).catch(() => {});
+  check("Play all opens the whole video in a window over the studio", (await page.getByTestId("play-all").locator('[data-testid="player"]').count()) === 1);
+  await page.waitForTimeout(1500);
+  check("It starts playing by itself", (await page.getByTestId("play-all").getByRole("button", { name: /^Pause/ }).count()) >= 1);
+  await page.keyboard.press("Escape");
 
   // The editing canvas comes back, and the choice sticks ---------------------------------------------------------------------------------
   await page.getByRole("button", { name: "Edit", exact: true }).click();

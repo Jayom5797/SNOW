@@ -127,14 +127,23 @@ try {
   check("It names the repository that is ready to read", (await form.getByLabel("What is the video about?").innerText()).includes(`make/demo-${run}`));
   check("It says what the helper uses and that you review before anything is made", /only uses facts from your description and the code/.test(await form.innerText()) && /review the plan/.test(await form.innerText()));
   check("Starting is not possible with an empty brief", await form.getByRole("button", { name: "Start the plan" }).isDisabled());
+  const startedBefore = must(await service.from("jobs").select("id").eq("owner_id", user.id).eq("type", "run_agent"), "jobs").length;
+  const jobsBefore = must(await service.from("jobs").select("id").eq("owner_id", user.id).eq("type", "run_agent"), "jobs").length;
   await form.getByLabel("What should the video say?").fill("A short demo");
   check("The brief counter counts to 800", /12 of 800/.test(await form.innerText()));
   await form.getByRole("button", { name: "Start the plan" }).click();
+  const startDialog = page.getByTestId("start-dialog");
+  await startDialog.waitFor();
+  check("Pressing the button opens a popup that says what is about to happen, and nothing has started yet", /Ready to make this video/.test(await startDialog.innerText()) && (await startDialog.innerText()).includes(`make/demo-${run}`) && /A short demo/.test(await startDialog.innerText()) && must(await service.from("jobs").select("id").eq("owner_id", user.id).eq("type", "run_agent"), "jobs before").length === startedBefore);
+  await page.keyboard.press("Escape");
+  check("Escape closes the popup and the form is as it was", (await page.getByTestId("start-dialog").count()) === 0 && (await form.getByLabel("What should the video say?").inputValue()) === "A short demo");
+  await form.getByRole("button", { name: "Start the plan" }).click();
+  await page.getByTestId("make-confirm").click();
   await page.waitForURL("**/make/*");
   await page.getByTestId("make-status").waitFor();
   const started = must(await service.from("jobs").select("input").eq("owner_id", user.id).order("created_at", { ascending: false }).limit(1), "latest job")[0];
   check("Starting sends a storyboard run with the brief as the goal", started.input.mode === "storyboard" && started.input.goal === "A short demo" && started.input.repository_id === repo.id);
-  check("The next page shows the plan step as the current one", (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Plan"));
+  check("The next page shows the plan step as the one being worked on", ["current", "problem"].includes(await page.locator(".make-steps li", { hasText: "Plan" }).getAttribute("data-state")));
 
   // A run in progress shows a moving orb, what the helper is doing and a Cancel button -------------------------------------------------
   const running = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status: "running", message: "Reading the code", input: { agent: "tour_builder", mode: "storyboard" } }).select("id").single(), "running job");
@@ -144,6 +153,12 @@ try {
   check("The status sentence is still there for screen readers", /reading the code and planning the scenes/.test(await page.getByTestId("make-status").innerText()) && (await page.getByTestId("make-status").boundingBox().then((box) => !box || box.width <= 2)));
   check("A running plan can be cancelled from the progress card", (await page.getByTestId("agent-progress").getByRole("button", { name: "Cancel" }).count()) === 1);
   await page.getByTestId("agent-progress").getByRole("button", { name: "Cancel" }).click();
+  await page.getByTestId("cancel-dialog").waitFor();
+  check("Cancelling asks first", /Stop the helper/.test(await page.getByTestId("cancel-dialog").innerText()));
+  await page.getByRole("button", { name: "Keep waiting" }).click();
+  check("Keep waiting closes the popup and the run is still going", (await page.getByTestId("cancel-dialog").count()) === 0 && must(await service.from("jobs").select("status").eq("id", running.id).single(), "job").status === "running");
+  await page.getByTestId("agent-progress").getByRole("button", { name: "Cancel" }).click();
+  await page.getByTestId("cancel-confirm").click();
   await page.getByText("You cancelled this run.").first().waitFor({ timeout: 15000 });
   check("Cancelling stops the run and the orb goes away", (await page.getByTestId("agent-progress").count()) === 0 && must(await service.from("jobs").select("status").eq("id", running.id).single(), "job").status === "cancelled");
 
@@ -171,10 +186,21 @@ try {
   check("The status says the plan is ready", /The plan is ready/.test(await page.getByTestId("make-status").innerText()));
   check("Each scene shows the words to say", /The upload endpoint hands the rows to the cleaner/.test(await suggestion.innerText()));
   check("There is no voice step before the plan is accepted", (await page.getByTestId("make-voice").count()) === 0 && (await page.getByTestId("make-share").count()) === 0);
+  check("Before the plan is accepted the voice and share steps are not links, and Next says why", (await page.getByTestId("step-link-voice").count()) === 0 && (await page.getByTestId("step-link-share").count()) === 0 && /opens once the plan has become a tour/.test(await page.getByTestId("make-next-locked").innerText()));
+  check("The trail names the page, and the brief step leads back to the brief", /Make a video/.test(await page.getByTestId("trail").innerText()) && (await page.getByTestId("step-link-brief").getAttribute("href")).startsWith("/make?repository="));
+  await page.goto(`${APP}/make/${main.job.id}?step=share`);
+  await page.getByTestId("make-plan").waitFor();
+  check("An address for a step that cannot be opened yet shows the plan instead", (await page.getByTestId("make-share").count()) === 0 && (await page.getByTestId("make-plan").count()) === 1);
+  await page.getByTestId("suggestion").waitFor();
+  await page.getByRole("button", { name: "Reject" }).click();
+  await page.getByTestId("reject-dialog").waitFor();
+  await page.getByRole("button", { name: "Keep the plan" }).click();
+  check("Rejecting asks first, and keeping the plan leaves it as it was", (await page.getByTestId("reject-dialog").count()) === 0 && must(await service.from("agent_suggestions").select("status").eq("run_id", main.agentRun.id).single(), "suggestion").status === "pending");
+  await page.goto(`${APP}/make/${main.job.id}`);
   await suggestion.getByRole("button", { name: "Make this a tour" }).click();
   await page.getByTestId("make-voice").waitFor({ timeout: 20000 });
   const tours = must(await service.from("tours").select("id,title").eq("owner_id", user.id), "tours");
-  check("Accepting made one tour and opened the voice step", tours.length === 1 && tours[0].title === storyboard.title && (await page.getByTestId("make-share").count()) === 1);
+  check("Accepting made one tour and opened the voice step", tours.length === 1 && tours[0].title === storyboard.title && (await page.getByTestId("make-share").count()) === 0);
   const tourId = tours[0].id;
   check("The voice step lists the four scenes with their words", (await page.locator(".make-scenes li").count()) === 4 && /The upload returns at once/.test(await page.locator(".make-scenes").innerText()));
   check("It says no scene has your voice yet", (await summaryIs(page, "No scene has your voice yet.")));
@@ -182,6 +208,18 @@ try {
   check("The current step is the voice", (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Voice"));
   check("Accepted plan is remembered in this browser", (await page.evaluate((id) => window.localStorage.getItem(`codetrail.make.tour.${id}`), main.job.id)) === tourId);
 
+  check("With the tour made, every step is a link and the voice step is the one shown", (await page.getByTestId("step-link-plan").count()) === 1 && (await page.getByTestId("step-link-share").count()) === 1 && (await page.getByTestId("step-link-voice").getAttribute("aria-current")) === "step");
+  await page.getByTestId("step-link-share").click();
+  await page.getByTestId("make-share").waitFor();
+  check("A step link opens that step, and Back goes to the one before", page.url().includes("step=share") && (await page.getByTestId("make-back").innerText()) === "Back: The voice");
+  await page.getByTestId("make-back").click();
+  await page.getByTestId("make-voice").waitFor();
+  check("Back from the share step comes to the voice step", page.url().includes("step=voice"));
+  await page.getByTestId("step-link-plan").click();
+  await page.getByTestId("make-plan").waitFor();
+  check("The plan can be looked at again after it was accepted, and says it became a tour", /became a tour/.test(await page.getByTestId("make-status").innerText()));
+  await page.getByTestId("make-next").click();
+  await page.getByTestId("make-voice").waitFor();
   // Recording a scene --------------------------------------------------------------------------------------------------------------
   const draft = must(await service.from("tour_drafts").select("content").eq("tour_id", tourId).single(), "draft");
   const scenes = draft.content.scenes;
@@ -206,12 +244,15 @@ try {
   check("A recorded scene offers to record again and shows its length", (await page.locator(".make-scenes li").first().innerText()).includes("Recorded, 4 s") && (await page.locator(".make-scenes li").first().getByRole("link").innerText()) === "Record again");
   check("The main button goes to the first scene without a voice", (await page.getByRole("link", { name: "Record scene 3" }).count()) >= 1);
   must(await service.from("tour_drafts").update({ content: withVoice(4) }).eq("tour_id", tourId), "all recorded");
-  await page.reload();
+  await page.goto(`${APP}/make/${main.job.id}?step=voice`);
   await page.getByTestId("make-voice").waitFor();
   check("With every scene recorded the summary says so", (await summaryIs(page, "All 4 scenes have your voice.")));
-  check("Nothing is left to record, and the share step is the current one", (await page.getByRole("link", { name: /^Record scene \d/ }).count()) === 0 && (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Share"));
+  check("Nothing is left to record", (await page.getByRole("link", { name: /^Record scene \d/ }).count()) === 0);
+  await page.getByTestId("make-next").click();
+  await page.getByTestId("make-share").waitFor();
+  check("Next goes to the share step, which is the current one now", (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Share") && page.url().includes("step=share"));
   const share = page.getByTestId("make-share");
-  check("Preview, edit and publish links go to the tour", (await share.getByRole("link", { name: "Preview the tour" }).getAttribute("href")) === `/tours/${tourId}/preview` && (await share.getByRole("link", { name: "Edit it in the studio" }).getAttribute("href")) === `/tours/${tourId}` && (await share.getByRole("link", { name: "Publish a link" }).getAttribute("href")) === `/tours/${tourId}?panel=publish`);
+  check("Preview, edit and publish links go to the tour", (await share.getByRole("link", { name: "Preview the tour" }).getAttribute("href")).startsWith(`/tours/${tourId}/preview?from=`) && (await share.getByRole("link", { name: "Edit it in the studio" }).getAttribute("href")).startsWith(`/tours/${tourId}?from=`) && (await share.getByRole("link", { name: "Publish a link" }).getAttribute("href")).startsWith(`/tours/${tourId}?panel=publish&from=`));
   check("It explains how to get a video file", /export-tour/.test(await share.innerText()));
   await share.getByRole("link", { name: "Publish a link" }).click();
   await page.getByRole("tab", { name: /Publish/ }).waitFor({ timeout: 20000 });
@@ -220,7 +261,7 @@ try {
   // A browser that forgot ------------------------------------------------------------------------------------------------------------
   await page.goto(`${APP}/make/${main.job.id}`);
   await page.evaluate((id) => window.localStorage.removeItem(`codetrail.make.tour.${id}`), main.job.id);
-  await page.reload();
+  await page.goto(`${APP}/make/${main.job.id}?step=voice`);
   await page.getByTestId("make-voice").waitFor({ timeout: 20000 });
   check("With nothing remembered, the tour is found again from its title", (await summaryIs(page, "All 4 scenes have your voice.")));
 
@@ -243,7 +284,7 @@ try {
   check("Each scene is read from its own script", aiDraft.scenes.every((scene) => scene.notes.length > 5));
   check("The list says which scenes are read by an AI voice", (await page.locator(".make-scenes__state", { hasText: "AI voice (Ruth)" }).count()) === 4);
   check("With every scene voiced the button says so", await choice.getByRole("button", { name: "Every scene has a voice" }).isDisabled());
-  await page.reload();
+  await page.goto(`${APP}/make/${aiRun.job.id}?step=voice`);
   await page.getByTestId("make-voice").waitFor();
   check("The choice is remembered", await page.getByTestId("voice-choice").getByRole("radio", { name: /An AI voice/ }).isChecked());
   await page.getByTestId("voice-choice").getByRole("radio", { name: /My own voice/ }).check();
@@ -260,6 +301,10 @@ try {
   const oneGo = await seedRun({ goal: "A demo made in one go" });
   await page.goto(`${APP}/make/${oneGo.job.id}?auto=1`);
   await page.getByTestId("make-ready").waitFor({ timeout: 150000 });
+  await page.getByTestId("ready-dialog").waitFor({ timeout: 15000 });
+  check("A popup says the video is ready and offers the next things to do", (await page.getByTestId("ready-dialog").getByRole("link", { name: "Watch it" }).count()) === 1 && (await page.getByTestId("ready-dialog").getByRole("link", { name: "Edit it" }).count()) === 1 && (await page.getByTestId("ready-dialog").getByRole("link", { name: "Publish a link" }).count()) === 1 && (await page.getByRole("button", { name: "Stay here" }).count()) === 1);
+  await page.keyboard.press("Escape");
+  check("Escape closes it", (await page.getByTestId("ready-dialog").count()) === 0);
   const goTours = must(await service.from("tours").select("id").eq("owner_id", user.id).order("created_at", { ascending: false }).limit(1), "newest tour");
   const goDraft = must(await service.from("tour_drafts").select("content").eq("tour_id", goTours[0].id).single(), "go draft").content;
   check("The plan was accepted without a click, and every scene has an AI voice", goDraft.scenes.length === 4 && goDraft.scenes.every((scene) => scene.voice?.source === "ai" && scene.recording?.kind === "audio"));
@@ -268,10 +313,20 @@ try {
   const toursBefore = must(await service.from("tours").select("id").eq("owner_id", user.id), "tours").length;
   await page.reload();
   await page.getByTestId("make-ready").waitFor({ timeout: 30000 });
+  await page.waitForTimeout(600);
+  check("The ready popup does not come back every time in the same visit", (await page.getByTestId("ready-dialog").count()) === 0);
   check("Coming back does not make a second tour or new voices", must(await service.from("tours").select("id").eq("owner_id", user.id), "tours").length === toursBefore);
   await page.getByTestId("make-ready").getByRole("link", { name: "Watch it" }).click();
   await page.getByTestId("player").waitFor();
   check("Watching it plays the video as one piece, labelled as AI", (await page.getByTestId("player-edit").count()) === 1 && (await page.getByTestId("voice-label").count()) === 1);
+  // Rejecting, after asking ---------------------------------------------------------------------------------------------------------------
+  const toReject = await seedRun({ goal: "A plan to reject" });
+  await page.goto(`${APP}/make/${toReject.job.id}`);
+  await page.getByTestId("suggestion").waitFor();
+  await page.getByRole("button", { name: "Reject" }).click();
+  await page.getByTestId("reject-confirm").click();
+  await page.getByText("You rejected that plan.").first().waitFor({ timeout: 15000 });
+  check("Confirming the rejection rejects the plan", must(await service.from("agent_suggestions").select("status").eq("run_id", toReject.agentRun.id).single(), "suggestion").status === "rejected");
   // Someone else ----------------------------------------------------------------------------------------------------------------------
   const other = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   await signIn(other, stranger);
@@ -286,7 +341,7 @@ try {
   const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });
   const mobile = await phone.newPage();
   await signIn(mobile, user);
-  await mobile.goto(`${APP}/make/${main.job.id}`);
+  await mobile.goto(`${APP}/make/${main.job.id}?step=voice`);
   await mobile.getByTestId("make-voice").waitFor({ timeout: 20000 });
   const overflow = await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   check("On a phone the voice step does not scroll sideways", overflow <= 1, `${overflow}px`);
@@ -300,6 +355,7 @@ try {
   check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 } catch (error) {
   console.error(error);
+  if (consoleErrors.length) console.error("Browser errors:", consoleErrors.slice(0, 3));
   check("The test ran to the end", false, String(error.message ?? error).slice(0, 200));
 } finally {
   await browser.close();

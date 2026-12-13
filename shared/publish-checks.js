@@ -16,6 +16,8 @@
 // With symbols and lines the checks also ask whether the lines are the RIGHT ones: a reference
 // that names a symbol should sit where that symbol is, and should not point at blank lines.
 export const LONG_RANGE_LINES = 200;
+// The studio's "Use a sample diagram" names its diagram with this start (frontend/src/lib/sampleDiagram.js).
+export const SAMPLE_DIAGRAM_PREFIX = "Sample diagram";
 
 /** @returns {{ errors: {scene: string|null, message: string}[], warnings: {scene: string|null, message: string}[] }} */
 export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, recordings, transcripts, files, symbols = new Map(), lines = new Map() }) {
@@ -36,6 +38,7 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
     if (!scene.diagram_id && !(scene.layers ?? []).length) warnings.push({ scene: name, message: `"${name}" has no diagram, so viewers see an empty stage.` });
     if (diagram) {
       if (diagram.content.nodes.length === 0) warnings.push({ scene: name, message: `The diagram of "${name}" has no nodes.` });
+      else if (String(diagram.name ?? "").startsWith(SAMPLE_DIAGRAM_PREFIX)) warnings.push({ scene: name, message: `"${name}" still uses the sample diagram, which is made up and not about your code. Draw your own or choose another before you share.` });
       else if (scene.confirmed_revision !== diagram.revision) warnings.push({ scene: name, message: `The diagram of "${name}" is not confirmed, or changed after you confirmed it.` });
       if (pinnedSnapshotId && diagram.snapshot_id !== pinnedSnapshotId) warnings.push({ scene: name, message: `The diagram of "${name}" was drawn on a different import than this tour uses.` });
       // Code references, once per diagram however many scenes use it.

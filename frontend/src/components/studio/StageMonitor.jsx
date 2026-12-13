@@ -52,18 +52,30 @@ function useMonitorFace(scene, ms, playing) {
  * discussed lit, the text and pictures, the presenter's camera in the chosen corner. It is a 16 by 9 screen
  * centred in the stage, like the monitor of a video editor. Nothing here can be changed; the Edit view is for that.
  */
-export default function StageMonitor({ scene, diagram, layout, lit, ms, playing, urls, onFace = null }) {
+export default function StageMonitor({ scene, diagram, layout, lit, ms, playing, urls, onFace = null, onTogglePlay = null, onPlayAll = null }) {
   const face = useMonitorFace(scene, ms, playing);
   const layers = scene.layers ?? [];
   const span = playWindow(scene);
+  // Paused at the very start of the scene, lines are shown settled so the scene is not blank; elsewhere the monitor shows the playhead as it is.
+  const poster = !playing && (ms ?? 0) <= span.start + 150;
   return (
     <div className="monitor" data-testid="monitor">
       <div className="monitor__screen">
-        <PresenterFrame layout={layout} face={face} onFace={onFace} camera={cameraStyle(cameraLook(scene.camera, ms ?? 0, span.start, span.end))}>
-          <StageLayers layers={layers} where="behind" urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
+        <PresenterFrame layout={layout} face={face} onFace={onFace} camera={scene.camera ? cameraStyle(cameraLook(scene.camera, ms ?? 0, span.start, span.end)) : null}>
+          <StageLayers layers={layers} where="behind" settled={poster} urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
           <DiagramPreview diagram={diagram} highlight={lit} label={scene.title || "Scene"} quiet={layers.length > 0} />
-          <StageLayers layers={layers} where="front" urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
+          <StageLayers layers={layers} where="front" settled={poster} urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
         </PresenterFrame>
+      </div>
+      <div className="monitor__controls" role="group" aria-label="Play">
+        <button type="button" className="monitor__btn" onClick={onTogglePlay ?? undefined} disabled={!onTogglePlay || !scene.recording} aria-pressed={Boolean(playing)} title={scene.recording ? (playing ? "Pause this scene" : "Play this scene") : "This scene has no recording to play. Play all plays every scene."} data-testid="monitor-play">
+          <svg viewBox="0 0 24 24" aria-hidden="true">{playing ? <path d="M8 5v14M16 5v14" /> : <path d="M7 4.5v15l12-7.5z" />}</svg>
+          {playing ? "Pause" : "Play"}
+        </button>
+        <button type="button" className="monitor__btn" onClick={onPlayAll ?? undefined} disabled={!onPlayAll} title="Play the whole video from the first scene" data-testid="monitor-play-all">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 4.5v15l9-7.5zM13 4.5v15l9-7.5z" /></svg>
+          Play all
+        </button>
       </div>
     </div>
   );

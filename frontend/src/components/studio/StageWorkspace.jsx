@@ -1,7 +1,8 @@
 import { Background, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { diagramAddress, stripReturn } from "../../lib/nav.js";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
 import useDiagram from "../../hooks/useDiagram.js";
 import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
@@ -20,6 +21,8 @@ import { formatClock } from "../../lib/recorder.js";
 import { faceWidth, nearestSize, presetFace } from "../../lib/face.js";
 import CameraControls from "./CameraControls.jsx";
 import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
+import { highlightAllInScene } from "../../lib/highlightAll.js";
+import { SAMPLE_DIAGRAM_NAME, sampleDiagram } from "../../lib/sampleDiagram.js";
 import { LAYER_FILLS, LAYER_SHAPES } from "../../../../shared/tour-schema.js";
 import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
@@ -60,7 +63,7 @@ const storedView = () => {
   }
 };
 
-function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled, autoRecord = null, onAutoRecord }) {
+function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled, autoRecord = null, onAutoRecord, onTogglePlay = null, onPlayAll = null }) {
   const [recordingOpen, setRecordingOpen] = useState(false);
   const [chosenView, setChosenView] = useState(storedView);
   const view = chosenView ?? (scene?.recording ? "preview" : "edit");
@@ -103,6 +106,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const [target, setTarget] = useState("");
   const [usage, setUsage] = useState(null);
   const [pick, setPick] = useState("");
+  const here = useLocation();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -341,6 +345,17 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     library.reload();
     onAssign(made.id);
   }
+  // A plain four step diagram with no code behind it, with every box highlighted in turn, so a new person sees how it works.
+  async function useSample() {
+    setBusy(true);
+    setMessage("");
+    const sample = sampleDiagram();
+    const made = await createDiagram(repositoryId, SAMPLE_DIAGRAM_NAME, sample);
+    setBusy(false);
+    if (!made.ok) return setMessage(made.message);
+    library.reload();
+    onAssign(made.id, (next) => highlightAllInScene(next, sample));
+  }
   async function copyForThisScene() {
     setBusy(true);
     setMessage("");
@@ -392,7 +407,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             {{ saving: "Saving…", dirty: "Unsaved", failed: "Not saved", conflict: "Changed in another tab", invalid: "Has a problem" }[diagram.save] ?? "Saved"}
           </span>
           <span className="stage-tools__name" title="The diagram this scene shows">
-            {diagram.diagram.name}
+            <Link to={diagramAddress(diagramId, stripReturn(`${here.pathname}${here.search}`))} title="Open this diagram on its own page. Its Back button returns to this scene." className="stage-tools__link" data-testid="open-diagram-page">
+              {diagram.diagram.name}
+            </Link>
             {usage > 1 ? ` · shared by ${usage} scenes` : ""}
           </span>
           <span className="stage-tip">
@@ -666,6 +683,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                 {content.nodes.length === 0 ? "Empty diagram. Add the first node." : "Click a node or a connection to change it."}
               </p>
               <div className="stage-field stage-field--row stage-field--end">
+                <Link to={diagramAddress(diagramId, stripReturn(`${here.pathname}${here.search}`))} className="studio-btn studio-btn--small" data-testid="open-diagram-page-bar">
+                  Open diagram page
+                </Link>
                 {usage > 1 ? (
                   <button type="button" className="studio-btn studio-btn--small" onClick={copyForThisScene} disabled={busy || conflict} title="Other scenes use this diagram. A copy changes only this scene.">
                     Make a copy for this scene
@@ -694,7 +714,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
 
       <div className="stage__viewport" ref={viewport} onDoubleClick={editing ? onDoubleClick : undefined} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
         {!editing ? (
-          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} />
+          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} onTogglePlay={onTogglePlay} onPlayAll={onPlayAll} />
         ) : content ? (
           <>
           <ReactFlow
@@ -797,6 +817,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             <p>{(scene.layers ?? []).length ? "No diagram on this scene." : "This scene has no diagram yet."}</p>
             <button type="button" className="studio-btn studio-btn--primary" onClick={start} disabled={busy || disabled}>
               Start a diagram
+            </button>
+            <button type="button" className="studio-btn" onClick={useSample} disabled={busy || disabled} title="A made up four step diagram with every box highlighted in turn. Replace it before you share the video." data-testid="use-sample">
+              Use a sample diagram
             </button>
             {others.length > 0 ? (
               <select value={pick} onChange={(event) => { if (event.target.value) onAssign(event.target.value); }} aria-label="Or use a diagram from your library">

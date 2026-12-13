@@ -6,6 +6,7 @@ import { storyboardToScenes, checkStoryboard, tourSettingsFor } from "../../../s
 import { TOUR_LIMITS, validateTour } from "../../../shared/tour-schema.js";
 import { apiFetch } from "./api.js";
 import { backend } from "./backend.js";
+import { highlightAllInScene } from "./highlightAll.js";
 import { proposalToDiagram } from "./proposal.js";
 
 /**
@@ -20,6 +21,8 @@ export async function acceptStoryboard(run, proposal) {
 
   // 1. The diagrams.
   const diagramIds = [];
+  const contents = []; // the diagram made for each scene, so its boxes can be highlighted one after another
+  const withHighlights = (scenes) => scenes.map((scene, i) => (contents[i] ? highlightAllInScene(scene, contents[i]) : scene));
   const made = [];
   const undo = async () => {
     if (made.length > 0) await backend.from("diagrams").delete().in("id", made);
@@ -27,6 +30,7 @@ export async function acceptStoryboard(run, proposal) {
   for (const scene of storyboard.scenes) {
     if (scene.layout !== "diagram") {
       diagramIds.push(null);
+      contents.push(null);
       continue;
     }
     const converted = proposalToDiagram(scene.diagram);
@@ -41,12 +45,13 @@ export async function acceptStoryboard(run, proposal) {
     }
     made.push(row.data.id);
     diagramIds.push(row.data.id);
+    contents.push(converted.content);
   }
 
   // 2. The scenes, checked against the tour format before anything is saved (with stand-in ids for the pictures not made yet).
   const paths = [...new Set(storyboard.scenes.filter((scene) => scene.layout === "picture").map((scene) => scene.picture.path))];
   const standIns = Object.fromEntries(paths.map((path, i) => [path, `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`]));
-  const valid = validateTour({ schema: 2, scenes: storyboardToScenes(storyboard, diagramIds, standIns), ...tourSettingsFor(storyboard.look) });
+  const valid = validateTour({ schema: 2, scenes: withHighlights(storyboardToScenes(storyboard, diagramIds, standIns)), ...tourSettingsFor(storyboard.look) });
   if (!valid.ok) {
     await undo();
     return { ok: false, message: `This storyboard can't be turned into a tour: ${valid.errors[0].message}` };
@@ -70,7 +75,7 @@ export async function acceptStoryboard(run, proposal) {
     if (copied.ok) assetIds[path] = copied.data.id;
     else skipped.push(`${path.split("/").pop()}: ${copied.data?.error ?? "it could not be copied"}`);
   }
-  const content = { schema: 2, scenes: storyboardToScenes(storyboard, diagramIds, assetIds), ...tourSettingsFor(storyboard.look) };
+  const content = { schema: 2, scenes: withHighlights(storyboardToScenes(storyboard, diagramIds, assetIds)), ...tourSettingsFor(storyboard.look) };
   const draft = await backend.from("tour_drafts").select("id,revision").eq("tour_id", tourId).maybeSingle();
   const saved = draft.data ? await backend.from("tour_drafts").update({ content }).eq("id", draft.data.id).eq("revision", draft.data.revision).select("revision").maybeSingle() : null;
   if (!saved?.data) return { ok: false, tourId, message: "The tour was created, but its scenes couldn't be saved. Open it and add them again, or reject this suggestion and ask for a new one." };

@@ -9,7 +9,7 @@ const MOVE_STEP = 100; // one percent of the stage
  * faded, and a layer can be dragged, resized from its corner, and moved with the arrow keys.
  * Positions are tenths of a percent of the stage, so they look the same at any size.
  */
-export default function StageLayers({ layers: all = [], where = "all", urls, ms = null, from = 0, to = Infinity, still = false, editable = false, selectedKey = null, onSelect, onMove, onResize }) {
+export default function StageLayers({ layers: all = [], where = "all", urls, ms = null, from = 0, to = Infinity, still = false, settled = false, editable = false, selectedKey = null, onSelect, onMove, onResize }) {
   const box = useRef(null);
   const [drag, setDrag] = useState(null);
   // `where` picks the layers drawn under the diagram ("behind"), over it ("front"), or all of them (the editing canvas).
@@ -59,7 +59,7 @@ export default function StageLayers({ layers: all = [], where = "all", urls, ms 
         const w = live && live.mode === "resize" ? Math.max(live.nw, 100) : layer.w;
         const picture = layer.kind === "image" ? urls?.get(layer.asset) : null;
         // Motion plays in the player, the monitor and the export. The editing canvas keeps layers still so they can be dragged.
-        const look = !editable && !still && layer.animate ? layerMotion(layer, ms ?? 0, layer.start_ms ?? from, layer.end_ms ?? to) : null;
+        const look = !editable && !still && !settled && layer.animate ? layerMotion(layer, ms ?? 0, layer.start_ms ?? from, layer.end_ms ?? to) : null;
         const moved = look ? motionStyle(look) : {};
         const baseOpacity = (layer.opacity ?? 100) / 100;
         return (

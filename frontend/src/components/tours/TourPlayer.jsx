@@ -49,7 +49,7 @@ function useCompact() {
  * With `chapters` false the tour plays as one video: no scene list, no Previous or Next scene, one progress bar and
  * one clock for the whole tour. `backHref` and `editHref(scene, index)` add a way back to the editor.
  */
-export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, transition = null, captionStyle = "plain", feedback = null, pins = [], chapters = true, backHref = null, editHref = null }) {
+export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, autoPlay = false, playSignal = 0, onFinished = null, transition = null, captionStyle = "plain", feedback = null, pins = [], chapters = true, backHref = null, editHref = null }) {
   const single = !chapters && !renderMode;
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
@@ -58,7 +58,10 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const [showPointer, setShowPointer] = useState(true);
   const [speed, setSpeed] = useState(1);
   const [note, setNote] = useState(null); // where a viewer is pinning a note: { sceneKey, sceneNumber, sceneTitle, atMs }
-  const wantPlay = useRef(false);
+  const wantPlay = useRef(autoPlay);
+  const finished = useRef(onFinished);
+  const lastSignal = useRef(0);
+  finished.current = onFinished;
   const compact = useCompact();
   const opener = useRef(null);
   const remembered = useRef(loadInspectorState(window.localStorage, tourKey));
@@ -92,6 +95,14 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   useEffect(() => {
     onSceneShown?.(index);
   }, [index]);
+  // A raised `playSignal` presses Play once, on this same player (the export needs the stage to stay the same element).
+  useEffect(() => {
+    if (playSignal > lastSignal.current) {
+      lastSignal.current = playSignal;
+      wantPlay.current = true;
+      if (!clock.playing) clock.toggle();
+    }
+  }, [playSignal]);
 
   // One video: where the viewer is in the whole tour, and moving to any point of it, in this scene or another.
   const layout = useMemo(() => layoutScenes(scenes), [scenes]);
@@ -176,7 +187,11 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
     if (!mediaElement) return undefined;
     const onEnded = () => {
       if ((autoNext || single) && index < scenes.length - 1) go(1, true);
-      else wantPlay.current = false;
+      else {
+        wantPlay.current = false;
+        // The end of the last scene is the end of the video (the export waits for this).
+        if (index === scenes.length - 1) finished.current?.();
+      }
     };
     const onPlay = () => {
       wantPlay.current = true;
@@ -286,6 +301,9 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const face = media.status === "ready" && media.kind === "video" ? <video key={`${scene.key}-${media.url}`} ref={setElement} src={media.url} playsInline preload="auto" aria-label="The presenter's camera" /> : null;
   const from = clock.startMs ?? 0;
   const to = Math.max(clock.endMs || clock.durationMs || media.durationMs || 0, from + 1);
+  // The poster frame: paused at the very start of a scene, every line is shown settled, so the scene is not blank before it plays.
+  // Anywhere else a paused scene shows exactly what the playhead is on, entrance or exit included, so scrubbing shows the motion.
+  const poster = !renderMode && !clock.playing && !wantPlay.current && (clock.ms ?? 0) <= from + 150;
   const total = Math.max(to - from - (clock.cutTotal ?? 0), 1);
   const heard = Math.max(clock.ms - from - (clock.skipped ?? 0), 0);
   const hasMedia = media.status === "ready";
@@ -336,10 +354,10 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
       <div className="player__body">
         <div className="player__main">
           <div className="player__stage" ref={stageBox} tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
-            <PresenterFrame layout={scene.layout} face={face} camera={cameraStyle(cameraLook(scene.camera, hasMedia ? clock.ms : 0, from, to))}>
-              <StageLayers layers={scene.layers ?? []} where="behind" urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
+            <PresenterFrame layout={scene.layout} face={face} camera={scene.camera ? cameraStyle(cameraLook(scene.camera, hasMedia ? clock.ms : 0, from, to)) : null}>
+              <StageLayers layers={scene.layers ?? []} where="behind" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
               <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
-              <StageLayers layers={scene.layers ?? []} where="front" urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
+              <StageLayers layers={scene.layers ?? []} where="front" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>
             {captions && caption && hasMedia ? (

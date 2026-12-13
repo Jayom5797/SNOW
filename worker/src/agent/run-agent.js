@@ -63,6 +63,8 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     snapshotId: snapshot.id,
     mode: mode === "chat" ? "diagram" : mode,
     maxSeconds: mode === "storyboard" ? maxSeconds : null,
+    // A short video still shows how the code fits together: one diagram scene, lit box by box.
+    needDiagram: mode === "storyboard" && maxSeconds !== null,
     onProposal: async ({ target, title, proposal }) => {
       const saved = await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target, title, proposal });
       // A refusal goes back to the agent as a tool error, so it can propose again in plainer words.

@@ -1,10 +1,12 @@
 import { useEffect, useState } from "react";
-import { Link, useParams } from "react-router-dom";
+import { Link, useLocation, useParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import FormMessage from "../components/auth/FormMessage.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDraft from "../hooks/useDraft.js";
+import PageTrail from "../components/nav/PageTrail.jsx";
 import { backend } from "../lib/backend.js";
+import { diagramAddress, stripReturn } from "../lib/nav.js";
 import RecordPanel from "../components/tours/RecordPanel.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import HighlightEditor from "../components/tours/HighlightEditor.jsx";
@@ -51,6 +53,7 @@ function useUsage(diagramId, refreshKey) {
 }
 
 function DiagramSection({ draft, scene, repositoryId, library, onAssign }) {
+  const here = useLocation();
   const [pick, setPick] = useState("");
   const [newName, setNewName] = useState("");
   const [busy, setBusy] = useState(false);
@@ -126,7 +129,7 @@ function DiagramSection({ draft, scene, repositoryId, library, onAssign }) {
             </p>
           ) : null}
           <div className="scene-row__actions">
-            <Link to={`/diagrams/${current.id}`} className="auth-button auth-button--ghost">
+            <Link to={diagramAddress(current.id, stripReturn(`${here.pathname}${here.search}`))} className="auth-button auth-button--ghost" data-testid="edit-diagram-link">
               Edit diagram
             </Link>
             <button type="button" className="auth-button auth-button--ghost" onClick={makeCopy} disabled={busy}>
@@ -274,7 +277,7 @@ export function SceneWorkflow({ tourId, sceneKey, draft, library }) {
   return (
     <div className="scene-editor">
       <header className="scene-editor__head">
-        <Link to={`/tours/${tourId}`}>Back to the tour</Link>
+        <PageTrail items={[{ label: "Tours", to: "/tours" }, { label: draft.tour.title, to: `/tours/${tourId}?scene=${encodeURIComponent(sceneKey)}` }, { label: scene.title || "Scene" }]} fallback={{ to: `/tours/${tourId}`, label: "Back to the tour" }} />
         <h2>{scene.title}</h2>
       </header>
       <section className="acct-panel" aria-labelledby="scene-diagram-title">

@@ -61,7 +61,7 @@ export function checkNarration(value, where = "the script") {
  * their code references against the repository.
  * @returns {{ok: true, storyboard: object} | {ok: false, problems: string[]}}
  */
-export function checkStoryboard(input, { maxSeconds = null } = {}) {
+export function checkStoryboard(input, { maxSeconds = null, needDiagram = false } = {}) {
   const problems = [];
   const L = STORYBOARD_LIMITS;
   const title = clean(input?.title);
@@ -114,6 +114,7 @@ export function checkStoryboard(input, { maxSeconds = null } = {}) {
     total += Number.isFinite(seconds) ? Math.round(seconds) : 0;
     scenes.push(made);
   });
+  if (needDiagram && diagrams === 0) problems.push("Make one of the middle scenes a diagram scene (layout diagram) with 3 or 4 boxes that have one or two word labels, each box with a real code reference. The video lights each box in turn, so put the boxes in the order the work happens. Shorten the other scenes to fit.");
   if (pictures > L.maxPictures) problems.push(`Use at most ${L.maxPictures} picture scenes (you used ${pictures}).`);
   if (diagrams > L.maxDiagrams) problems.push(`Use at most ${L.maxDiagrams} diagram scenes (you used ${diagrams}).`);
   const limit = Math.min(L.maxTotalSeconds, maxSeconds ?? L.maxTotalSeconds);

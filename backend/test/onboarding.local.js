@@ -141,7 +141,9 @@ try {
     await route.fulfill({ status: 503, contentType: "application/json", body: JSON.stringify({ error: "Held back by the test." }) });
   });
   await page.getByRole("button", { name: "Make my video" }).click();
+  await page.getByTestId("make-confirm").click();
   await page.getByText("Held back by the test.").waitFor({ timeout: 8000 });
+  await page.keyboard.press("Escape");
   await page.unroute("**/api/jobs");
   check("The request asks for 10 seconds, in storyboard mode, with that brief", sent?.seconds === 10 && sent?.mode === "storyboard" && sent?.goal === written, JSON.stringify({ ...sent, goal: sent?.goal?.slice(0, 20) }));
   check("The plan's address is remembered only when the request worked", (await page.evaluate(() => window.localStorage.getItem("codetrail.first.run"))) === null);

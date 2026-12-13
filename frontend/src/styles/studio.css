@@ -243,7 +243,7 @@
 .stage-chip { display: inline-flex; align-items: center; gap: 4px; height: 26px; padding: 0 4px 0 8px; border: 1px solid #5a4630; border-radius: 6px; background: #2a2118; color: #f1d9b5; font-size: 12px; }
 .stage-chip button { display: grid; place-items: center; width: 20px; height: 20px; border: 0; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; }
 .stage-chip button:hover { background: #ffffff1f; }
-.modal { position: fixed; inset: 0; z-index: 100; display: grid; place-items: center; padding: 16px; background: #000000a6; }
+.modal { position: fixed; inset: 0; z-index: 1100; display: grid; place-items: center; padding: 16px; background: #000000a6; }
 .modal__panel { width: min(720px, 100%); max-height: min(88vh, 900px); overflow: auto; padding: 16px; border-radius: 12px; border: 1px solid #ffffff2b; background: #1b1a18; color: #efe9de; box-shadow: 0 24px 80px #000a; }
 .modal__panel--wide { width: min(1040px, 100%); }
 .modal__panel:focus-visible { outline: 2px solid var(--color-flame); outline-offset: -2px; }
@@ -770,3 +770,26 @@
 .layers[data-editable="false"] .layer[data-kind="image"] { overflow: hidden; }
 .stage__diagram[data-camera] { overflow: hidden; }
 .stage__camera { position: absolute; inset: 0; will-change: transform; }
+
+/* The play buttons over the studio's monitor, and the Play all window. */
+.monitor__controls { position: absolute; left: 10px; bottom: 10px; z-index: 9; display: flex; gap: 6px; }
+.monitor__btn { display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 12px 0 10px; border: 1px solid #ffffff3d; border-radius: 8px; background: #141413e6; color: #efe9de; font: inherit; font-size: 12px; cursor: pointer; }
+.monitor__btn svg { width: 14px; height: 14px; fill: currentColor; stroke: currentColor; stroke-width: 2; stroke-linejoin: round; }
+.monitor__btn:hover:not(:disabled) { background: #26241f; }
+.monitor__btn:focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
+.monitor__btn:disabled { opacity: 0.45; cursor: default; }
+@media (pointer: coarse) { .monitor__btn { min-height: 44px; } }
+.play-all__bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 8px; }
+.play-all__bar h2 { margin: 0; font-size: 16px; }
+.play-all .player__head, .play-all .player__side { display: none; }
+/* Export MP4, under the Play all window. */
+.export-panel { display: grid; gap: 6px; margin-top: 12px; padding-top: 12px; border-top: 1px solid #ffffff1f; }
+.export-panel__row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.export-panel__row .studio-btn { min-height: 36px; text-decoration: none; display: inline-flex; align-items: center; }
+.export-panel__note { margin: 0; color: #b4aea3; font-size: 12px; max-width: 70ch; }
+@media (pointer: coarse) { .export-panel__row .studio-btn { min-height: 44px; } }.play-all .player__stage { width: min(960px, 100%); aspect-ratio: 16 / 9; height: auto; margin: 0 auto; }
+.play-all .player__stage .stage, .play-all .player__stage .stage--overlay .stage__diagram, .play-all .player__stage .stage--side .stage__diagram { height: 100%; }.play-all .player__body { display: block; }
+.play-all .player__main { max-width: none; width: 100%; }
+.stage-tools__link { color: inherit; text-decoration: underline; text-decoration-color: #ffffff55; text-underline-offset: 3px; }
+.stage-tools__link:hover { text-decoration-color: currentColor; }
+.stage-tools__link:focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
