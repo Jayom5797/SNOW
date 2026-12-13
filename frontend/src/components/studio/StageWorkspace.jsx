@@ -761,7 +761,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           onNotes={(notes) => onScene((current) => ({ ...current, notes }), `notes:${scene.key}`)}
           onClose={() => setRecordingOpen(false)}
           onSaved={(recording) => {
-            onScene(({ trim: _trim, cuts: _cuts, ...rest }) => ({ ...rest, recording, ...(diagram.diagram?.revision ? { confirmed_revision: diagram.diagram.revision } : {}) }));
+            onScene(({ trim: _trim, cuts: _cuts, voice: _voice, ...rest }) => ({ ...rest, recording, ...(diagram.diagram?.revision ? { confirmed_revision: diagram.diagram.revision } : {}) }));
             chooseView("preview");
           }}
         />

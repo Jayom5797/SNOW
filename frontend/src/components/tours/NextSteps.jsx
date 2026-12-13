@@ -5,6 +5,7 @@ import { findCuts } from "../../lib/pauses.js";
 import { addHighlight } from "../../lib/playback.js";
 import { playWindow } from "../../lib/timeline.js";
 import AgentPanel from "../agents/AgentPanel.jsx";
+import VoicePanel from "./VoicePanel.jsx";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
 
 const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
@@ -21,7 +22,7 @@ export default function NextSteps({ tourId, repositoryId, scene, diagram, words,
     return suggestHighlights(words, diagram.content.nodes, { startMs: window.start, endMs: window.end }).filter((idea) => !(scene.highlights ?? []).some((item) => Math.abs(item.at_ms - idea.at_ms) < 400));
   }, [scene, diagram, words, window?.start, window?.end]);
   const found = useMemo(() => (scene && words.length > 0 ? findCuts(words, { startMs: window.start, endMs: window.end }) : null), [scene, words, window?.start, window?.end]);
-  const change = (apply) => edit((content) => ({ ...content, scenes: content.scenes.map((item) => (item.key === scene.key ? apply(item) : item)) }));
+  const change = (apply, group) => edit((content) => ({ ...content, scenes: content.scenes.map((item) => (item.key === scene.key ? apply(item) : item)) }), group);
   const sceneLink = `/tours/${tourId}/scenes/${scene?.key}`;
 
   const cards = [];
@@ -92,6 +93,7 @@ export default function NextSteps({ tourId, repositoryId, scene, diagram, words,
         ))}
         {scene && cards.length === 0 ? <li className="next-card"><span>This scene is ready.</span></li> : null}
       </ul>
+      {scene ? <VoicePanel key={scene.key} tourId={tourId} scene={scene} onScene={change} disabled={disabled} /> : null}
       {repositoryId ? <AgentPanel repositoryId={repositoryId} folded /> : null}
     </div>
   );
