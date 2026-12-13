@@ -1,23 +1,25 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { checkStoryboard, layersFor } from "../../../../shared/storyboard.js";
+import useLayerImages from "../../hooks/useLayerImages.js";
+import { apiFetchBlob } from "../../lib/api.js";
 import { acceptStoryboard } from "../../lib/storyboard-accept.js";
 import { proposalToDiagram } from "../../lib/proposal.js";
 import StageLayers from "../studio/StageLayers.jsx";
 import DiagramPreview from "../tours/DiagramPreview.jsx";
 
-const LAYOUT_NAME = { title: "Title", statement: "Statement", diagram: "Diagram", end: "End card" };
-const NO_PICTURES = new Map();
+const LAYOUT_NAME = { title: "Title", statement: "Statement", diagram: "Diagram", picture: "Picture", end: "End card" };
+const repoId = (path) => `repo:${path}`;
 
 // One scene as a small picture of the stage, drawn the same way the player draws it.
-function SceneThumb({ scene, index }) {
+function SceneThumb({ scene, index, urls }) {
   const converted = useMemo(() => (scene.layout === "diagram" ? proposalToDiagram(scene.diagram) : null), [scene]);
-  const layers = useMemo(() => layersFor(scene).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer })), [scene]);
+  const layers = useMemo(() => layersFor(scene, repoId).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer })), [scene]);
   return (
     <li className="sb-scene" data-testid="storyboard-scene" data-layout={scene.layout}>
       <div className="sb-thumb" role="img" aria-label={`Scene ${index + 1}, ${LAYOUT_NAME[scene.layout]}: ${scene.lines.join(". ")}`}>
         {converted?.ok ? <DiagramPreview diagram={converted.content} label={converted.name} quiet /> : null}
-        <StageLayers layers={layers} urls={NO_PICTURES} />
+        <StageLayers layers={layers} urls={urls} />
       </div>
       <p className="sb-scene__meta">
         <strong>
@@ -49,24 +51,36 @@ function SceneThumb({ scene, index }) {
   );
 }
 
+// A repository picture, fetched with the session token into a temporary address for the preview.
+const repoPicture = (snapshotId) => async (id) => {
+  const answer = await apiFetchBlob(`/api/snapshots/${snapshotId}/image?path=${encodeURIComponent(id.slice(5))}`);
+  if (!answer.ok) return { ok: false, message: answer.error };
+  const url = URL.createObjectURL(answer.blob);
+  return { ok: true, url, release: () => URL.revokeObjectURL(url) };
+};
 /** A suggested video: its scenes at a glance, and a button that turns it into a tour you can edit. */
 export default function StoryboardSuggestion({ suggestion, run, onDecide, onAccepted }) {
   const checked = useMemo(() => checkStoryboard(suggestion.proposal), [suggestion.proposal]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [tourId, setTourId] = useState(null);
+  const [note, setNote] = useState("");
+  const pictureIds = useMemo(() => (checked.ok ? [...new Set(checked.storyboard.scenes.filter((scene) => scene.layout === "picture").map((scene) => repoId(scene.picture.path)))] : []), [checked]);
+  const urls = useLayerImages(pictureIds, repoPicture(run?.snapshot_id));
   const pending = suggestion.status === "pending";
   const total = checked.ok ? checked.storyboard.scenes.reduce((sum, scene) => sum + scene.seconds, 0) : 0;
 
   async function accept() {
     setBusy(true);
     setMessage("");
+    setNote("");
     const result = await acceptStoryboard(run, suggestion.proposal);
     if (result.tourId) setTourId(result.tourId);
     if (!result.ok) {
       setBusy(false);
       return setMessage(result.message);
     }
+    if (result.warning) setNote(result.warning);
     onAccepted?.(result.tourId);
     const decided = await onDecide(suggestion.id, "accepted");
     setBusy(false);
@@ -91,7 +105,7 @@ export default function StoryboardSuggestion({ suggestion, run, onDecide, onAcce
           </p>
           <ol className="sb-scenes">
             {checked.storyboard.scenes.map((scene, index) => (
-              <SceneThumb key={index} scene={scene} index={index} />
+              <SceneThumb key={index} scene={scene} index={index} urls={urls} />
             ))}
           </ol>
         </>
@@ -114,6 +128,7 @@ export default function StoryboardSuggestion({ suggestion, run, onDecide, onAcce
           {suggestion.status === "accepted" ? "Made into a tour." : "Rejected."} {tourId ? <Link to={`/tours/${tourId}`}>Open the tour</Link> : suggestion.status === "accepted" ? <Link to="/tours">See your tours</Link> : null}
         </p>
       )}
+      {note ? <p className="acct-note" role="status" data-testid="storyboard-note">{note}</p> : null}
       {message ? (
         <p className="auth-message auth-message--error" role="alert">
           {message}

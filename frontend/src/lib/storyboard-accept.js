@@ -4,6 +4,7 @@
 // that is safe, and the message says what happened.
 import { storyboardToScenes, checkStoryboard } from "../../../shared/storyboard.js";
 import { TOUR_LIMITS, validateTour } from "../../../shared/tour-schema.js";
+import { apiFetch } from "./api.js";
 import { backend } from "./backend.js";
 import { proposalToDiagram } from "./proposal.js";
 
@@ -42,9 +43,10 @@ export async function acceptStoryboard(run, proposal) {
     diagramIds.push(row.data.id);
   }
 
-  // 2. The scenes, checked against the tour format before anything is saved.
-  const content = { schema: 2, scenes: storyboardToScenes(storyboard, diagramIds) };
-  const valid = validateTour(content);
+  // 2. The scenes, checked against the tour format before anything is saved (with stand-in ids for the pictures not made yet).
+  const paths = [...new Set(storyboard.scenes.filter((scene) => scene.layout === "picture").map((scene) => scene.picture.path))];
+  const standIns = Object.fromEntries(paths.map((path, i) => [path, `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`]));
+  const valid = validateTour({ schema: 2, scenes: storyboardToScenes(storyboard, diagramIds, standIns) });
   if (!valid.ok) {
     await undo();
     return { ok: false, message: `This storyboard can't be turned into a tour: ${valid.errors[0].message}` };
@@ -58,8 +60,19 @@ export async function acceptStoryboard(run, proposal) {
     return { ok: false, message: /too_many_tours|at most/i.test(String(tour.error.message)) ? "You have reached the limit of tours. Delete one you don't use." : "The tour couldn't be created. Check your connection and try again." };
   }
   const tourId = tour.data;
+  // 3b. The repository pictures the plan uses are copied into the tour, one copy for each picture. One that cannot be copied is
+  // left out and named in the message; the scene keeps its caption.
+  const assetIds = {};
+  const skipped = [];
+  for (const path of paths) {
+    const index = storyboard.scenes.findIndex((scene) => scene.layout === "picture" && scene.picture.path === path);
+    const copied = await apiFetch("/api/recordings/from-snapshot", { method: "POST", body: { tourId, sceneKey: `scene-${index + 1}`, snapshotId: run.snapshot_id, path } });
+    if (copied.ok) assetIds[path] = copied.data.id;
+    else skipped.push(`${path.split("/").pop()}: ${copied.data?.error ?? "it could not be copied"}`);
+  }
+  const content = { schema: 2, scenes: storyboardToScenes(storyboard, diagramIds, assetIds) };
   const draft = await backend.from("tour_drafts").select("id,revision").eq("tour_id", tourId).maybeSingle();
   const saved = draft.data ? await backend.from("tour_drafts").update({ content }).eq("id", draft.data.id).eq("revision", draft.data.revision).select("revision").maybeSingle() : null;
   if (!saved?.data) return { ok: false, tourId, message: "The tour was created, but its scenes couldn't be saved. Open it and add them again, or reject this suggestion and ask for a new one." };
-  return { ok: true, tourId };
+  return { ok: true, tourId, ...(skipped.length ? { warning: `The tour was made, but ${skipped.length === 1 ? "one picture" : `${skipped.length} pictures`} could not be added (${skipped.join("; ")}). The scene keeps its caption.` } : {}) };
 }

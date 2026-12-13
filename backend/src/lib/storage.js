@@ -93,6 +93,15 @@ export async function readHead(key, count = 16) {
     await file.close();
   }
 }
+/** Stores bytes under a key with the given content type (S3 in the cloud, a file in development). */
+export async function putBytes(key, body, contentType) {
+  assertSafeKey(key);
+  if (usesS3()) {
+    await client().send(new PutObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key, Body: body, ContentType: contentType }));
+    return;
+  }
+  await putLocalFile(key, body);
+}
 export async function deleteObject(key) {
   assertSafeKey(key);
   if (usesS3()) {

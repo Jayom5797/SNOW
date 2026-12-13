@@ -149,3 +149,41 @@ describe("storyboardToScenes", () => {
     expect(new Set(ys).size).toBe(ys.length);
   });
 });
+
+describe("picture scenes (an image from the repository)", () => {
+  const ASSET = "5b1f0d6e-0000-4000-8000-0000000000aa";
+  const withPicture = (picture) => {
+    const input = good();
+    input.scenes.splice(2, 0, { layout: "picture", seconds: 4, lines: ["The logo, as shipped"], ...(picture ? { picture } : {}) });
+    return input;
+  };
+  it("accepts a picture scene with the image path and keeps it", () => {
+    const result = checkStoryboard(withPicture({ path: "assets/logo.png" }));
+    expect(result.ok).toBe(true);
+    expect(result.storyboard.scenes[2].picture).toEqual({ path: "assets/logo.png" });
+  });
+  it("needs a safe path", () => {
+    expect(checkStoryboard(withPicture(null)).problems.join(" ")).toMatch(/picture\.path/);
+    expect(checkStoryboard(withPicture({ path: "../secret.png" })).ok).toBe(false);
+    expect(checkStoryboard(withPicture({ path: "/etc/x.png" })).ok).toBe(false);
+  });
+  it("allows at most four picture scenes", () => {
+    const input = good();
+    const picture = { layout: "picture", seconds: 2, lines: ["x"], picture: { path: "a.png" } };
+    input.scenes.splice(1, 0, picture, picture, picture, picture, picture);
+    expect(checkStoryboard(input).problems.join(" ")).toMatch(/at most 4 picture scenes/);
+  });
+  it("lays the picture over a caption, and shows only the caption when there is no picture yet", () => {
+    const scene = checkStoryboard(withPicture({ path: "assets/logo.png" })).storyboard.scenes[2];
+    const layers = layersFor(scene, (path) => (path === "assets/logo.png" ? ASSET : null));
+    expect(layers[0]).toMatchObject({ kind: "image", asset: ASSET, x: 2500, w: 5000 });
+    expect(layers[1]).toMatchObject({ kind: "text", style: "pill" });
+    expect(layersFor(scene)).toHaveLength(1);
+  });
+  it("becomes a scene that the tour format accepts", () => {
+    const board_ = checkStoryboard(withPicture({ path: "assets/logo.png" })).storyboard;
+    const content = { schema: 2, scenes: storyboardToScenes(board_, [], { "assets/logo.png": ASSET }) };
+    expect(validateTour(content).ok).toBe(true);
+    expect(content.scenes[2].layers.some((layer) => layer.kind === "image" && layer.asset === ASSET)).toBe(true);
+  });
+});
