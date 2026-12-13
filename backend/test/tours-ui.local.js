@@ -97,7 +97,7 @@ try {
   await create.click();
   await page.waitForURL("**/tours/*");
   const tourId = page.url().split("/").pop();
-  await page.getByRole("heading", { name: "Scenes" }).waitFor();
+  await page.getByRole("heading", { name: "Scenes", exact: true }).waitFor();
   check("Creating a tour opens its editor", true);
   check("The editor shows the trimmed title", (await page.getByLabel("Tour name").inputValue()) === "Upload walkthrough");
   check("The editor names the repository and pinned commit", (await page.locator(".studio-top__meta").innerText()).includes(`tours-ui/demo-${run}`) && (await page.locator(".studio-top__meta code").innerText()) === "aaaaaaa");
@@ -161,7 +161,7 @@ try {
 
   // Persistence
   await page.reload();
-  await page.getByRole("heading", { name: "Scenes" }).waitFor();
+  await page.getByRole("heading", { name: "Scenes", exact: true }).waitFor();
   check("Scenes survive a reload", (await titles(page)).join("|") === "Report|Clean the rows");
 
   // Renaming the tour
@@ -179,7 +179,7 @@ try {
   const second = await context.newPage();
   watch(second);
   await second.goto(`${APP}/tours/${tourId}`);
-  await second.getByRole("heading", { name: "Scenes" }).waitFor();
+  await second.getByRole("heading", { name: "Scenes", exact: true }).waitFor();
   await second.getByLabel("Title of scene 2").fill("Clean rows (second tab)");
   await waitSaved(second);
   await page.getByLabel("Title of scene 1").fill("Report (first tab)");

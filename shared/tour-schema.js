@@ -234,7 +234,19 @@ function checkPresenter(value, path, errors) {
   }
   if (typeof value.mirror !== "boolean") errors.push({ path: `${path}.mirror`, message: "Mirror must be true or false." });
 }
-export const LAYER_KINDS = ["image", "text"];
+export const LAYER_KINDS = ["image", "text", "shape"];
+// A shape is a plain filled box or oval, for a band behind a title, a highlight block or a divider. Colours are names from the
+// product palette, never CSS, so a tour cannot carry a colour the design does not have. `h` is a tenth of a percent of the stage height.
+export const LAYER_SHAPES = ["rect", "ellipse"];
+export const LAYER_FILLS = ["flame", "ember", "cream", "ink", "panel"];
+// Slow drift on a picture or text for its whole time (a Ken Burns move): the size goes from `from` to `to` (percent) while the layer
+// shifts by `x` and `y` percent of its own size.
+export const DRIFT_LIMITS = { minScale: 100, maxScale: 250, maxShift: 30 };
+// A move of the whole scene picture (diagram and layers) over the scene: a slow push in, pull out or pan. `amount` is a percent.
+export const CAMERA_MOVES = ["push-in", "pull-out", "pan-left", "pan-right", "pan-up", "pan-down"];
+export const CAMERA_LIMITS = { min: 3, max: 40, defaultAmount: 12 };
+// How the words of the captions are drawn while they are spoken. Tour wide.
+export const CAPTION_STYLES = ["plain", "pop", "karaoke", "bold"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
 export const LAYER_TEXT_STYLES = ["plain", "card", "pill"];
 export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
@@ -257,14 +269,15 @@ function checkLayers(scene, path, errors) {
       if (!isObject(layer.animate)) errors.push({ path: `${at}.animate`, message: "Motion must be an object like { in: \"fade\", ms: 600 }." });
       else {
         const a = layer.animate;
-        checkKeys(a, ["in", "out", "ms", "ease", "text"], `${at}.animate`, errors);
+        checkKeys(a, ["in", "out", "ms", "ease", "text", "drift"], `${at}.animate`, errors);
+        if (a.drift !== undefined) checkDrift(a.drift, `${at}.animate.drift`, errors);
         for (const edge of ["in", "out"]) if (a[edge] !== undefined && !MOTION_PRESETS.includes(a[edge])) errors.push({ path: `${at}.animate.${edge}`, message: `The motion must be one of: ${MOTION_PRESETS.join(", ")}.` });
         if (a.ms !== undefined && (!isInt(a.ms) || a.ms < MOTION_LIMITS.minMs || a.ms > MOTION_LIMITS.maxMs)) errors.push({ path: `${at}.animate.ms`, message: `The motion time must be a whole number of milliseconds from ${MOTION_LIMITS.minMs} to ${MOTION_LIMITS.maxMs}.` });
         if (a.ease !== undefined && !MOTION_EASES.includes(a.ease)) errors.push({ path: `${at}.animate.ease`, message: `The easing must be one of: ${MOTION_EASES.join(", ")}.` });
         if (a.text !== undefined && (layer.kind !== "text" || !MOTION_TEXT_REVEALS.includes(a.text))) errors.push({ path: `${at}.animate.text`, message: `A text reveal is for text layers and is one of: ${MOTION_TEXT_REVEALS.join(", ")}.` });
       }
     }
-    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
+    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : layer.kind === "shape" ? [...LAYER_COMMON, "shape", "fill", "h"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
     checkKey(layer.key, `${at}.key`, "A layer key", keys, errors);
     for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {
       if (!isInt(layer[name]) || layer[name] < min || layer[name] > 10000) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "w" ? "width" : name} must be a whole number from ${min} to 10000.` });
@@ -278,6 +291,10 @@ function checkLayers(scene, path, errors) {
     if (layer.kind === "image") {
       if (typeof layer.asset !== "string" || !UUID.test(layer.asset)) errors.push({ path: `${at}.asset`, message: "An image layer needs the id of an uploaded image." });
       if (layer.alt !== undefined) checkText(layer.alt, `${at}.alt`, "The picture's description", { max: TOUR_LIMITS.layerAltLength }, errors);
+    } else if (layer.kind === "shape") {
+      if (!LAYER_SHAPES.includes(layer.shape)) errors.push({ path: `${at}.shape`, message: `The shape must be one of: ${LAYER_SHAPES.join(", ")}.` });
+      if (!LAYER_FILLS.includes(layer.fill)) errors.push({ path: `${at}.fill`, message: `The fill must be one of: ${LAYER_FILLS.join(", ")}.` });
+      if (!isInt(layer.h) || layer.h < 100 || layer.h > 10000) errors.push({ path: `${at}.h`, message: "A shape's height must be a whole number from 100 to 10000." });
     } else {
       checkText(layer.text, `${at}.text`, "The text", { min: 1, max: TOUR_LIMITS.layerTextLength }, errors);
       if (!LAYER_TEXT_SIZES.includes(layer.size)) errors.push({ path: `${at}.size`, message: `The text size must be one of: ${LAYER_TEXT_SIZES.join(", ")}.` });
@@ -286,13 +303,26 @@ function checkLayers(scene, path, errors) {
     }
   });
 }
+function checkDrift(value, path, errors) {
+  if (!isObject(value)) return errors.push({ path, message: "Drift must be an object like { from: 100, to: 125, x: 0, y: 0 }." });
+  checkKeys(value, ["from", "to", "x", "y"], path, errors);
+  for (const name of ["from", "to"]) if (!isInt(value[name]) || value[name] < DRIFT_LIMITS.minScale || value[name] > DRIFT_LIMITS.maxScale) errors.push({ path: path + "." + name, message: "The drift size must be a whole number from " + DRIFT_LIMITS.minScale + " to " + DRIFT_LIMITS.maxScale + " percent." });
+  for (const name of ["x", "y"]) if (value[name] !== undefined && (!isInt(value[name]) || Math.abs(value[name]) > DRIFT_LIMITS.maxShift)) errors.push({ path: path + "." + name, message: "The drift shift must be a whole number from -" + DRIFT_LIMITS.maxShift + " to " + DRIFT_LIMITS.maxShift + " percent." });
+}
+function checkCamera(value, path, errors) {
+  if (!isObject(value)) return errors.push({ path, message: "The camera move must be an object like { move: \"push-in\", amount: 12 }." });
+  checkKeys(value, ["move", "amount"], path, errors);
+  if (!CAMERA_MOVES.includes(value.move)) errors.push({ path: path + ".move", message: "The camera move must be one of: " + CAMERA_MOVES.join(", ") + "." });
+  if (value.amount !== undefined && (!isInt(value.amount) || value.amount < CAMERA_LIMITS.min || value.amount > CAMERA_LIMITS.max)) errors.push({ path: path + ".amount", message: "The camera move amount must be a whole number from " + CAMERA_LIMITS.min + " to " + CAMERA_LIMITS.max + " percent." });
+}
 function checkScene(scene, index, sceneKeys, errors, options) {
   const path = `scenes[${index}]`;
   if (!isObject(scene)) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice", "camera"], path, errors);
+  if (scene.camera !== undefined) checkCamera(scene.camera, `${path}.camera`, errors);
   // A made voice is always labelled: the narration of this scene was written by a speech service, not recorded by the creator.
   if (scene.voice !== undefined) {
     if (!isObject(scene.voice)) errors.push({ path: `${path}.voice`, message: "The voice label must be an object like { source: \"ai\", name: \"Joanna\" }." });
@@ -403,7 +433,8 @@ function checkScene(scene, index, sceneKeys, errors, options) {
 export function validateTour(content, options = {}) {
   const errors = [];
   if (!isObject(content)) return { ok: false, errors: [{ path: "", message: "A tour must be an object." }] };
-  checkKeys(content, ["schema", "scenes", "presenter", "transition"], "", errors);
+  checkKeys(content, ["schema", "scenes", "presenter", "transition", "caption_style"], "", errors);
+  if (content.caption_style !== undefined && !CAPTION_STYLES.includes(content.caption_style)) errors.push({ path: "caption_style", message: "The caption style must be one of: " + CAPTION_STYLES.join(", ") + "." });
   if (content.transition !== undefined) checkTransition(content.transition, "transition", errors);
   if (content.presenter !== undefined) checkPresenter(content.presenter, "presenter", errors);
   if (content.schema !== TOUR_SCHEMA_VERSION) errors.push({ path: "schema", message: `This tour uses format ${String(content.schema)}, and only format ${TOUR_SCHEMA_VERSION} is supported.` });

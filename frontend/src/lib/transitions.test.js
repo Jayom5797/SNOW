@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
-import { TRANSITION_TYPES, validateTour } from "../../../shared/tour-schema.js";
-import { DEFAULT_TRANSITION, TRANSITION_LABELS, enterKeyframes, playEnter, transitionOf, withTransition } from "./transitions.js";
+import { CAPTION_STYLES, TRANSITION_TYPES, validateTour } from "../../../shared/tour-schema.js";
+import { CAPTION_LABELS, DEFAULT_TRANSITION, TRANSITION_LABELS, enterKeyframes, playEnter, transitionOf, withCaptionStyle, withTransition } from "./transitions.js";
 
 const base = { schema: 2, scenes: [] };
 
@@ -68,5 +68,16 @@ describe("enterKeyframes and playEnter", () => {
     expect(playEnter(null, { type: "fade", ms: 500 })).toBeNull();
     expect(playEnter({}, { type: "fade", ms: 500 })).toBeNull();
     expect(animate).not.toHaveBeenCalled();
+  });
+});
+describe("caption styles", () => {
+  it("has a label for each style the schema allows", () => {
+    expect(Object.keys(CAPTION_LABELS).sort()).toEqual([...CAPTION_STYLES].sort());
+  });
+  it("stores plain as nothing, and the others by name", () => {
+    expect(withCaptionStyle({ ...base, caption_style: "pop" }, "plain")).toEqual(base);
+    expect(withCaptionStyle(base, "karaoke").caption_style).toBe("karaoke");
+    for (const style of CAPTION_STYLES) expect(validateTour(withCaptionStyle(base, style)).ok).toBe(true);
+    expect(validateTour({ ...base, caption_style: "neon" }).ok).toBe(false);
   });
 });

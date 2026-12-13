@@ -464,7 +464,7 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
                           {items.map((layer, i) => {
                             const from = Math.max(layer.start_ms ?? w.start, w.start);
                             const to = Math.min(layer.end_ms ?? w.end, w.end);
-                            const name = layer.kind === "image" ? layer.alt || "Picture" : layer.text;
+                            const name = layer.kind === "image" ? layer.alt || "Picture" : layer.kind === "shape" ? (layer.shape === "ellipse" ? "Oval" : "Box") : layer.text;
                             return (
                               <span key={layer.key} className="timeline__chip timeline__chip--media" data-testid="media-chip" data-kind={layer.kind} style={{ left: px(playedOffset(scene, from)), width: Math.max(px(playedOffset(scene, to) - playedOffset(scene, from)) - 1, 6), top: 2 + (i % 2) * 19, bottom: "auto", height: 17, lineHeight: "15px" }} title={`${layer.kind === "image" ? "Picture" : "Text"}: ${name}`}>
                                 {name}

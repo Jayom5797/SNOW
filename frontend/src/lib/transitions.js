@@ -61,3 +61,11 @@ export function playEnter(element, transition, { reduced = false } = {}) {
   if (!frames) return null;
   return element.animate(frames, { duration: transition.ms ?? TRANSITION_LIMITS.defaultMs, easing: "ease-out", fill: "none" });
 }
+
+export const CAPTION_LABELS = { plain: "Plain (the spoken word is lit)", pop: "Pop (the spoken word grows)", karaoke: "Karaoke (words stay lit once spoken)", bold: "Bold (large, underlined word)" };
+
+/** The caption style after a change in the studio. "plain" is stored as nothing, like a cut. */
+export function withCaptionStyle(content, style) {
+  const { caption_style: _old, ...rest } = content;
+  return !style || style === "plain" ? rest : { ...rest, caption_style: style };
+}

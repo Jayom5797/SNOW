@@ -3,6 +3,7 @@ import { playableRecording } from "../../lib/recordings.js";
 import DiagramPreview from "../tours/DiagramPreview.jsx";
 import PresenterFrame from "../tours/PresenterFrame.jsx";
 import StageLayers from "./StageLayers.jsx";
+import { cameraLook, cameraStyle } from "../../lib/motion.js";
 import { playWindow } from "../../lib/timeline.js";
 
 // The presenter's camera for the monitor. It has no sound (the timeline plays the narration) and follows the playhead:
@@ -58,7 +59,7 @@ export default function StageMonitor({ scene, diagram, layout, lit, ms, playing,
   return (
     <div className="monitor" data-testid="monitor">
       <div className="monitor__screen">
-        <PresenterFrame layout={layout} face={face} onFace={onFace}>
+        <PresenterFrame layout={layout} face={face} onFace={onFace} camera={cameraStyle(cameraLook(scene.camera, ms ?? 0, span.start, span.end))}>
           <StageLayers layers={layers} where="behind" urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
           <DiagramPreview diagram={diagram} highlight={lit} label={scene.title || "Scene"} quiet={layers.length > 0} />
           <StageLayers layers={layers} where="front" urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />

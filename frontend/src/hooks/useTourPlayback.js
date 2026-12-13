@@ -98,6 +98,7 @@ export default function useTourPlayback(tourId) {
       trim: scene.trim ?? null,
       cuts: scene.cuts ?? null,
       layers: scene.layers ?? [],
+      camera: scene.camera ?? null,
       durationMs: scene.recording ? null : (scene.duration_ms ?? null),
       recordingMs: scene.recording?.duration_ms ?? null,
       voice: scene.voice ?? null,
@@ -108,5 +109,5 @@ export default function useTourPlayback(tourId) {
   }, [state, media]);
 
   const transition = useMemo(() => transitionOf(state.content), [state.content]);
-  return { status: state.status, title: state.title, scenes, files: state.files, transition, loadMedia };
+  return { status: state.status, title: state.title, scenes, files: state.files, transition, captionStyle: state.content?.caption_style ?? "plain", loadMedia };
 }

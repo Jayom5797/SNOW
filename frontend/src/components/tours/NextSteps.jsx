@@ -5,6 +5,7 @@ import { findCuts } from "../../lib/pauses.js";
 import { addHighlight } from "../../lib/playback.js";
 import { playWindow } from "../../lib/timeline.js";
 import AgentPanel from "../agents/AgentPanel.jsx";
+import CameraPanel from "./CameraPanel.jsx";
 import TransitionPanel from "./TransitionPanel.jsx";
 import VoicePanel from "./VoicePanel.jsx";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
@@ -95,6 +96,7 @@ export default function NextSteps({ tourId, repositoryId, content, scene, diagra
         {scene && cards.length === 0 ? <li className="next-card"><span>This scene is ready.</span></li> : null}
       </ul>
       {scene ? <VoicePanel key={scene.key} tourId={tourId} scene={scene} onScene={change} disabled={disabled} /> : null}
+      {scene ? <CameraPanel key={`camera-${scene.key}`} scene={scene} change={change} disabled={disabled} /> : null}
       {content ? <TransitionPanel content={content} edit={edit} disabled={disabled} /> : null}
       {repositoryId ? <AgentPanel repositoryId={repositoryId} folded /> : null}
     </div>

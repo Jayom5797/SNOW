@@ -1,7 +1,7 @@
 // Motion on layers (task 43): how a picture or a line of text comes in and goes out. Everything here is a pure function of time,
 // so the player, the editor's preview and the video export (which asks for one exact moment at a time) draw the same picture.
 // A layer says what it wants as words and numbers (`animate`); this file turns them into a position, size, turn, blur and clip.
-import { MOTION_LIMITS } from "../../../shared/tour-schema.js";
+import { CAMERA_LIMITS, MOTION_LIMITS } from "../../../shared/tour-schema.js";
 
 export const DEFAULT_MOTION_MS = 600;
 const clamp01 = (value) => Math.min(Math.max(value, 0), 1);
@@ -51,7 +51,7 @@ function shape(preset, e, p) {
   }
 }
 
-const NEUTRAL = { opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, blur: 0, clipRight: 0, reveal: 1 };
+const NEUTRAL = { opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, blur: 0, clipRight: 0, reveal: 1, drift: null };
 
 /**
  * The look of one layer at time `ms`. `from` and `to` are when the layer shows (its start and end, or the scene's); with no
@@ -60,7 +60,7 @@ const NEUTRAL = { opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, blur: 0, clipRigh
  */
 export function layerMotion(layer, ms, from, to) {
   const a = layer.animate;
-  if (!a || (!a.in && !a.out && !a.text)) return { ...NEUTRAL };
+  if (!a || (!a.in && !a.out && !a.text && !a.drift)) return { ...NEUTRAL };
   const duration = Math.min(Math.max(a.ms ?? DEFAULT_MOTION_MS, MOTION_LIMITS.minMs), MOTION_LIMITS.maxMs);
   const ease = EASES[a.ease ?? "out"] ?? EASES.out;
   const out = { ...NEUTRAL };
@@ -84,6 +84,14 @@ export function layerMotion(layer, ms, from, to) {
   if (a.text) {
     // Words or letters appear one after another across the entrance, so a longer line takes the same time as a short one.
     out.reveal = clamp01((ms - from) / (duration * 1.5));
+  }
+  if (a.drift && Number.isFinite(to) && to > from) {
+    // A slow move for as long as the layer shows: the size and the place go from where they start to where they end.
+    const e = EASES.inout(clamp01((ms - from) / (to - from)));
+    const d = a.drift;
+    out.drift = { scale: (d.from + (d.to - d.from) * e) / 100, x: (d.x ?? 0) * e || 0, y: (d.y ?? 0) * e || 0 };
+  } else if (a.drift) {
+    out.drift = { scale: a.drift.from / 100, x: 0, y: 0 };
   }
   out.opacity = clamp01(out.opacity);
   return out;
@@ -111,6 +119,52 @@ export function motionStyle(look) {
   return style;
 }
 
+/** The CSS for a layer's slow drift, put on what is inside the layer (the picture or the text), so the layer's own box stays put. */
+export function driftStyle(look) {
+  if (!look?.drift) return undefined;
+  const { scale, x, y } = look.drift;
+  return { transform: `translate(${x}%, ${y}%) scale(${scale})`, transformOrigin: "center" };
+}
+/**
+ * A move of the whole scene picture over the scene. Returns { scale, x, y } (x and y in percent of the stage), or null for none.
+ * Pans zoom in a little first, by the amount, so the edge of the picture never shows.
+ */
+export function cameraLook(camera, ms, from, to) {
+  if (!camera?.move) return null;
+  const amount = camera.amount ?? CAMERA_LIMITS.defaultAmount;
+  const e = Number.isFinite(to) && to > from ? EASES.inout(clamp01((ms - from) / (to - from))) : 0;
+  const room = amount / 2;
+  const grown = 1 + amount / 100;
+  switch (camera.move) {
+    case "push-in":
+      return { scale: 1 + (amount / 100) * e, x: 0, y: 0 };
+    case "pull-out":
+      return { scale: grown - (amount / 100) * e, x: 0, y: 0 };
+    case "pan-left":
+      return { scale: grown, x: room - amount * e, y: 0 };
+    case "pan-right":
+      return { scale: grown, x: -room + amount * e, y: 0 };
+    case "pan-up":
+      return { scale: grown, x: 0, y: room - amount * e };
+    case "pan-down":
+      return { scale: grown, x: 0, y: -room + amount * e };
+    default:
+      return null;
+  }
+}
+export function cameraStyle(look) {
+  if (!look) return null;
+  return { transform: `translate(${look.x}%, ${look.y}%) scale(${look.scale})`, transformOrigin: "center" };
+}
+export const CAMERA_CHOICES = [
+  { id: "", label: "None" },
+  { id: "push-in", label: "Slow push in" },
+  { id: "pull-out", label: "Slow pull out" },
+  { id: "pan-left", label: "Pan left" },
+  { id: "pan-right", label: "Pan right" },
+  { id: "pan-up", label: "Pan up" },
+  { id: "pan-down", label: "Pan down" },
+];
 /** The ready-made looks the pickers offer, in the order people expect. */
 export const MOTION_CHOICES = [
   { id: "", label: "None" },

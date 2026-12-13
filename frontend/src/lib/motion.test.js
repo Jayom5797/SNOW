@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateTour } from "../../../shared/tour-schema.js";
-import { EASES, layerMotion, motionStyle, revealedText } from "./motion.js";
+import { EASES, cameraLook, cameraStyle, driftStyle, layerMotion, motionStyle, revealedText } from "./motion.js";
 
 const layer = (animate) => ({ key: "layer-1", kind: "text", text: "Hello brave new world", size: "large", style: "plain", x: 1000, y: 1000, w: 5000, ...(animate ? { animate } : {}) });
 
@@ -18,7 +18,7 @@ describe("easing", () => {
 
 describe("layerMotion", () => {
   it("is untouched when the layer has no motion", () => {
-    expect(layerMotion(layer(), 500, 0, 5000)).toEqual({ opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, blur: 0, clipRight: 0, reveal: 1 });
+    expect(layerMotion(layer(), 500, 0, 5000)).toEqual({ opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, blur: 0, clipRight: 0, reveal: 1, drift: null });
     expect(motionStyle(layerMotion(layer(), 500, 0, 5000))).toEqual({});
   });
   it("starts hidden and ends settled for every entrance", () => {
@@ -26,7 +26,7 @@ describe("layerMotion", () => {
       const start = layerMotion(layer({ in: preset, ms: 600 }), 0, 0, 5000);
       const done = layerMotion(layer({ in: preset, ms: 600 }), 600, 0, 5000);
       expect(start.opacity, preset).toBeLessThan(0.05);
-      expect(done, preset).toEqual({ opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, blur: 0, clipRight: 0, reveal: 1 });
+      expect(done, preset).toEqual({ opacity: 1, x: 0, y: 0, scale: 1, rotate: 0, blur: 0, clipRight: 0, reveal: 1, drift: null });
     }
     expect(layerMotion(layer({ in: "wipe", ms: 600 }), 0, 0, 5000).clipRight).toBe(100);
     expect(layerMotion(layer({ in: "wipe", ms: 600 }), 600, 0, 5000).clipRight).toBe(0);
@@ -101,5 +101,91 @@ describe("the tour format and motion", () => {
     expect(ok({ text: "word" }, "image")).toBe(false);
     expect(ok({ in: "fade", code: "alert(1)" })).toBe(false);
     expect(ok("fade")).toBe(false);
+  });
+});
+
+describe("slow drift", () => {
+  const drifting = (drift) => ({ key: "p", kind: "image", asset: "a", x: 0, y: 0, w: 3000, animate: { drift } });
+  it("starts at its first size, ends at its last, and passes through the middle", () => {
+    const l = drifting({ from: 100, to: 130, x: 6, y: -4 });
+    expect(layerMotion(l, 0, 0, 10000).drift).toEqual({ scale: 1, x: 0, y: 0 });
+    const mid = layerMotion(l, 5000, 0, 10000).drift;
+    expect(mid.scale).toBeCloseTo(1.15, 5);
+    expect(mid.x).toBeCloseTo(3, 5);
+    expect(mid.y).toBeCloseTo(-2, 5);
+    expect(layerMotion(l, 10000, 0, 10000).drift).toEqual({ scale: 1.3, x: 6, y: -4 });
+  });
+  it("never moves outside its start and end", () => {
+    const l = drifting({ from: 100, to: 120 });
+    expect(layerMotion(l, -500, 0, 1000).drift.scale).toBe(1);
+    expect(layerMotion(l, 9000, 0, 1000).drift.scale).toBeCloseTo(1.2, 5);
+  });
+  it("waits at its first size when the end is unknown", () => {
+    expect(layerMotion(drifting({ from: 110, to: 140 }), 4000, 0, Infinity).drift).toEqual({ scale: 1.1, x: 0, y: 0 });
+  });
+  it("is the same for the same moment, so the video export matches the player", () => {
+    const l = drifting({ from: 100, to: 125 });
+    expect(layerMotion(l, 3333, 0, 9000)).toEqual(layerMotion(l, 3333, 0, 9000));
+  });
+  it("is drawn on what is inside the layer, not its box", () => {
+    expect(driftStyle(layerMotion(drifting({ from: 100, to: 150 }), 10000, 0, 10000))).toEqual({ transform: "translate(0%, 0%) scale(1.5)", transformOrigin: "center" });
+    expect(driftStyle(layerMotion(layer(), 100, 0, 1000))).toBeUndefined();
+  });
+  it("may sit next to an entrance", () => {
+    const both = layerMotion({ ...drifting({ from: 100, to: 120 }), animate: { in: "fade", ms: 600, drift: { from: 100, to: 120 } } }, 300, 0, 6000);
+    expect(both.opacity).toBeCloseTo(0.5, 1);
+    expect(both.drift.scale).toBeGreaterThan(1);
+  });
+  it("is accepted by the schema, and refused outside its range", () => {
+    const scene = (animate) => ({ schema: 2, scenes: [{ key: "a", title: "t", notes: "", recording: null, diagram_id: null, highlights: [], layers: [{ key: "l", kind: "image", asset: "11111111-1111-1111-1111-111111111111", alt: "", x: 0, y: 0, w: 3000, animate }] }] });
+    expect(validateTour(scene({ drift: { from: 100, to: 130, x: 5, y: 0 } })).ok).toBe(true);
+    expect(validateTour(scene({ drift: { from: 50, to: 130 } })).ok).toBe(false);
+    expect(validateTour(scene({ drift: { from: 100, to: 400 } })).ok).toBe(false);
+    expect(validateTour(scene({ drift: { from: 100, to: 130, x: 99 } })).ok).toBe(false);
+    expect(validateTour(scene({ drift: { from: 100, to: 130, z: 1 } })).ok).toBe(false);
+    expect(validateTour(scene({ drift: 5 })).ok).toBe(false);
+  });
+});
+
+describe("camera moves", () => {
+  it("is nothing without a move", () => {
+    expect(cameraLook(null, 0, 0, 1000)).toBeNull();
+    expect(cameraStyle(null)).toBeNull();
+  });
+  it("pushes in from full size to a little bigger", () => {
+    expect(cameraLook({ move: "push-in", amount: 20 }, 0, 0, 1000).scale).toBe(1);
+    expect(cameraLook({ move: "push-in", amount: 20 }, 1000, 0, 1000).scale).toBeCloseTo(1.2, 5);
+  });
+  it("pulls out the other way", () => {
+    expect(cameraLook({ move: "pull-out", amount: 20 }, 0, 0, 1000).scale).toBeCloseTo(1.2, 5);
+    expect(cameraLook({ move: "pull-out", amount: 20 }, 1000, 0, 1000).scale).toBe(1);
+  });
+  it("pans across without ever showing the edge of the picture", () => {
+    for (const move of ["pan-left", "pan-right", "pan-up", "pan-down"]) {
+      for (const ms of [0, 250, 500, 750, 1000]) {
+        const look = cameraLook({ move, amount: 12 }, ms, 0, 1000);
+        // The picture is 12 percent bigger, so it can shift by at most 6 percent of the stage either way.
+        expect(Math.abs(look.x)).toBeLessThanOrEqual(6.0001);
+        expect(Math.abs(look.y)).toBeLessThanOrEqual(6.0001);
+        expect(look.scale).toBeCloseTo(1.12, 5);
+      }
+    }
+    expect(cameraLook({ move: "pan-left", amount: 12 }, 0, 0, 1000).x).toBeGreaterThan(0);
+    expect(cameraLook({ move: "pan-left", amount: 12 }, 1000, 0, 1000).x).toBeLessThan(0);
+  });
+  it("uses a default amount, and holds still when the length is unknown", () => {
+    expect(cameraLook({ move: "push-in" }, 500, 0, 1000).scale).toBeGreaterThan(1);
+    expect(cameraLook({ move: "push-in", amount: 20 }, 500, 0, Infinity).scale).toBe(1);
+  });
+  it("turns into one transform", () => {
+    expect(cameraStyle({ scale: 1.1, x: 2, y: -1 })).toEqual({ transform: "translate(2%, -1%) scale(1.1)", transformOrigin: "center" });
+  });
+  it("is accepted by the schema, and refused for an unknown move or amount", () => {
+    const tour = (camera) => ({ schema: 2, scenes: [{ key: "a", title: "t", notes: "", recording: null, diagram_id: null, highlights: [], camera }] });
+    expect(validateTour(tour({ move: "push-in", amount: 10 })).ok).toBe(true);
+    expect(validateTour(tour({ move: "spin" })).ok).toBe(false);
+    expect(validateTour(tour({ move: "push-in", amount: 1 })).ok).toBe(false);
+    expect(validateTour(tour({ move: "push-in", amount: 90 })).ok).toBe(false);
+    expect(validateTour(tour("push-in")).ok).toBe(false);
   });
 });

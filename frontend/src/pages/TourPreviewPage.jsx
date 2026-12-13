@@ -28,6 +28,7 @@ function Preview({ tourId }) {
         scenes={playback.scenes}
         files={playback.files}
         transition={playback.transition}
+        captionStyle={playback.captionStyle}
         onSceneShown={playback.loadMedia}
         pins={feedback.pins}
         chapters={params.get("chapters") === "1"}

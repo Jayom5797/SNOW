@@ -3,7 +3,7 @@
 // code: the creator decides later. Nothing here can publish, edit a tour, or touch another
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
-import { LAYOUTS, STORYBOARD_LIMITS, checkNarration, checkStoryboard } from "../../../shared/storyboard.js";
+import { LAYOUTS, LOOKS, STORYBOARD_LIMITS, checkNarration, checkStoryboard } from "../../../shared/storyboard.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
 
@@ -235,11 +235,13 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       description:
         `Propose ONE storyboard for a short video. ${STORYBOARD_LIMITS.minScenes} to ${STORYBOARD_LIMITS.maxScenes} scenes, ${STORYBOARD_LIMITS.maxTotalSeconds} seconds in total at most. Each scene has a layout: "title" (first scene only: a headline and an optional line under it), "statement" (a headline and up to 3 short lines), ` +
         `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
+        `Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}: "calm" for a thoughtful walk through (slow fades, gentle drift on pictures), "lively" for a normal explainer, "punchy" for a fast, energetic pitch (quick entrances, camera push, slide between scenes). Match it to the brief; if the brief says nothing, use "lively". ` +
         `Each scene also has a "narration": what the presenter says aloud over that scene, 1 to 3 plain sentences (at most ${STORYBOARD_LIMITS.narration} characters and about three words for every second the scene lasts). ` +
         "A proposal with a mistake is returned to you with what to fix.",
       schema: obj(
         {
           title: { type: "string" },
+          look: { type: "string", enum: LOOKS },
           scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, narration: { type: "string" }, diagram: diagramSchema, picture: obj({ path: { type: "string" } }, ["path"]) }, ["layout", "seconds", "lines"]) },
         },
         ["title", "scenes"],
@@ -267,7 +269,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         }
         if (problems.length > 0) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${problems.slice(0, 12).join("\n- ")}`);
         stored += 1;
-        await onProposal({ target: "scene", title: shape.storyboard.title.slice(0, 120), proposal: { kind: "storyboard", title: shape.storyboard.title, scenes } });
+        await onProposal({ target: "scene", title: shape.storyboard.title.slice(0, 120), proposal: { kind: "storyboard", title: shape.storyboard.title, look: shape.storyboard.look, scenes } });
         return `Saved the storyboard "${shape.storyboard.title}" for the creator to review (${scenes.length} scenes).`;
       },
     };

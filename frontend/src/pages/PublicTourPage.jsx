@@ -18,7 +18,7 @@ export default function PublicTourPage() {
     // ?render=1 shows only the stage, at a fixed size, for the video export tool (backend/scripts/export-tour.mjs).
     return (
       <div className="render-root">
-        {tour.status === "ready" ? <TourPlayer renderMode title={tour.published.title} tourKey={`render-${slug}`} scenes={tour.scenes} files={tour.files} transition={tour.transition} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} /> : <p role="status">{tour.status === "loading" ? "Loading" : "Unavailable"}</p>}
+        {tour.status === "ready" ? <TourPlayer renderMode title={tour.published.title} tourKey={`render-${slug}`} scenes={tour.scenes} files={tour.files} transition={tour.transition} captionStyle={tour.captionStyle} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} /> : <p role="status">{tour.status === "loading" ? "Loading" : "Unavailable"}</p>}
       </div>
     );
   }
@@ -46,7 +46,7 @@ export default function PublicTourPage() {
             <p className="public-tour__meta">
               Version {tour.published.version}, published {formatDate(tour.published.published_at)}. Made with <Link to="/">CodeTrail</Link>.
             </p>
-            <TourPlayer title={tour.published.title} tourKey={`published-${slug}`} scenes={tour.scenes} files={tour.files} transition={tour.transition} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} feedback={feedback} chapters={new URLSearchParams(window.location.search).get("chapters") === "1"} />
+            <TourPlayer title={tour.published.title} tourKey={`published-${slug}`} scenes={tour.scenes} files={tour.files} transition={tour.transition} captionStyle={tour.captionStyle} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} feedback={feedback} chapters={new URLSearchParams(window.location.search).get("chapters") === "1"} />
           </>
         ) : null}
       </main>

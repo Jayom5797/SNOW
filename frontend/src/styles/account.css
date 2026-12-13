@@ -1833,3 +1833,14 @@
 .guide-btn--primary { border-color: #fff4e4; background: #fff4e4; color: #151413; }
 .guide-btn--primary:hover:not(:disabled) { background: #ffe9cc; }
 .guide-btn--quiet { border-color: transparent; color: #b4aea3; text-decoration: underline; }
+/* Caption styles, set for the whole tour. "plain" is the default look above. None of them animates by CSS time in the video export,
+   which draws exact moments, so the word that is active at that moment is the only thing that decides the picture. */
+.player--render .cap-word { transition: none; }
+.player__caption[data-caption-style="pop"] .cap-word, .player__caption[data-caption-style="karaoke"] .cap-word, .player__caption[data-caption-style="bold"] .cap-word { display: inline-block; white-space: pre; }
+.player__caption[data-caption-style="pop"] .cap-word[data-active="true"] { transform: scale(1.22); color: var(--color-flame); }
+.player__caption[data-caption-style="karaoke"] .cap-word { opacity: 0.5; }
+.player__caption[data-caption-style="karaoke"] .cap-word[data-spoken="true"], .player__caption[data-caption-style="karaoke"] .cap-word[data-active="true"] { opacity: 1; color: var(--color-flame); }
+.player__caption[data-caption-style="bold"] { font-size: 22px; font-weight: 800; letter-spacing: 0.01em; }
+.player__caption[data-caption-style="bold"] .cap-word { opacity: 0.6; font-weight: 800; }
+.player__caption[data-caption-style="bold"] .cap-word[data-active="true"] { opacity: 1; color: #fff4e4; text-decoration: underline; text-decoration-color: var(--color-flame); text-decoration-thickness: 3px; text-underline-offset: 4px; }
+@media (max-width: 720px) { .player__caption[data-caption-style="bold"] { font-size: 17px; } }

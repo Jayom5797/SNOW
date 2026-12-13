@@ -1,5 +1,5 @@
-import { TRANSITION_LIMITS, TRANSITION_TYPES } from "../../../../shared/tour-schema.js";
-import { TRANSITION_LABELS, transitionOf, withTransition } from "../../lib/transitions.js";
+import { CAPTION_STYLES, TRANSITION_LIMITS, TRANSITION_TYPES } from "../../../../shared/tour-schema.js";
+import { CAPTION_LABELS, TRANSITION_LABELS, transitionOf, withCaptionStyle, withTransition } from "../../lib/transitions.js";
 
 /**
  * How one scene gives way to the next, for the whole tour. Goes through the tour's own edit, so Undo works. The preview, the shared
@@ -35,6 +35,14 @@ export default function TransitionPanel({ content, edit, disabled }) {
         </>
       ) : null}
       <p className="acct-note">The preview and the shared page show the next scene coming in. A video export blends the two scenes.</p>
+      <label htmlFor="caption-style">How the words of the captions are drawn</label>
+      <select id="caption-style" value={content.caption_style ?? "plain"} disabled={disabled} onChange={(event) => edit((tour) => withCaptionStyle(tour, event.target.value), "caption-style")}>
+        {CAPTION_STYLES.map((style) => (
+          <option key={style} value={style}>
+            {CAPTION_LABELS[style]}
+          </option>
+        ))}
+      </select>
     </section>
   );
 }

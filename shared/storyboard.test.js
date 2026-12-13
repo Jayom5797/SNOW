@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STORYBOARD_LIMITS, checkStoryboard, layersFor, storyboardToScenes } from "./storyboard.js";
+import { LOOKS, STORYBOARD_LIMITS, cameraFor, checkStoryboard, layersFor, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
 import { validateTour } from "./tour-schema.js";
 
 const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }], edges: [] };
@@ -185,5 +185,62 @@ describe("picture scenes (an image from the repository)", () => {
     const content = { schema: 2, scenes: storyboardToScenes(board_, [], { "assets/logo.png": ASSET }) };
     expect(validateTour(content).ok).toBe(true);
     expect(content.scenes[2].layers.some((layer) => layer.kind === "image" && layer.asset === ASSET)).toBe(true);
+  });
+});
+
+describe("the look of the whole video", () => {
+  const asTour = (look) => {
+    const checked = checkStoryboard({ ...good(), look });
+    expect(checked.ok).toBe(true);
+    return { schema: 2, scenes: storyboardToScenes(checked.storyboard, [], {}), ...tourSettingsFor(checked.storyboard.look) };
+  };
+  it("is lively when the model says nothing, and refuses a word it does not know", () => {
+    expect(checkStoryboard(good()).storyboard.look).toBe("lively");
+    const bad = checkStoryboard({ ...good(), look: "wild" });
+    expect(bad.ok).toBe(false);
+    expect(bad.problems.join(" ")).toMatch(/look must be one of calm, lively, punchy/);
+  });
+  it("makes a valid tour for each look", () => {
+    for (const look of LOOKS) expect(validateTour(asTour(look)).errors).toEqual([]);
+  });
+  it("lively is the base: no camera, no transition, the layers as they were", () => {
+    const tour = asTour("lively");
+    expect(tour.scenes.every((scene) => scene.camera === undefined)).toBe(true);
+    expect(tour.transition).toBeUndefined();
+    expect(tourSettingsFor("lively")).toEqual({});
+  });
+  it("calm fades everything in slowly, and sets a fade between scenes", () => {
+    const tour = asTour("calm");
+    const entrances = tour.scenes.flatMap((scene) => scene.layers.map((layer) => layer.animate));
+    expect(entrances.length).toBeGreaterThan(0);
+    expect(entrances.every((a) => a.in === "fade" && a.ms === 1000)).toBe(true);
+    expect(tour.transition).toEqual({ type: "fade", ms: 700 });
+  });
+  it("punchy is quick, overshoots, pushes the camera in, and slides between scenes", () => {
+    const tour = asTour("punchy");
+    const entrances = tour.scenes.flatMap((scene) => scene.layers.map((layer) => layer.animate));
+    expect(entrances.every((a) => a.ms === 450 && a.ease === "back")).toBe(true);
+    expect(tour.scenes[0].camera).toEqual({ move: "push-in", amount: 12 });
+    expect(tour.scenes.at(-1).camera).toBeUndefined();
+    expect(tour.transition.type).toBe("slide");
+    expect(tour.caption_style).toBe("pop");
+  });
+  it("brings lines in sooner for punchy and later for calm", () => {
+    const scene = { layout: "statement", seconds: 6, lines: ["One", "Two", "Three"] };
+    const startOf = (look) => layersFor(scene, () => null, look).map((layer) => layer.start_ms ?? 0);
+    const base = startOf("lively");
+    expect(startOf("punchy").every((at, i) => at <= base[i])).toBe(true);
+    expect(startOf("calm").every((at, i) => at >= base[i])).toBe(true);
+  });
+  it("lets a repository picture drift, more for punchy than for calm", () => {
+    const scene = { layout: "picture", seconds: 6, lines: ["The logo"], picture: { path: "logo.png" } };
+    const drift = (look) => layersFor(scene, () => "11111111-1111-1111-1111-111111111111", look).find((layer) => layer.kind === "image").animate.drift;
+    expect(drift("lively")).toBeUndefined();
+    expect(drift("calm").to).toBeLessThan(drift("punchy").to);
+  });
+  it("camera moves only where the look wants them", () => {
+    expect(cameraFor({ layout: "diagram" }, "calm")).toEqual({ move: "push-in", amount: 6 });
+    expect(cameraFor({ layout: "title" }, "calm")).toBeNull();
+    expect(cameraFor({ layout: "title" }, "lively")).toBeNull();
   });
 });

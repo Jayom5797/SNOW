@@ -16,7 +16,7 @@ import { faceFilterFor, lightLayers } from "../../lib/light.js";
 
 const STEP = 100; // a tenth of a percent of the stage times 100: one percent per arrow key press
 
-export default function PresenterFrame({ layout, face = null, onFace = null, children }) {
+export default function PresenterFrame({ layout, face = null, onFace = null, camera = null, children }) {
   const stage = useRef(null);
   const frame = useRef(null);
   const [drag, setDrag] = useState(null);
@@ -79,7 +79,15 @@ export default function PresenterFrame({ layout, face = null, onFace = null, chi
 
   return (
     <div ref={stage} className={`stage ${side && face ? "stage--side" : "stage--overlay"}`}>
-      <div className="stage__diagram">{children}</div>
+      <div className="stage__diagram" data-camera={camera ? "" : undefined}>
+        {camera ? (
+          <div className="stage__camera" style={camera} data-testid="stage-camera">
+            {children}
+          </div>
+        ) : (
+          children
+        )}
+      </div>
       {face ? (
         <div
           ref={frame}

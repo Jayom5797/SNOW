@@ -86,7 +86,7 @@ describe("transitions between scenes", () => {
   it("names the ffmpeg effect for each kind, and none for a plain cut", () => {
     expect(TRANSITIONS.cut).toBeNull();
     expect(TRANSITIONS.fade).toBe("fade");
-    expect(Object.keys(TRANSITIONS)).toEqual(["cut", "fade", "dissolve", "slide", "wipe"]);
+    expect(Object.keys(TRANSITIONS)).toEqual(["cut", "fade", "dissolve", "slide", "wipe", "zoom"]);
   });
   it("lasts a whole number of frames, at least one", () => {
     expect(transitionLength(500, 24)).toEqual({ frames: 12, ms: 500 });
