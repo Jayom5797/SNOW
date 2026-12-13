@@ -33,3 +33,8 @@ sample/
 
 # Copied from node_modules by the vite config (frontend/vite.config.js)
 frontend/public/mediapipe/wasm/
+
+# Libraries.dev Mood recognition: its licence forbids putting the kit or the model in a public repository
+frontend/src/mood-recognition/
+MoodRecognition*.zip
+MoodRecognition*.json
