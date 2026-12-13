@@ -121,8 +121,8 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
   // A made voice speaks about 2.5 words a second and the scene lasts as long as the voice, so for a short video the words are the length.
   if (maxSeconds) {
     const spoken = scenes.reduce((sum, scene) => sum + (scene.narration ? scene.narration.split(" ").length : 0), 0);
-    const room = Math.round(maxSeconds * 2.5);
-    if (spoken > room) problems.push(`The narration adds up to ${spoken} words, but a ${maxSeconds} second video can hold about ${room}. Shorten every narration to a few words.`);
+    const room = Math.ceil(maxSeconds * 3);
+    if (spoken > room) problems.push(`The narration adds up to ${spoken} words, but a ${maxSeconds} second video can hold about ${room}. Cut at least ${spoken - room} ${spoken - room === 1 ? "word" : "words"} from the narration, from the longest scene first.`);
   }
   if (total > limit) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${limit} seconds or less.`);
   if (problems.length > 0) return { ok: false, problems };

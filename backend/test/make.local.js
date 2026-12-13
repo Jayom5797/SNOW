@@ -319,6 +319,13 @@ try {
   await page.getByTestId("make-ready").getByRole("link", { name: "Watch it" }).click();
   await page.getByTestId("player").waitFor();
   check("Watching it plays the video as one piece, labelled as AI", (await page.getByTestId("player-edit").count()) === 1 && (await page.getByTestId("voice-label").count()) === 1);
+  // A helper that gave up says why ---------------------------------------------------------------------------------------------------------
+  const gaveUp = await seedRun({ goal: "A brief the helper could not satisfy", withPlan: false });
+  must(await service.from("agent_runs").update({ status: "stopped", stop_reason: "stuck", error: "The agent kept sending answers that failed the checks, so the run was stopped early." }).eq("id", gaveUp.agentRun.id), "stop the run");
+  await page.goto(`${APP}/make/${gaveUp.job.id}`);
+  await page.getByTestId("make-status").waitFor();
+  const gaveUpText = await page.getByTestId("make-status").innerText();
+  check("A run the helper gave up on says why, and does not claim it finished", /stopped before it had a plan/.test(gaveUpText) && /failed the checks/.test(gaveUpText) && !/finished without a plan/.test(gaveUpText), gaveUpText);
   // Rejecting, after asking ---------------------------------------------------------------------------------------------------------------
   const toReject = await seedRun({ goal: "A plan to reject" });
   await page.goto(`${APP}/make/${toReject.job.id}`);
