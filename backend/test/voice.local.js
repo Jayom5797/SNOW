@@ -109,6 +109,9 @@ try {
   check("The file is stored under the owner and the recording id", existsSync(join(STORAGE, "recordings", user.id, made.recording.id)) && readFileSync(join(STORAGE, "recordings", user.id, made.recording.id)).length === row.size_bytes);
   const transcript = must(await service.from("transcripts").select("engine,words,segments").eq("recording_id", made.recording.id).single(), "transcript");
   check("A transcript came with it, word for word from the script", transcript.words.map((word) => word.w).join(" ").replace(/[.,]/g, "") === SCRIPT.replace(/[.,]/g, "") && transcript.segments.length === 2 && transcript.engine === "local-test");
+  // The real service writes engine "polly-neural"; the stand-in writes "local-test". The database must accept the real value too (the first real run failed here).
+  const engineChange = await service.from("transcripts").update({ engine: "polly-neural" }).eq("recording_id", made.recording.id).select("engine");
+  check("The database accepts the engine the real speech service writes", !engineChange.error && engineChange.data?.[0]?.engine === "polly-neural", engineChange.error?.message ?? "");
   check("The panel now says an AI voice reads the scene", /read by an AI voice \(Kajal\)/.test(await page.getByTestId("voice-source").innerText()));
   check("The button offers to make it again", (await panel.getByRole("button", { name: "Make the voice again" }).count()) === 1);
 
