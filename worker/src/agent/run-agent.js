@@ -3,7 +3,7 @@
 import { must } from "../data.js";
 import { JobCancelled } from "../import-repo.js";
 import { UserError } from "../limits.js";
-import { MODEL_ID } from "./bedrock.js";
+import { MODEL_ID, STORYBOARD_MODEL_ID } from "./bedrock.js";
 import { DEFAULT_LIMITS, estimateCost, runAgentLoop } from "./loop.js";
 import { chatSystemPrompt, storyboardSystemPrompt, tourBuilderSystemPrompt } from "./prompts.js";
 import { createTourBuilderTools } from "./tools.js";
@@ -11,7 +11,7 @@ import { createTourBuilderTools } from "./tools.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const GOAL_MAX = 500;
 export const STORYBOARD_GOAL_MAX = 800;
-export const STORYBOARD_MAX_TOKENS = 300_000;
+export const STORYBOARD_MAX_TOKENS = 500_000;
 const STATUS_FOR = { finished: "succeeded", step_limit: "stopped", token_limit: "stopped", time_limit: "stopped", stuck: "stopped", cancelled: "cancelled", error: "failed" };
 const STOP_SENTENCE = {
   step_limit: "The agent used all of its steps before it finished.",
@@ -46,13 +46,14 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   const snapshot = must(await client.from("snapshots").select("id,file_count").eq("repository_id", repositoryId).eq("owner_id", job.owner_id).eq("status", "ready").order("completed_at", { ascending: false }).limit(1).maybeSingle(), "load snapshot");
   if (!snapshot) throw new UserError("That repository has no finished import yet.");
 
-  // A video plan reads more and may need a second try, so it gets a larger allowance than a single diagram: about 35 cents at most.
-  const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 24 } : {};
+  const modelId = mode === "storyboard" ? STORYBOARD_MODEL_ID : MODEL_ID;
+  // A video plan reads more and may need a second try, so it gets a larger allowance than a single diagram: and a stronger model, so a plan costs about 50 cents to $1.50.
+  const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 36 } : {};
   const effective = { ...DEFAULT_LIMITS, ...allowance, ...limits };
   const run = must(
     await client
       .from("agent_runs")
-      .insert({ owner_id: job.owner_id, job_id: job.id, agent, repository_id: repository.id, snapshot_id: snapshot.id, goal, model: MODEL_ID, limits: effective })
+      .insert({ owner_id: job.owner_id, job_id: job.id, agent, repository_id: repository.id, snapshot_id: snapshot.id, goal, model: modelId, limits: effective })
       .select("id")
       .single(),
     "create the run",
@@ -80,7 +81,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   await report(5, mode === "storyboard" ? "The storyboard writer is reading the code" : mode === "chat" ? "Looking for the answer in the code" : "The Tour Builder is reading the code");
   const result = await runAgentLoop({
     converse: bedrock,
-    model: MODEL_ID,
+    model: modelId,
     system: (mode === "storyboard" ? storyboardSystemPrompt : mode === "chat" ? chatSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0, seconds: mode === "storyboard" ? maxSeconds : null }),
     goal,
     tools,
@@ -136,7 +137,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     step_count: result.steps,
     input_tokens: result.inputTokens,
     output_tokens: result.outputTokens,
-    cost_estimate: estimateCost(MODEL_ID, result.inputTokens, result.outputTokens),
+    cost_estimate: estimateCost(modelId, result.inputTokens, result.outputTokens),
     summary: clip(result.text, 4000) || null,
     error: result.error ? clip(result.error, 500) : note,
     finished_at: new Date().toISOString(),

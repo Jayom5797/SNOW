@@ -60,6 +60,11 @@ export default function usePublishedTour(slug) {
     [state.published, slug],
   );
 
+  // The whole video is made ready at once: every scene's narration is looked up as soon as the page opens, so no scene waits for its
+  // turn and the scenes play as one video.
+  useEffect(() => {
+    (state.published?.content.tour.scenes ?? []).forEach((_, index) => loadMedia(index));
+  }, [loadMedia, state.published]);
   const built = useMemo(() => {
     const content = state.published?.content;
     if (!content) return { scenes: [], files: new Map(), transition: transitionOf(null), captionStyle: "plain" };

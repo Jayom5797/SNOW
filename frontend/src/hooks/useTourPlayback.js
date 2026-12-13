@@ -86,6 +86,11 @@ export default function useTourPlayback(tourId) {
     [state.content],
   );
 
+  // The whole video is made ready at once: every scene's narration is looked up as soon as the tour opens, so no scene waits for its
+  // turn and the scenes play as one video. (A scene that was already asked for is not asked again.)
+  useEffect(() => {
+    (state.content?.scenes ?? []).forEach((_, index) => loadMedia(index));
+  }, [loadMedia, state.content]);
   const scenes = useMemo(() => {
     if (!state.content) return [];
     return state.content.scenes.map((scene) => ({
