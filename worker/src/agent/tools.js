@@ -3,7 +3,7 @@
 // code: the creator decides later. Nothing here can publish, edit a tour, or touch another
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
-import { LAYOUTS, STORYBOARD_LIMITS, checkStoryboard } from "../../../shared/storyboard.js";
+import { LAYOUTS, STORYBOARD_LIMITS, checkNarration, checkStoryboard } from "../../../shared/storyboard.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
 
@@ -77,8 +77,15 @@ export function validateDiagramProposal(input, { hasFile, linesOf }) {
     const label = typeof edge.label === "string" ? edge.label.trim().slice(0, 80) : "";
     cleanEdges.push(label ? { from, to, label } : { from, to });
   });
+  // An optional script: the words a presenter would say over the diagram.
+  let script = "";
+  if (input?.script !== undefined && input.script !== null && input.script !== "") {
+    const checked = checkNarration(input.script, "script");
+    problems.push(...checked.problems);
+    script = checked.text;
+  }
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, proposal: { name, nodes: cleanNodes, edges: cleanEdges } };
+  return { ok: true, proposal: { name, nodes: cleanNodes, edges: cleanEdges, ...(script ? { script } : {}) } };
 }
 
 const obj = (properties, required = []) => ({ type: "object", properties, required });
@@ -166,10 +173,11 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       name: "propose_diagram",
       description:
         `Propose one diagram for the creator to review. ${LIMITS.minNodes} to ${LIMITS.maxNodes} nodes. Every node needs 1 to ${LIMITS.maxNodeReferences} references: a file path, a line range of at most 80 lines, and a quote: ONE short line (under 120 characters) copied exactly from those lines, without the line numbers that read_file_range shows. Only cite files you have read. ` +
-        "Edges connect node ids. You can propose up to 3 diagrams. A proposal with a mistake is returned to you with what to fix.",
+        "Edges connect node ids. You can propose up to 3 diagrams. A proposal with a mistake is returned to you with what to fix. An optional \"script\" is what a presenter says aloud over the diagram: 2 to 4 plain spoken sentences, at most 600 characters, no dashes as punctuation and no file paths.",
       schema: obj(
         {
           name: { type: "string" },
+          script: { type: "string" },
           nodes: { type: "array", items: obj({ id: { type: "string" }, label: { type: "string" }, references: { type: "array", items: obj({ path: { type: "string" }, start_line: { type: "integer" }, end_line: { type: "integer" }, quote: { type: "string" }, symbol: { type: "string" } }, ["path", "start_line", "end_line", "quote"]) } }, ["id", "label", "references"]) },
           edges: { type: "array", items: obj({ from: { type: "string" }, to: { type: "string" }, label: { type: "string" } }, ["from", "to"]) },
         },

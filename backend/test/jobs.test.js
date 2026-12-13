@@ -60,7 +60,16 @@ describe("POST /api/jobs run_agent", () => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "a".repeat(600) });
     expect(r.body.error ?? "").not.toMatch(/1 to (500|800)/);
   });
-  it.each(["video", "diagram", 5, null])("rejects the run mode %s", async (mode) => {
+  it.each(["", "   ", undefined, 7, "a".repeat(501)])("rejects the chat question %s", async (goal) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "chat", repositoryId, goal });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/1 to 500/);
+  });
+  it("accepts chat as a run mode (a 500 character question goes on to the database)", async () => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "chat", repositoryId, goal: "How does an upload get cleaned?" });
+    expect(r.body.error ?? "").not.toMatch(/run isn.t supported/);
+  });
+  it.each(["video", "diagram", "storyboards", 5, null])("rejects the run mode %s", async (mode) => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode, repositoryId, goal: "x" });
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/run isn.t supported/);

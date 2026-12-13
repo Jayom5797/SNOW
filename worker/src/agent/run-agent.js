@@ -5,7 +5,7 @@ import { JobCancelled } from "../import-repo.js";
 import { UserError } from "../limits.js";
 import { MODEL_ID } from "./bedrock.js";
 import { DEFAULT_LIMITS, estimateCost, runAgentLoop } from "./loop.js";
-import { storyboardSystemPrompt, tourBuilderSystemPrompt } from "./prompts.js";
+import { chatSystemPrompt, storyboardSystemPrompt, tourBuilderSystemPrompt } from "./prompts.js";
 import { createTourBuilderTools } from "./tools.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -29,7 +29,8 @@ const NOT_SAVED = "[This text was not saved: the data service's firewall refused
 export async function runAgent({ client, storage, job, report, bedrock, limits = {} }) {
   const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode } = job.input ?? {};
   if (agent !== "tour_builder") throw new UserError("That kind of agent isn't available yet.");
-  const mode = rawMode === "storyboard" ? "storyboard" : "diagram";
+  // "chat" is a diagram run with a shorter brief, one diagram, and a script to say over it.
+  const mode = rawMode === "storyboard" ? "storyboard" : rawMode === "chat" ? "chat" : "diagram";
   const goalMax = mode === "storyboard" ? STORYBOARD_GOAL_MAX : GOAL_MAX;
   const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
   if (!goal || goal.length > goalMax) throw new UserError(mode === "storyboard" ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.`);
@@ -58,7 +59,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     client,
     storage,
     snapshotId: snapshot.id,
-    mode,
+    mode: mode === "chat" ? "diagram" : mode,
     onProposal: async ({ target, title, proposal }) => {
       const saved = await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target, title, proposal });
       // A refusal goes back to the agent as a tool error, so it can propose again in plainer words.
@@ -68,11 +69,11 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     },
   });
 
-  await report(5, mode === "storyboard" ? "The storyboard writer is reading the code" : "The Tour Builder is reading the code");
+  await report(5, mode === "storyboard" ? "The storyboard writer is reading the code" : mode === "chat" ? "Looking for the answer in the code" : "The Tour Builder is reading the code");
   const result = await runAgentLoop({
     converse: bedrock,
     model: MODEL_ID,
-    system: (mode === "storyboard" ? storyboardSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0 }),
+    system: (mode === "storyboard" ? storyboardSystemPrompt : mode === "chat" ? chatSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0 }),
     goal,
     tools,
     limits,

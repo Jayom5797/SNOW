@@ -133,7 +133,7 @@ async function startTranscription(request, response) {
 }
 
 const MAX_ACTIVE_AGENT_RUNS = 1;
-const MAX_AGENT_RUNS_PER_DAY = 10;
+const MAX_AGENT_RUNS_PER_DAY = 30;
 const AGENT_GOAL_MAX = 500;
 const STORYBOARD_GOAL_MAX = 800;
 const AGENTS = ["tour_builder"];
@@ -143,7 +143,7 @@ const AGENTS = ["tour_builder"];
 async function startAgent(request, response) {
   const { agent, repositoryId, goal: rawGoal, mode } = request.body ?? {};
   const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
-  if (mode !== undefined && mode !== "storyboard") {
+  if (mode !== undefined && mode !== "storyboard" && mode !== "chat") {
     response.status(400).json({ error: "That kind of agent run isn't supported." });
     return;
   }
@@ -194,7 +194,7 @@ async function startAgent(request, response) {
     response.status(429).json({ error: `You've started ${MAX_AGENT_RUNS_PER_DAY} agent runs today, which is the daily limit. Try again tomorrow.` });
     return;
   }
-  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(mode === "storyboard" ? { mode } : {}) } }).select("id").single();
+  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(mode === "storyboard" || mode === "chat" ? { mode } : {}) } }).select("id").single();
   if (created.error) return sendDataError(response, created.error);
   const jobId = created.data.id;
   try {

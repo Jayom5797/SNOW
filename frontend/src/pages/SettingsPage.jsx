@@ -7,6 +7,8 @@ import { notifySessionChanged } from "../hooks/useSession.js";
 import { describeDevice, formatDate } from "../lib/account.js";
 import { describeAuthError } from "../lib/authErrors.js";
 import { backend } from "../lib/backend.js";
+import { moodAvailable } from "../components/mood/MoodGate.jsx";
+import { SETTING_KEY, isOn } from "../lib/moodHelp.js";
 
 const MIN_PASSWORD = 10;
 const MAX_PASSWORD = 128;
@@ -249,6 +251,30 @@ function SessionsSection() {
   );
 }
 
+// Offer help when the pointer suggests someone is stuck. Off until chosen, and only here when the mood reader is part of this build.
+function HelpSection() {
+  const [on, setOn] = useState(() => isOn(window.localStorage));
+  if (!moodAvailable) return null;
+  return (
+    <section className="acct-section" aria-labelledby="help-title" data-testid="mood-setting">
+      <h2 id="help-title">Help when you seem stuck</h2>
+      <label className="voice-choice__option">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(event) => {
+            window.localStorage.setItem(SETTING_KEY, event.target.checked ? "on" : "off");
+            setOn(event.target.checked);
+          }}
+        />
+        <span>
+          <strong>Offer a hint in the studio when I seem frustrated, confused or lost</strong>
+          <small>It reads how the pointer moves and where you press, on this device only. It never reads what you type, keeps nothing between visits and sends nothing anywhere. A hint is small and you can say Not now. It takes effect the next time you open the studio. Not for use at work or in school or training in the European Union.</small>
+        </span>
+      </label>
+    </section>
+  );
+}
 export default function SettingsPage() {
   return (
     <AccountLayout title="Settings" intro="Change how your account looks and how it signs in.">
@@ -256,6 +282,7 @@ export default function SettingsPage() {
         <div className="acct-sections">
           <NameSection user={user} />
           <PasswordSection />
+          <HelpSection />
           <SessionsSection />
         </div>
       )}

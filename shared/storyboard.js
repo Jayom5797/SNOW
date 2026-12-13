@@ -40,6 +40,19 @@ const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const clean = (value) => String(value ?? "").replace(CONTROL, "").replace(/\s+/g, " ").trim();
 
 /**
+ * Checks words that are to be said aloud (a scene's narration, a chat answer's script). Returns the cleaned text and the problems found.
+ * The same writing rules as the storyboard: no dashes as punctuation, no file path read aloud, a limit on length.
+ */
+export function checkNarration(value, where = "the script") {
+  const text = clean(value);
+  const problems = [];
+  if (text.length > STORYBOARD_LIMITS.narration) problems.push(`${where} is at most ${STORYBOARD_LIMITS.narration} characters (it has ${text.length}). Shorten it.`);
+  if (DASHES.test(text)) problems.push(`${where}: do not use dashes as punctuation. Use a comma or a full stop.`);
+  if (FILE_PATH.test(text)) problems.push(`${where}: do not read a file path aloud. Say what the code does in words.`);
+  return { text, problems };
+}
+
+/**
  * Checks the shape of a storyboard. Diagrams inside it are only checked for being there: the worker checks
  * their code references against the repository.
  * @returns {{ok: true, storyboard: object} | {ok: false, problems: string[]}}
