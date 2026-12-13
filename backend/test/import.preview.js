@@ -196,7 +196,7 @@ try {
   await page.getByLabel("Title", { exact: true }).fill("How an uploaded CSV becomes a report");
   await page.getByRole("button", { name: "Create tour" }).click();
   await page.waitForURL("**/tours/*");
-  await page.getByRole("heading", { name: "Scenes" }).waitFor();
+  await page.getByRole("heading", { name: "Scenes", exact: true }).waitFor();
   check("A tour is created on an imported repository and its editor opens", (await page.locator(".studio-top__meta code").innerText()) === "793804a");
   await page.getByRole("button", { name: "Add a scene" }).click();
   await page.keyboard.type("Upload the CSV");
@@ -204,7 +204,7 @@ try {
   await page.keyboard.type("Clean the rows");
   await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
   await page.reload();
-  await page.getByRole("heading", { name: "Scenes" }).waitFor();
+  await page.getByRole("heading", { name: "Scenes", exact: true }).waitFor();
   check("Scenes are saved to the real backend and survive a reload", (await page.locator(".scene-row__main input").evaluateAll((inputs) => inputs.map((input) => input.value))).join("|") === "Upload the CSV|Clean the rows");
   // Diagram library: draw one diagram for scene 1, point a node at real code, reuse it in scene 2.
   await page.getByRole("link", { name: "Choose the diagram of Upload the CSV" }).click();

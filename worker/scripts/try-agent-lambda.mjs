@@ -51,7 +51,7 @@ try {
       console.log(`   script: ${s.proposal.script ?? "(none)"}`);
       continue;
     }
-    console.log(`storyboard: ${s.proposal.title} (${s.proposal.scenes.length} scenes)`);
+    console.log(`storyboard: ${s.proposal.title} (${s.proposal.scenes.length} scenes, look: ${s.proposal.look ?? "none"})`);
     for (const scene of s.proposal.scenes) console.log(`   ${scene.layout} ${scene.seconds}s: ${scene.lines.join(" | ")}\n      says: ${scene.narration ?? "(no narration)"}`);
   }
 } finally {
