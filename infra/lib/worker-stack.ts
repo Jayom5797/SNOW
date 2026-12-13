@@ -79,6 +79,8 @@ export class WorkerStack extends Stack {
         CT_WASM_DIR: "/var/task",
         // The model the agents use. Claude Haiku 4.5 through the US inference profile (see the policy below).
         AGENT_MODEL_ID: "us.anthropic.claude-haiku-4-5-20251001-v1:0",
+      // Video plans use Claude Sonnet 4.6: it keeps many rules at once better than Haiku, at about three times the price per token.
+      STORYBOARD_MODEL_ID: "us.anthropic.claude-sonnet-4-6",
       },
       // A failed run is retried once by Lambda; S3 events are delivered asynchronously.
       retryAttempts: 1,
@@ -113,6 +115,11 @@ export class WorkerStack extends Stack {
           "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
           "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
           "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
+          // Claude Sonnet 4.6 for video plans: the US profile and the model in each Region it can route to.
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/us.anthropic.claude-sonnet-4-6`,
+          "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-6",
+          "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-sonnet-4-6",
+          "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-sonnet-4-6",
         ],
       }),
     );

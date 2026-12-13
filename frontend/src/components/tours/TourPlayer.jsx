@@ -18,6 +18,7 @@ import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
 import PresenterFrame from "./PresenterFrame.jsx";
 import { cameraLook, cameraStyle } from "../../lib/motion.js";
+import { upcomingMedia } from "../../lib/preload.js";
 import { playEnter } from "../../lib/transitions.js";
 
 const SKIP_MS = 5000;
@@ -61,6 +62,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const wantPlay = useRef(autoPlay);
   const finished = useRef(onFinished);
   const lastSignal = useRef(0);
+  const upcoming = useMemo(() => upcomingMedia(scenes, index), [scenes, index]);
   finished.current = onFinished;
   const compact = useCompact();
   const opener = useRef(null);
@@ -372,6 +374,11 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
           </div>
           {scene.voice ? <p className="acct-note" data-testid="voice-label">The voice in this scene is made by AI ({scene.voice.name}).</p> : null}
           {hasMedia && media.kind === "audio" ? <audio key={`${scene.key}-${media.url}`} ref={setElement} src={media.url} preload="auto" /> : null}
+          {!renderMode && upcoming.length > 0 ? (
+            <div hidden aria-hidden="true" data-testid="preload">
+              {upcoming.map((item) => (item.kind === "video" ? <video key={item.url} src={item.url} preload="auto" muted playsInline /> : <audio key={item.url} src={item.url} preload="auto" />))}
+            </div>
+          ) : null}
           {media.status === "loading" ? <p role="status">Loading the narration...</p> : null}
           {media.status === "error" ? (
             <p className="auth-message auth-message--error" role="alert">
