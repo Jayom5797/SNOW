@@ -37,7 +37,7 @@ try {
   userId = (created.data.user ?? created.data).id;
   const imported = await runJob("import_repo", { url: githubUrl });
   const snapshot = must(await client.from("snapshots").select("repository_id").eq("id", imported.row.result.snapshot_id).single(), "read snapshot");
-  const agent = await runJob("run_agent", { agent: "tour_builder", repository_id: snapshot.repository_id, goal: brief, mode: process.env.MODE ?? "storyboard" });
+  const agent = await runJob("run_agent", { agent: "tour_builder", repository_id: snapshot.repository_id, goal: brief, mode: process.env.MODE ?? "storyboard", ...(process.env.SECONDS ? { seconds: Number(process.env.SECONDS) } : {}) });
   const run = must(await client.from("agent_runs").select("*").eq("job_id", agent.id).maybeSingle(), "read run");
   if (!run) throw new Error(`no run row. Job: ${JSON.stringify(agent.row)}`);
   console.log("run", JSON.stringify({ status: run.status, model: run.model, stop_reason: run.stop_reason, steps: run.step_count, in: run.input_tokens, out: run.output_tokens, cost: run.cost_estimate, error: run.error }));

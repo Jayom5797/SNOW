@@ -255,6 +255,13 @@ describe("a video of a set length", () => {
     expect(checked.ok).toBe(false);
     expect(checked.problems.join(" ")).toMatch(/13 seconds\. Keep the whole video to 10 seconds or less/);
   });
+  it("refuses narration that is too long to say in the time, and says how many words fit", () => {
+    const wordy = ten(3, 4, 3);
+    wordy.scenes.forEach((scene) => { scene.narration = "one two three four five six seven eight nine ten"; });
+    const checked = checkStoryboard(wordy, { maxSeconds: 10 });
+    expect(checked.ok).toBe(false);
+    expect(checked.problems.join(" ")).toMatch(/30 words, but a 10 second video can hold about 25/);
+  });
   it("never allows more than the general limit, and without a length it is unchanged", () => {
     expect(checkStoryboard(ten(4, 5, 4), {}).ok).toBe(true);
     expect(checkStoryboard(ten(20, 20, 20), { maxSeconds: 900 }).ok).toBe(true);
