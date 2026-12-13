@@ -1,5 +1,6 @@
 import { useRef, useState } from "react";
 import { isBehind, layerVisible } from "../../lib/layers.js";
+import { layerMotion, motionStyle, revealedText } from "../../lib/motion.js";
 
 const MOVE_STEP = 100; // one percent of the stage
 /**
@@ -8,7 +9,7 @@ const MOVE_STEP = 100; // one percent of the stage
  * faded, and a layer can be dragged, resized from its corner, and moved with the arrow keys.
  * Positions are tenths of a percent of the stage, so they look the same at any size.
  */
-export default function StageLayers({ layers: all = [], where = "all", urls, ms = null, editable = false, selectedKey = null, onSelect, onMove, onResize }) {
+export default function StageLayers({ layers: all = [], where = "all", urls, ms = null, from = 0, to = Infinity, still = false, editable = false, selectedKey = null, onSelect, onMove, onResize }) {
   const box = useRef(null);
   const [drag, setDrag] = useState(null);
   // `where` picks the layers drawn under the diagram ("behind"), over it ("front"), or all of them (the editing canvas).
@@ -50,13 +51,17 @@ export default function StageLayers({ layers: all = [], where = "all", urls, ms 
   return (
     <div className={`layers${where === "behind" ? " layers--behind" : ""}`} ref={box} data-testid={where === "behind" ? "layers-behind" : "layers"} data-editable={editable ? "true" : "false"}>
       {layers.map((layer) => {
-        const shown = layerVisible(layer, ms ?? 0);
+        const shown = still || layerVisible(layer, ms ?? 0);
         if (!editable && !shown) return null;
         const live = drag && drag.key === layer.key && drag.moved ? drag : null;
         const x = live && live.mode === "move" ? live.nx : layer.x;
         const y = live && live.mode === "move" ? live.ny : layer.y;
         const w = live && live.mode === "resize" ? Math.max(live.nw, 100) : layer.w;
         const picture = layer.kind === "image" ? urls?.get(layer.asset) : null;
+        // Motion plays in the player, the monitor and the export. The editing canvas keeps layers still so they can be dragged.
+        const look = !editable && !still && layer.animate ? layerMotion(layer, ms ?? 0, layer.start_ms ?? from, layer.end_ms ?? to) : null;
+        const moved = look ? motionStyle(look) : {};
+        const baseOpacity = (layer.opacity ?? 100) / 100;
         return (
           <div
             key={layer.key}
@@ -67,7 +72,7 @@ export default function StageLayers({ layers: all = [], where = "all", urls, ms 
             data-selected={selectedKey === layer.key ? "true" : "false"}
             data-off={editable && !shown ? "true" : "false"}
             data-behind={isBehind(layer) ? "true" : undefined}
-            style={{ left: `${x / 100}%`, top: `${y / 100}%`, width: `${w / 100}%`, opacity: (layer.opacity ?? 100) / 100 }}
+            style={{ left: `${x / 100}%`, top: `${y / 100}%`, width: `${w / 100}%`, ...moved, opacity: baseOpacity * (moved.opacity ?? 1) }}
             tabIndex={editable ? 0 : undefined}
             role={editable ? "button" : undefined}
             aria-label={editable ? `${layer.kind === "image" ? "Picture" : "Text"}: ${layer.kind === "image" ? layer.alt || "no description" : layer.text}. Arrow keys move it, Alt with an arrow key resizes it.` : undefined}
@@ -89,7 +94,14 @@ export default function StageLayers({ layers: all = [], where = "all", urls, ms 
               )
             ) : (
               <span className="layer__text" data-style={layer.style} data-size={layer.size}>
-                {layer.text}
+                {look && layer.animate?.text ? (
+                  <>
+                    {revealedText(layer.text, look.reveal, layer.animate.text)}
+                    <span style={{ visibility: "hidden" }}>{layer.text.slice(revealedText(layer.text, look.reveal, layer.animate.text).length)}</span>
+                  </>
+                ) : (
+                  layer.text
+                )}
               </span>
             )}
             {editable && selectedKey === layer.key ? (

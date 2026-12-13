@@ -19,7 +19,7 @@ function SceneThumb({ scene, index, urls }) {
     <li className="sb-scene" data-testid="storyboard-scene" data-layout={scene.layout}>
       <div className="sb-thumb" role="img" aria-label={`Scene ${index + 1}, ${LAYOUT_NAME[scene.layout]}: ${scene.lines.join(". ")}`}>
         {converted?.ok ? <DiagramPreview diagram={converted.content} label={converted.name} quiet /> : null}
-        <StageLayers layers={layers} urls={urls} />
+        <StageLayers layers={layers} urls={urls} still />
       </div>
       <p className="sb-scene__meta">
         <strong>

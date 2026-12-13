@@ -137,6 +137,27 @@ export function reorderLayer(scene, key, direction) {
   return scene;
 }
 
+/**
+ * Sets or clears one part of a layer's motion: { in, out, ms, ease, text }. An empty value ("" or null) clears that part, and a
+ * layer with nothing left to animate loses its `animate` altogether, so a layer that was never animated stays exactly as it was.
+ */
+export function setLayerAnimation(scene, key, patch) {
+  return change(scene, key, (layer) => {
+    const next = { ...(layer.animate ?? {}) };
+    for (const [name, value] of Object.entries(patch)) {
+      if (value === "" || value === null || value === undefined) delete next[name];
+      else next[name] = value;
+    }
+    // A speed or a feel alone changes nothing, so it is not kept without a motion to apply it to.
+    if (!next.in && !next.out && !next.text) {
+      delete next.ms;
+      delete next.ease;
+    }
+    const { animate: _old, ...rest } = layer;
+    return Object.keys(next).length > 0 ? { ...rest, animate: next } : rest;
+  });
+}
+
 /** Ids of the uploaded pictures a scene uses. */
 export function imageAssets(scene) {
   return [...new Set((scene.layers ?? []).filter((layer) => layer.kind === "image").map((layer) => layer.asset))];
