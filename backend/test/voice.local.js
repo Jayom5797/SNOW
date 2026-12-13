@@ -139,6 +139,9 @@ try {
   check("A scene that is not in the tour is refused", (await start(ownerToken, { ...good, sceneKey: "scene-9" })).status === 404);
   const noScript = await start(ownerToken, { ...good, sceneKey: "scene-2" });
   check("A scene with no script is refused, with a reason", noScript.status === 409 && /no script/.test(noScript.error), JSON.stringify(noScript));
+  const tooLong = await start(ownerToken, { ...good, script: "word ".repeat(700) });
+  check("A script over the limit is refused with the number", tooLong.status === 400 && /2800/.test(tooLong.error), JSON.stringify(tooLong));
+  check("A script that is not text is refused", (await start(ownerToken, { ...good, script: 5 })).status === 400);
   check("Without a sign-in it is refused", (await start(null, good)).status === 401);
   check("Another account can't make a voice for my tour", (await start(strangerToken, good)).status === 404);
   check("Nothing was made for the other account", must(await service.from("jobs").select("id").eq("owner_id", stranger.id), "their jobs").length === 0);

@@ -23,7 +23,7 @@ export default function VoicePanel({ tourId, scene, onScene, disabled = false })
   async function make() {
     setState({ phase: "working", progress: 0, message: "Starting" });
     const sceneKey = scene.key;
-    const answer = await makeVoice({ tourId, sceneKey, voice, onProgress: (progress, message) => alive.current && setState({ phase: "working", progress, message }) });
+    const answer = await makeVoice({ tourId, sceneKey, voice, script, onProgress: (progress, message) => alive.current && setState({ phase: "working", progress, message }) });
     if (!alive.current) return;
     if (!answer.ok) return setState({ phase: "failed", progress: 0, message: answer.message });
     onScene((current) => (current.key === sceneKey ? withMadeVoice(current, answer.result, voice) : current), `voice:${sceneKey}`);

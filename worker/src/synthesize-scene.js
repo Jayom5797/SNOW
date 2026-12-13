@@ -1,6 +1,6 @@
 // The synthesize_scene job: the script of one scene -> a made voice (an MP3 in storage, a recording row) and a transcript that
-// lines up with it. The script is read from the creator's own draft by the job's owner, never from the job input, so a job can
-// only speak the words its owner wrote.
+// lines up with it. The scene must be in the creator's own draft (found by the job's owner). The words are the script the page sent
+// with the job, or the scene's notes when none was sent; either way they are the creator's own text, limited in length.
 import { randomUUID } from "node:crypto";
 import { must } from "./data.js";
 import { UserError } from "./limits.js";
@@ -36,7 +36,8 @@ export async function synthesizeScene({ client, storage, job, report, speaker })
   if (!draft) throw new UserError("That tour wasn't found.");
   const scene = (draft.content?.scenes ?? []).find((item) => item.key === sceneKey);
   if (!scene) throw new UserError("That scene isn't in the tour any more.");
-  const text = clean(scene.notes);
+  // The page sends the script it shows (the draft saves a moment after typing); the draft's own text is used when none is sent.
+  const text = clean(typeof job.input?.script === "string" ? job.input.script : scene.notes);
   if (!text) throw new UserError("This scene has no script yet. Write what the voice should say, then try again.");
   if (text.length > MAX_SCRIPT_CHARS) throw new UserError(`The script is ${text.length} characters. A made voice can read at most ${MAX_SCRIPT_CHARS}. Shorten it.`);
   await report(20, "Making the voice");

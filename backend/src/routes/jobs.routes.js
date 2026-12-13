@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { parseRepositoryUrl } from "../lib/github-url.js";
-import { isVoice } from "../lib/voices.js";
+import { MAX_SCRIPT_CHARS, isVoice } from "../lib/voices.js";
 import { runJobLocally } from "../lib/local-worker.js";
 import { putObject, usesS3 } from "../lib/storage.js";
 import { requireUser, sendDataError } from "../middleware/auth.middleware.js";
@@ -216,9 +216,13 @@ const SCENE_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 // Starts a made voice for one scene: its script (the scene's notes in the creator's draft) is read aloud by a speech service.
 // The worker reads the script from the draft itself, so only the tour, the scene and a voice from the list travel in the job.
 async function startVoice(request, response) {
-  const { tourId, sceneKey, voice } = request.body ?? {};
+  const { tourId, sceneKey, voice, script: sentScript } = request.body ?? {};
   if (typeof tourId !== "string" || !UUID.test(tourId) || typeof sceneKey !== "string" || !SCENE_KEY.test(sceneKey)) {
     response.status(400).json({ error: "Choose a scene of one of your tours." });
+    return;
+  }
+  if (sentScript !== undefined && typeof sentScript !== "string") {
+    response.status(400).json({ error: "The script must be text." });
     return;
   }
   if (!isVoice(voice)) {
@@ -233,8 +237,15 @@ async function startVoice(request, response) {
     response.status(404).json({ error: "That scene wasn't found." });
     return;
   }
-  if (!String(scene.notes ?? "").trim()) {
+  // The page sends the script it shows, because the draft saves a moment after typing. It is the creator's own text either way.
+  // eslint-disable-next-line no-control-regex
+  const script = String(sentScript ?? scene.notes ?? "").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, "").replace(/\s+/g, " ").trim();
+  if (!script) {
     response.status(409).json({ error: "This scene has no script yet. Write what the voice should say first." });
+    return;
+  }
+  if (script.length > MAX_SCRIPT_CHARS) {
+    response.status(400).json({ error: `The script is ${script.length} characters. A made voice can read at most ${MAX_SCRIPT_CHARS}. Shorten it.` });
     return;
   }
   const active = await db
@@ -258,7 +269,7 @@ async function startVoice(request, response) {
     response.status(429).json({ error: `You've made ${MAX_VOICES_PER_DAY} voices today, which is the daily limit. Try again tomorrow.` });
     return;
   }
-  const created = await db.from("jobs").insert({ type: "synthesize_scene", input: { tour_id: tourId, scene_key: sceneKey, voice } }).select("id").single();
+  const created = await db.from("jobs").insert({ type: "synthesize_scene", input: { tour_id: tourId, scene_key: sceneKey, voice, script } }).select("id").single();
   if (created.error) return sendDataError(response, created.error);
   const jobId = created.data.id;
   try {

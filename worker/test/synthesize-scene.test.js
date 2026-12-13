@@ -66,12 +66,18 @@ describe("synthesizeScene", () => {
     expect(transcript.words.length).toBe(SCRIPT.split(" ").length);
     expect(transcript.segments.length).toBe(2);
   });
-  it("takes the words from the creator's own draft, not from the job", async () => {
-    const w = world();
-    const j = job({ text: "Say something else entirely" });
-    const result = await go(w, j);
-    const transcript = (await w.data.from("transcripts").select("*").eq("recording_id", result.recording_id).single()).data;
-    expect(transcript.words.map((word) => word.w).join(" ")).not.toContain("entirely");
+  it("reads the script the page sent with the job, and the scene's notes when none was sent", async () => {
+    const sent = world("An older saved script.");
+    const result = await go(sent, job({ script: "Just typed, not saved yet." }));
+    const transcript = (await sent.data.from("transcripts").select("*").eq("recording_id", result.recording_id).single()).data;
+    expect(transcript.words.map((word) => word.w).join(" ")).toBe("Just typed, not saved yet.".replace(/[.,]/g, ""));
+    const saved = world();
+    const again = await go(saved, job());
+    expect((await saved.data.from("transcripts").select("*").eq("recording_id", again.recording_id).single()).data.words.length).toBe(SCRIPT.split(" ").length);
+  });
+  it("still needs a real scene of the owner's tour, whatever script is sent", async () => {
+    await expect(go(world(), job({ scene_key: "scene-9", script: "Hello there." }))).rejects.toThrow(/isn't in the tour/);
+    await expect(go(world(), { ...job({ script: "Hello there." }), owner_id: "someone-else" })).rejects.toThrow(/wasn't found/);
   });
   it("refuses a voice that is not in the list, a bad scene, another owner's tour and an empty or too long script", async () => {
     await expect(go(world(), job({ voice: "Evil" }))).rejects.toThrow(UserError);
@@ -79,6 +85,7 @@ describe("synthesizeScene", () => {
     await expect(go(world(), job({ scene_key: "nope" }))).rejects.toThrow(/isn't in the tour/);
     await expect(go(world(), { ...job(), owner_id: "someone-else" })).rejects.toThrow(/wasn't found/);
     await expect(go(world(), job({ scene_key: "scene-2" }))).rejects.toThrow(/no script/);
+    await expect(go(world(), job({ script: "   " }))).rejects.toThrow(/no script/);
     await expect(go(world("word ".repeat(700)), job())).rejects.toThrow(new RegExp(`at most ${MAX_SCRIPT_CHARS}`));
   });
   it("stores nothing when it refuses", async () => {

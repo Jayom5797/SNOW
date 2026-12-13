@@ -23,8 +23,8 @@ export function withoutVoiceLabel(scene) {
 }
 
 /** Starts the job and waits for it. Resolves { ok: true, result } or { ok: false, message }. `onProgress(percent, message)` is optional. */
-export async function makeVoice({ tourId, sceneKey, voice, onProgress }) {
-  const started = await apiFetch("/api/jobs", { method: "POST", body: { type: "synthesize_scene", tourId, sceneKey, voice } });
+export async function makeVoice({ tourId, sceneKey, voice, script, onProgress }) {
+  const started = await apiFetch("/api/jobs", { method: "POST", body: { type: "synthesize_scene", tourId, sceneKey, voice, ...(typeof script === "string" ? { script } : {}) } });
   if (!started.ok) return { ok: false, message: started.data?.error ?? "The voice couldn't be started. Try again." };
   const id = started.data.id;
   const began = Date.now();
