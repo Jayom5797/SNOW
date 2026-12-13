@@ -222,6 +222,29 @@ try {
   await page.getByTestId("make-voice").waitFor({ timeout: 20000 });
   check("With nothing remembered, the tour is found again from its title", (await summaryIs(page, "All 4 scenes have your voice.")));
 
+  // An AI voice reads the scenes instead of the creator -----------------------------------------------------------------------------------
+  const aiRun = await seedRun({ goal: "A demo read by an AI voice" });
+  await page.goto(`${APP}/make/${aiRun.job.id}`);
+  await page.getByRole("button", { name: "Make this a tour" }).click();
+  await page.getByTestId("make-voice").waitFor({ timeout: 30000 });
+  const choice = page.getByTestId("voice-choice");
+  check("The voice step asks who reads the video, and starts on the creator's own voice", (await choice.getByRole("radio", { name: /My own voice/ }).isChecked()) && (await page.getByTestId("voice-choice-ai").count()) === 0);
+  await choice.getByRole("radio", { name: /An AI voice/ }).check();
+  await page.getByTestId("voice-choice-ai").waitFor();
+  check("Choosing the AI voice offers the voices and says the video is labelled", (await choice.locator("select option").count()) === 7 && /made by AI/.test(await choice.innerText()));
+  await choice.locator("select").selectOption("Ruth");
+  await choice.getByRole("button", { name: "Make the voice for 4 scenes" }).click();
+  await page.getByText(/Done\. Play the preview to hear it\./).waitFor({ timeout: 120000 });
+  const aiTours = must(await service.from("tours").select("id").eq("owner_id", user.id).order("created_at", { ascending: false }).limit(1), "newest tour");
+  const aiDraft = must(await service.from("tour_drafts").select("content").eq("tour_id", aiTours[0].id).single(), "ai draft").content;
+  check("Every scene has a made voice labelled with the chosen name", aiDraft.scenes.length === 4 && aiDraft.scenes.every((scene) => scene.recording?.kind === "audio" && scene.voice?.name === "Ruth"));
+  check("Each scene is read from its own script", aiDraft.scenes.every((scene) => scene.notes.length > 5));
+  check("The list says which scenes are read by an AI voice", (await page.locator(".make-scenes__state", { hasText: "AI voice (Ruth)" }).count()) === 4);
+  check("With every scene voiced the button says so", await choice.getByRole("button", { name: "Every scene has a voice" }).isDisabled());
+  await page.reload();
+  await page.getByTestId("make-voice").waitFor();
+  check("The choice is remembered", await page.getByTestId("voice-choice").getByRole("radio", { name: /An AI voice/ }).isChecked());
+  await page.getByTestId("voice-choice").getByRole("radio", { name: /My own voice/ }).check();
   // Someone else ----------------------------------------------------------------------------------------------------------------------
   const other = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   await signIn(other, stranger);

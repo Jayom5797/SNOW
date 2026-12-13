@@ -1780,3 +1780,12 @@
 .voice-panel textarea, .voice-panel select { width: 100%; padding: 6px 8px; border: 1px solid #ffffff2b; border-radius: 6px; background: #0c0c0b; color: inherit; font: inherit; }
 .voice-panel .acct-note[data-count="over"] { color: #ffb4a0; }
 .voice-panel progress { width: 100%; }
+
+.voice-choice { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; }
+.voice-choice legend { padding: 0 6px; font-weight: 600; }
+.voice-choice__option { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; cursor: pointer; }
+.voice-choice__option input { margin-top: 4px; }
+.voice-choice__option span { display: grid; gap: 2px; }
+.voice-choice__option small { color: var(--color-muted); font-size: 13px; }
+.voice-choice__ai { display: grid; gap: 10px; padding-left: 26px; }
+.voice-choice__ai .auth-button { justify-self: start; }

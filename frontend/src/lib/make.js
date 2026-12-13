@@ -49,6 +49,7 @@ export function voiceScenes(content) {
     title: scene.title || `Scene ${index + 1}`,
     script: (scene.notes ?? "").trim(),
     recorded: Boolean(scene.recording),
+    voice: scene.voice?.name ?? null,
     seconds: scene.recording ? Math.round((scene.recording.duration_ms ?? 0) / 1000) : Math.round((scene.duration_ms ?? 0) / 1000),
   }));
 }
