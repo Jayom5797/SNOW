@@ -790,3 +790,6 @@
 @media (pointer: coarse) { .export-panel__row .studio-btn { min-height: 44px; } }.play-all .player__stage { width: min(960px, 100%); aspect-ratio: 16 / 9; height: auto; margin: 0 auto; }
 .play-all .player__stage .stage, .play-all .player__stage .stage--overlay .stage__diagram, .play-all .player__stage .stage--side .stage__diagram { height: 100%; }.play-all .player__body { display: block; }
 .play-all .player__main { max-width: none; width: 100%; }
+.stage-tools__link { color: inherit; text-decoration: underline; text-decoration-color: #ffffff55; text-underline-offset: 3px; }
+.stage-tools__link:hover { text-decoration-color: currentColor; }
+.stage-tools__link:focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }

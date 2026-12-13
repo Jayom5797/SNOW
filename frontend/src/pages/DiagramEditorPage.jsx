@@ -5,6 +5,8 @@ import { Link, useParams } from "react-router-dom";
 import { TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import { flowNode, nodeTypes } from "../components/tours/CodeNode.jsx";
+import UsedIn from "../components/diagrams/UsedIn.jsx";
+import PageTrail from "../components/nav/PageTrail.jsx";
 import ReferencePicker from "../components/tours/ReferencePicker.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import useDiagram from "../hooks/useDiagram.js";
@@ -264,7 +266,7 @@ function DiagramEditor({ diagramId }) {
   return (
     <div className="scene-editor">
       <header className="scene-editor__head">
-        <Link to="/diagrams">Back to your diagrams</Link>
+        <PageTrail items={[{ label: "Diagrams", to: "/diagrams" }, { label: diagramState.diagram.name }]} fallback={{ to: "/diagrams", label: "Back to your diagrams" }} />
         <SaveLine save={diagramState.save} problems={diagramState.problems} />
         <UndoRedo history={diagramState} />
       </header>
@@ -292,6 +294,7 @@ function DiagramEditor({ diagramId }) {
           "Not used in any scene yet."
         )}
       </p>
+      <UsedIn diagramId={diagramState.diagram.id} count={diagramState.usage} />
       <p className="acct-note">
         Add the parts of the system this diagram explains, connect them, and point each one at code. Select a node in the list or on the canvas to edit it. Drag nodes to arrange them.
       </p>

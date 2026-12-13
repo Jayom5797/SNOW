@@ -149,7 +149,7 @@ try {
   check("The scene now points at it", (await scenesInDb())[0].diagram_id === diagramId);
   check("The scene page says it is used only in this scene", (await page.getByTestId("current-diagram").innerText()).includes("Used only in this scene."));
   await page.getByRole("link", { name: "Edit diagram" }).click();
-  await page.waitForURL(`**/diagrams/${diagramId}`);
+  await page.waitForURL((address) => address.pathname === `/diagrams/${diagramId}`);
   await page.getByRole("button", { name: "Add a node" }).waitFor();
   check("Edit diagram opens the library diagram", true);
   check("The editor shows the diagram's name, repository and commit", (await page.getByLabel("Diagram name").inputValue()) === "Upload flow" && (await page.locator(".editor__about").innerText()).includes(`diagram/demo-${run}`));

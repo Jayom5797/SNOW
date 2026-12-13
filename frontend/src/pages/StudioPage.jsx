@@ -11,6 +11,7 @@ import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import MoodGate from "../components/mood/MoodGate.jsx";
+import { returnFrom, returnLabel, stripReturn, withReturn } from "../lib/nav.js";
 import PlayAllModal from "../components/studio/PlayAllModal.jsx";
 import ChatPanel from "../components/chat/ChatPanel.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
@@ -201,6 +202,9 @@ function Studio({ tourId, sceneKey }) {
   const library = useDiagrams(draft.tour?.repository_id ?? null, Boolean(draft.tour?.repository_id));
   const feedback = useFeedbackPins(tourId);
   const [params, setParams] = useSearchParams();
+  const studioLocation = useLocation();
+  // Opened from a diagram page (or a plan)? Then "Back" goes there, and the page says so.
+  const cameFrom = returnFrom(studioLocation.search);
   // From the Make a video page: ?record=<scene> selects that scene and opens the recorder on it.
   const recordKey = params.get("record");
   const [selectedKey, setSelectedKey] = useState(sceneKey ?? recordKey ?? params.get("scene") ?? undefined);
@@ -402,9 +406,10 @@ function Studio({ tourId, sceneKey }) {
   return (
     <div className="studio-app" data-mode={inScene ? "scene" : "tour"} data-drawer={drawer ?? "none"}>
       <header className="studio-top">
-        <Link to="/tours" className="studio-icon-btn" aria-label="Back to your tours" title="Your tours">
+        <Link to={cameFrom ?? "/tours"} className="studio-icon-btn" aria-label={cameFrom ? returnLabel(cameFrom) : "Back to your tours"} title={cameFrom ? returnLabel(cameFrom) : "Your tours"} data-testid="studio-back">
           <Icon><path d="M15 5l-7 7 7 7" /></Icon>
         </Link>
+        {cameFrom ? (<Link to={cameFrom} className="studio-btn studio-btn--small studio-top__return" data-testid="studio-return">{returnLabel(cameFrom)}</Link>) : null}
         <Link to="/" className="studio-brand" aria-label="CodeTrail home">
           <BrandMark />
         </Link>
@@ -431,7 +436,7 @@ function Studio({ tourId, sceneKey }) {
         <span className="save-status" role="status" data-state={draft.save}>
           {saveText(draft.save)}
         </span>
-        <Link to={`/tours/${tourId}/preview`} className="studio-btn" aria-label="Preview the tour">
+        <Link to={withReturn(`/tours/${tourId}/preview${selected ? `?scene=${encodeURIComponent(selected.key)}` : ""}`, stripReturn(`${studioLocation.pathname}${studioLocation.search}`))} className="studio-btn" aria-label="Preview the tour">
           <Icon><path d="M7 4.5v15l12-7.5z" /></Icon>
           <span>Preview</span>
         </Link>

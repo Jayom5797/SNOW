@@ -1,7 +1,8 @@
 import { Background, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Link } from "react-router-dom";
+import { Link, useLocation } from "react-router-dom";
+import { diagramAddress, stripReturn } from "../../lib/nav.js";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
 import useDiagram from "../../hooks/useDiagram.js";
 import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
@@ -105,6 +106,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const [target, setTarget] = useState("");
   const [usage, setUsage] = useState(null);
   const [pick, setPick] = useState("");
+  const here = useLocation();
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -405,7 +407,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             {{ saving: "Saving…", dirty: "Unsaved", failed: "Not saved", conflict: "Changed in another tab", invalid: "Has a problem" }[diagram.save] ?? "Saved"}
           </span>
           <span className="stage-tools__name" title="The diagram this scene shows">
-            {diagram.diagram.name}
+            <Link to={diagramAddress(diagramId, stripReturn(`${here.pathname}${here.search}`))} title="Open this diagram on its own page. Its Back button returns to this scene." className="stage-tools__link" data-testid="open-diagram-page">
+              {diagram.diagram.name}
+            </Link>
             {usage > 1 ? ` · shared by ${usage} scenes` : ""}
           </span>
           <span className="stage-tip">
@@ -679,6 +683,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                 {content.nodes.length === 0 ? "Empty diagram. Add the first node." : "Click a node or a connection to change it."}
               </p>
               <div className="stage-field stage-field--row stage-field--end">
+                <Link to={diagramAddress(diagramId, stripReturn(`${here.pathname}${here.search}`))} className="studio-btn studio-btn--small" data-testid="open-diagram-page-bar">
+                  Open diagram page
+                </Link>
                 {usage > 1 ? (
                   <button type="button" className="studio-btn studio-btn--small" onClick={copyForThisScene} disabled={busy || conflict} title="Other scenes use this diagram. A copy changes only this scene.">
                     Make a copy for this scene
