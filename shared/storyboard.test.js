@@ -257,10 +257,10 @@ describe("a video of a set length", () => {
   });
   it("refuses narration that is too long to say in the time, and says how many words fit", () => {
     const wordy = ten(3, 4, 3);
-    wordy.scenes.forEach((scene) => { scene.narration = "one two three four five six seven eight nine ten"; });
+    wordy.scenes.forEach((scene) => { scene.narration = "one two three four five six seven eight nine ten eleven twelve"; });
     const checked = checkStoryboard(wordy, { maxSeconds: 10 });
     expect(checked.ok).toBe(false);
-    expect(checked.problems.join(" ")).toMatch(/30 words, but a 10 second video can hold about 25/);
+    expect(checked.problems.join(" ")).toMatch(/36 words, but a 10 second video can hold about 30.*Cut at least 6 words/);
   });
   it("never allows more than the general limit, and without a length it is unchanged", () => {
     expect(checkStoryboard(ten(4, 5, 4), {}).ok).toBe(true);

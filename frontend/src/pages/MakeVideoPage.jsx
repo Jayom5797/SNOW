@@ -373,7 +373,9 @@ function RunFlow({ jobId }) {
             ? "You cancelled this run."
             : job.status === "failed"
               ? `The helper could not finish. ${job.error ?? ""}`
-              : suggestion?.status === "rejected"
+              : row?.status === "stopped" && !suggestion
+                ? `The helper stopped before it had a plan. ${row.error ?? ""} Start again. A shorter or simpler brief, or a longer video, usually helps.`
+                : suggestion?.status === "rejected"
                 ? "You rejected that plan."
                 : accepted
                   ? "The plan became a tour. Choose who reads it in the next step."
