@@ -537,3 +537,5 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 - **Verified:** `mood.local.js` 16 checks: off means the reader is not even loaded; pressing a switched-off Undo button over and over was read as "frustrated" by the real model and brought up the hint; nothing left the page; nothing is stored but the setting.
 - **Not on the deployed site yet:** the Amplify build has no folder, so the live site has no mood help (it builds and works as before). To ship it, a build must fetch the packed folder from somewhere private (`scripts/mood-kit.mjs pack|unpack`; the choice of place is open, see section 55).
 - **Not done:** the Start tour button (47), anonymous stuck-point totals (48), and a privacy-notice line for the EU AI Act question the README raises (whether pointer and typing patterns count as emotion recognition is unsettled; if they do, people must be told it is running, which the Settings text and the chip already do).
+
+- **Parked by the user (2026-12-13):** deploying the mood files (task 46b in tasks.md). Mood help works locally only. Ask again before building 47 or 48, which depend on it.
