@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { freshMemory, hintFor, isOn, shouldShow } from "../../lib/moodHelp.js";
+import { recordHint } from "../../lib/stuck.js";
 
 // Mood recognition (Libraries.dev, beta). Its kit and model are under a licence that keeps them out of a public repository, so they are
 // found only if the folder is there: with no folder these two lists are empty, nothing is bundled, and the studio works as it does
@@ -19,6 +20,7 @@ function Chip({ kit, context, actions }) {
     if (!next) return;
     memory.current = { ...memory.current, shown: memory.current.shown + 1, lastShownAt: Date.now() };
     setHint(next);
+    recordHint(next.id);
   }, [reading.mood, reading.reaction]);
   // A hint that is not used goes away by itself after half a minute.
   useEffect(() => {

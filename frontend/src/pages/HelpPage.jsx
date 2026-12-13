@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { AccountNav } from "../components/account/AccountLayout.jsx";
 import PageShell from "../components/PageShell.jsx";
+import { StartTourButton } from "../components/onboarding/StartTour.jsx";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
 import useSession from "../hooks/useSession.js";
 
@@ -145,6 +146,11 @@ export default function HelpPage() {
         <div className="acct__main acct__main--help">
           <h1 className="acct__title">Help</h1>
           <p className="acct__intro">Answers to the questions about accounts and sign-in that come up first.</p>
+          {session.status === "signed-in" ? (
+            <p className="help-tour">
+              Want to be shown around? <StartTourButton className="acct-textbutton" />
+            </p>
+          ) : null}
 
           {GROUPS.map((group) => (
             <section key={group.id} className="help-group" aria-labelledby={group.id}>

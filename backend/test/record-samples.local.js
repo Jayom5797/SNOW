@@ -299,7 +299,7 @@ try {
     await page.getByRole("button", { name: "Create tour" }).click();
     await page.waitForURL("**/tours/*");
     tourId = page.url().split("/").pop();
-    await page.getByRole("heading", { name: "Scenes" }).waitFor();
+    await page.getByRole("heading", { name: "Scenes", exact: true }).waitFor();
     await beat(page, 1800);
     const add = page.getByRole("button", { name: "Add a scene" });
     await add.click();
@@ -318,7 +318,7 @@ try {
     await page.locator(".save-status", { hasText: "All changes saved" }).waitFor();
     await beat(page, 1800);
     await page.reload();
-    await page.getByRole("heading", { name: "Scenes" }).waitFor();
+    await page.getByRole("heading", { name: "Scenes", exact: true }).waitFor();
     await beat(page, 2500);
   });
 

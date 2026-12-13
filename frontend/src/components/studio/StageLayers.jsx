@@ -1,6 +1,6 @@
 import { useRef, useState } from "react";
 import { isBehind, layerVisible } from "../../lib/layers.js";
-import { layerMotion, motionStyle, revealedText } from "../../lib/motion.js";
+import { driftStyle, layerMotion, motionStyle, revealedText } from "../../lib/motion.js";
 
 const MOVE_STEP = 100; // one percent of the stage
 /**
@@ -68,14 +68,16 @@ export default function StageLayers({ layers: all = [], where = "all", urls, ms 
             className="layer"
             data-kind={layer.kind}
             data-align={layer.kind === "text" ? layer.align ?? "left" : undefined}
+            data-shape={layer.kind === "shape" ? layer.shape : undefined}
+            data-fill={layer.kind === "shape" ? layer.fill : undefined}
             data-testid={`layer-${layer.key}`}
             data-selected={selectedKey === layer.key ? "true" : "false"}
             data-off={editable && !shown ? "true" : "false"}
             data-behind={isBehind(layer) ? "true" : undefined}
-            style={{ left: `${x / 100}%`, top: `${y / 100}%`, width: `${w / 100}%`, ...moved, opacity: baseOpacity * (moved.opacity ?? 1) }}
+            style={{ left: `${x / 100}%`, top: `${y / 100}%`, width: `${w / 100}%`, ...(layer.kind === "shape" ? { height: `${layer.h / 100}%` } : {}), ...moved, opacity: baseOpacity * (moved.opacity ?? 1) }}
             tabIndex={editable ? 0 : undefined}
             role={editable ? "button" : undefined}
-            aria-label={editable ? `${layer.kind === "image" ? "Picture" : "Text"}: ${layer.kind === "image" ? layer.alt || "no description" : layer.text}. Arrow keys move it, Alt with an arrow key resizes it.` : undefined}
+            aria-label={editable ? `${layer.kind === "image" ? "Picture" : layer.kind === "shape" ? "Shape" : "Text"}: ${layer.kind === "image" ? layer.alt || "no description" : layer.kind === "shape" ? `${layer.shape} in ${layer.fill}` : layer.text}. Arrow keys move it, Alt with an arrow key resizes it.` : undefined}
             onPointerDown={(event) => start(event, layer, "move")}
             onPointerMove={move}
             onPointerUp={end}
@@ -88,12 +90,14 @@ export default function StageLayers({ layers: all = [], where = "all", urls, ms 
           >
             {layer.kind === "image" ? (
               picture?.status === "ready" ? (
-                <img src={picture.url} alt={editable ? "" : layer.alt || ""} draggable={false} />
+                <img src={picture.url} alt={editable ? "" : layer.alt || ""} draggable={false} style={driftStyle(look)} />
               ) : (
                 <span className="layer__placeholder">{picture?.status === "error" ? "Picture unavailable" : "Loading…"}</span>
               )
+            ) : layer.kind === "shape" ? (
+              <span className="layer__shape" aria-hidden="true" />
             ) : (
-              <span className="layer__text" data-style={layer.style} data-size={layer.size}>
+              <span className="layer__text" data-style={layer.style} data-size={layer.size} style={driftStyle(look)}>
                 {look && layer.animate?.text ? (
                   <>
                     {revealedText(layer.text, look.reveal, layer.animate.text)}

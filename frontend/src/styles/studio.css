@@ -748,3 +748,25 @@
 .chat__row .acct-note { margin: 0 auto 0 0; font-size: 11px; }
 
 .chat__diagram .diagram-preview { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* Between scenes: the tour's transition, in the Next steps panel. */
+.transition-panel { display: grid; gap: 6px; margin-top: 14px; padding: 12px; border: 1px solid var(--st-line, #2b2926); border-radius: 10px; }
+.transition-panel h3 { margin: 0; font-size: 13px; }
+.transition-panel label { color: var(--st-text-2, #b4aea3); font-size: 12px; }
+.transition-panel select { min-height: 32px; }
+.transition-panel input[type="range"] { width: 100%; min-height: 24px; accent-color: #ffb470; }
+.transition-panel .acct-note { margin: 2px 0 0; font-size: 11px; }
+@media (pointer: coarse) { .transition-panel select, .transition-panel input[type="range"] { min-height: 44px; } }
+/* Shapes: plain fills from the product palette, named in the tour and never given as CSS. Pictures crop their slow drift to the layer's box. */
+.layer[data-kind="shape"] { max-width: none; }
+.layer__shape { display: block; width: 100%; height: 100%; }
+.layer[data-shape="ellipse"] .layer__shape { border-radius: 50%; }
+.layer[data-shape="rect"] .layer__shape { border-radius: 8px; }
+.layer[data-fill="flame"] .layer__shape { background: #ffb470; }
+.layer[data-fill="ember"] .layer__shape { background: #ff7d38; }
+.layer[data-fill="cream"] .layer__shape { background: #fff4e4; }
+.layer[data-fill="ink"] .layer__shape { background: #151413; }
+.layer[data-fill="panel"] .layer__shape { background: #1c1b19; border: 1px solid #ece4d433; }
+.layers[data-editable="false"] .layer[data-kind="image"] { overflow: hidden; }
+.stage__diagram[data-camera] { overflow: hidden; }
+.stage__camera { position: absolute; inset: 0; will-change: transform; }

@@ -10,6 +10,7 @@ import { apiFetch } from "../lib/api.js";
 import { backend } from "../lib/backend.js";
 import { acceptStoryboard } from "../lib/storyboard-accept.js";
 import { makeProgress, nextToRecord, voiceScenes, voiceSummary } from "../lib/make.js";
+import { FIRST_RUN_KEY, FIRST_TOUR_KEY, FIRST_VIDEO } from "../lib/onboarding.js";
 
 const BRIEF_MAX = 800;
 const TOUR_KEY = "codetrail.make.tour.";
@@ -35,9 +36,12 @@ function StartForm() {
   const [params] = useSearchParams();
   const [repositories, setRepositories] = useState({ status: "loading", list: [] });
   const [repositoryId, setRepositoryId] = useState(params.get("repository") ?? "");
-  const [brief, setBrief] = useState("");
+  // The first-video guide opens this page with ?first=1: a short brief is already written, the length is 10 seconds, and the whole
+  // video is made in one go. Anyone can still change the brief.
+  const first = params.get("first") === "1";
+  const [brief, setBrief] = useState(first ? FIRST_VIDEO.brief : "");
   // "Make the whole video for me": plan, tour and an AI voice in one go, then the finished video. Remembered between visits.
-  const [automatic, setAutomatic] = useState(() => window.localStorage.getItem(AUTO_KEY) !== "off");
+  const [automatic, setAutomatic] = useState(() => first || window.localStorage.getItem(AUTO_KEY) !== "off");
   const [busy, setBusy] = useState(false);
   const [typing, setTyping] = useState(false);
   const [error, setError] = useState("");
@@ -61,9 +65,10 @@ function StartForm() {
     if (!goal || !repositoryId || busy) return;
     setBusy(true);
     setError("");
-    const answer = await apiFetch("/api/jobs", { method: "POST", body: { type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal } });
+    const answer = await apiFetch("/api/jobs", { method: "POST", body: { type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal, ...(first ? { seconds: FIRST_VIDEO.seconds } : {}) } });
     setBusy(false);
     if (!answer.ok) return setError(answer.data?.error ?? "The helper couldn't be started. Try again in a moment.");
+    if (first) window.localStorage.setItem(FIRST_RUN_KEY, answer.data.id);
     navigate(`/make/${answer.data.id}${automatic ? "?auto=1" : ""}`);
     return undefined;
   }
@@ -114,6 +119,7 @@ function StartForm() {
             </div>
           </Beam>
         </div>
+        {first ? <p className="acct-note" data-testid="make-first">First video: about {FIRST_VIDEO.seconds} seconds, three short scenes, with an AI voice. Change the brief if you like.</p> : null}
         <p className="acct-note">The helper reads the code and plans the scenes: text cards and diagrams, each with the words to say. It only uses facts from your description and the code, so write any numbers or names you want in it. You review the plan before anything is made. A run takes a few minutes and costs a few cents.</p>
         <label className="make__auto" data-testid="make-auto">
           <input type="checkbox" checked={automatic} onChange={(event) => { setAutomatic(event.target.checked); window.localStorage.setItem(AUTO_KEY, event.target.checked ? "on" : "off"); }} />
@@ -173,6 +179,7 @@ function RunFlow({ jobId }) {
 
   const found = (id) => {
     window.localStorage.setItem(TOUR_KEY + jobId, id);
+      window.localStorage.setItem(FIRST_TOUR_KEY, id);
     setTourId(id);
   };
   // Make the whole video for me: when the plan is ready it is accepted at once (a private tour, nothing is published), and the

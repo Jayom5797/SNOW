@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateTour } from "../../../shared/tour-schema.js";
-import { addImageLayer, addTextLayer, imageAssets, layerVisible, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, updateLayer, stackingOf } from "./layers.js";
+import { DRIFT_CHOICES, addImageLayer, addShapeLayer, addTextLayer, driftChoiceOf, imageAssets, layerVisible, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, setSceneCamera, updateLayer, stackingOf } from "./layers.js";
 
 const ASSET = "5b1f0d6e-0000-4000-8000-0000000000aa";
 const scene = (extra = {}) => ({ key: "s1", title: "S", notes: "", recording: null, diagram_id: null, highlights: [], ...extra });
@@ -189,5 +189,69 @@ describe("setLayerAnimation", () => {
     expect(out.layers[0]).toBe(two.layers[0]);
     expect(out.layers[1].animate).toEqual({ text: "word" });
     expect(setLayerAnimation(two, "nope", { in: "fade" })).toEqual(two);
+  });
+});
+
+describe("shapes", () => {
+  const scene = { key: "a", title: "t", notes: "", recording: null, diagram_id: null, highlights: [] };
+  const valid = (s) => validateTour({ schema: 2, scenes: [s] });
+  it("adds a wide band that the schema accepts", () => {
+    const made = addShapeLayer(scene);
+    expect(made.key).toBeTruthy();
+    const layer = made.scene.layers[0];
+    expect(layer).toMatchObject({ kind: "shape", shape: "rect", fill: "flame" });
+    expect(valid(made.scene).ok).toBe(true);
+  });
+  it("falls back to a box and the flame fill for names it does not know", () => {
+    const layer = addShapeLayer(scene, "star", "pink").scene.layers[0];
+    expect(layer).toMatchObject({ shape: "rect", fill: "flame" });
+  });
+  it("changes shape, fill and height, and keeps them in range", () => {
+    const made = addShapeLayer(scene);
+    const key = made.key;
+    let next = updateLayer(made.scene, key, { shape: "ellipse", fill: "cream", h: 99999 });
+    expect(next.layers[0]).toMatchObject({ shape: "ellipse", fill: "cream", h: 10000 });
+    next = updateLayer(next, key, { fill: "pink", shape: "star", h: 1 });
+    expect(next.layers[0]).toMatchObject({ shape: "ellipse", fill: "cream", h: 100 });
+    expect(valid(next).ok).toBe(true);
+  });
+  it("refuses a colour that is not in the palette", () => {
+    const layer = { ...addShapeLayer(scene).scene.layers[0], fill: "#ff00ff" };
+    expect(valid({ ...scene, layers: [layer] }).ok).toBe(false);
+    expect(valid({ ...scene, layers: [{ ...layer, fill: "flame", h: 5 }] }).ok).toBe(false);
+    expect(valid({ ...scene, layers: [{ ...layer, fill: "flame", text: "x" }] }).ok).toBe(false);
+  });
+  it("can take the same motion as other layers", () => {
+    const made = addShapeLayer(scene);
+    const next = setLayerAnimation(made.scene, made.key, { in: "wipe" });
+    expect(valid(next).ok).toBe(true);
+  });
+});
+
+describe("drift and camera helpers", () => {
+  const scene = { key: "a", title: "t", notes: "", recording: null, diagram_id: null, highlights: [] };
+  it("lists each ready-made drift once, and finds which one a layer has", () => {
+    const ids = DRIFT_CHOICES.map((item) => item.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    for (const item of DRIFT_CHOICES) {
+      const layer = item.value ? { animate: { drift: item.value } } : {};
+      expect(driftChoiceOf(layer)).toBe(item.id);
+    }
+    expect(driftChoiceOf({ animate: { drift: { from: 101, to: 133 } } })).toBe("custom");
+  });
+  it("a drift alone is kept, and removing it removes the whole motion", () => {
+    const made = addImageLayer(scene, { asset: "11111111-1111-1111-1111-111111111111" });
+    const withDrift = setLayerAnimation(made.scene, made.key, { drift: DRIFT_CHOICES[1].value });
+    expect(withDrift.layers[0].animate).toEqual({ drift: DRIFT_CHOICES[1].value });
+    expect(validateTour({ schema: 2, scenes: [withDrift] }).ok).toBe(true);
+    expect(setLayerAnimation(withDrift, made.key, { drift: null }).layers[0].animate).toBeUndefined();
+  });
+  it("sets and clears a camera move within its range", () => {
+    expect(setSceneCamera(scene, "push-in", 20).camera).toEqual({ move: "push-in", amount: 20 });
+    expect(setSceneCamera(scene, "push-in", 999).camera.amount).toBe(40);
+    expect(setSceneCamera(scene, "pan-left").camera.amount).toBe(12);
+    expect(setSceneCamera({ ...scene, camera: { move: "push-in", amount: 20 } }, "").camera).toBeUndefined();
+    expect(setSceneCamera(scene, "spin").camera).toBeUndefined();
+    expect(validateTour({ schema: 2, scenes: [setSceneCamera(scene, "pan-up", 15)] }).ok).toBe(true);
   });
 });

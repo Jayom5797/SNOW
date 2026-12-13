@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { checkStoryboard, layersFor } from "../../../../shared/storyboard.js";
+const LOOK_WORDS = { calm: "a calm", lively: "a lively", punchy: "a punchy" };
 import useLayerImages from "../../hooks/useLayerImages.js";
 import { apiFetchBlob } from "../../lib/api.js";
 import { acceptStoryboard } from "../../lib/storyboard-accept.js";
@@ -101,7 +102,7 @@ export default function StoryboardSuggestion({ suggestion, run, onDecide, onAcce
       {checked.ok ? (
         <>
           <p className="acct-note">
-            {checked.storyboard.scenes.length} scenes, {total} seconds. Nothing is added to your account until you accept it. Accepting makes a private tour with one scene per card. Each scene plays for the time shown, and you can record your voice over any of them.
+            {checked.storyboard.scenes.length} scenes, {total} seconds, {LOOK_WORDS[checked.storyboard.look]} look. Nothing is added to your account until you accept it. Accepting makes a private tour with one scene per card. Each scene plays for the time shown, and you can record your voice over any of them.
           </p>
           <ol className="sb-scenes">
             {checked.storyboard.scenes.map((scene, index) => (

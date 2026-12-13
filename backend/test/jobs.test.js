@@ -60,7 +60,19 @@ describe("POST /api/jobs run_agent", () => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "a".repeat(600) });
     expect(r.body.error ?? "").not.toMatch(/1 to (500|800)/);
   });
-  it.each(["", "   ", undefined, 7, "a".repeat(501)])("rejects the chat question %s", async (goal) => {
+  it.each([0, 5, 181, 10.5, "10", null])("rejects the video length %s", async (seconds) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "A short video", seconds });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/whole number of seconds from 6 to 180/);
+  });
+  it("rejects a video length on a run that is not a storyboard", async () => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "chat", repositoryId, goal: "How does it work?", seconds: 10 });
+    expect(r.status).toBe(400);
+  });
+  it("lets a storyboard ask for 10 seconds (the request goes on to the database)", async () => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "A short video", seconds: 10 });
+    expect(r.body.error ?? "").not.toMatch(/whole number of seconds/);
+  });  it.each(["", "   ", undefined, 7, "a".repeat(501)])("rejects the chat question %s", async (goal) => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "chat", repositoryId, goal });
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/1 to 500/);

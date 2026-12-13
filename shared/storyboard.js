@@ -15,6 +15,10 @@
 import { TOUR_LIMITS } from "./tour-schema.js";
 
 export const LAYOUTS = ["title", "statement", "diagram", "picture", "end"];
+// How much the video moves. The model picks one word for the whole video; the code decides what that means (which entrances, how fast,
+// whether pictures drift, whether the camera creeps in, how scenes give way to each other, how captions look).
+export const LOOKS = ["calm", "lively", "punchy"];
+export const DEFAULT_LOOK = "lively";
 export const STORYBOARD_LIMITS = {
   minScenes: 3,
   maxScenes: 10,
@@ -57,12 +61,14 @@ export function checkNarration(value, where = "the script") {
  * their code references against the repository.
  * @returns {{ok: true, storyboard: object} | {ok: false, problems: string[]}}
  */
-export function checkStoryboard(input) {
+export function checkStoryboard(input, { maxSeconds = null } = {}) {
   const problems = [];
   const L = STORYBOARD_LIMITS;
   const title = clean(input?.title);
   if (!title || title.length > L.titleLength) problems.push(`title must be 1 to ${L.titleLength} characters.`);
   if (DASHES.test(title)) problems.push("title: do not use dashes as punctuation. Use a comma or a full stop.");
+  const look = input?.look === undefined ? DEFAULT_LOOK : input.look;
+  if (!LOOKS.includes(look)) problems.push(`look must be one of ${LOOKS.join(", ")}.`);
   const source = Array.isArray(input?.scenes) ? input.scenes : [];
   if (source.length < L.minScenes || source.length > L.maxScenes) problems.push(`Give ${L.minScenes} to ${L.maxScenes} scenes (you gave ${source.length}).`);
   const scenes = [];
@@ -110,19 +116,56 @@ export function checkStoryboard(input) {
   });
   if (pictures > L.maxPictures) problems.push(`Use at most ${L.maxPictures} picture scenes (you used ${pictures}).`);
   if (diagrams > L.maxDiagrams) problems.push(`Use at most ${L.maxDiagrams} diagram scenes (you used ${diagrams}).`);
-  if (total > L.maxTotalSeconds) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${L.maxTotalSeconds} seconds or less.`);
+  const limit = Math.min(L.maxTotalSeconds, maxSeconds ?? L.maxTotalSeconds);
+  // A made voice speaks about 2.5 words a second and the scene lasts as long as the voice, so for a short video the words are the length.
+  if (maxSeconds) {
+    const spoken = scenes.reduce((sum, scene) => sum + (scene.narration ? scene.narration.split(" ").length : 0), 0);
+    const room = Math.round(maxSeconds * 2.5);
+    if (spoken > room) problems.push(`The narration adds up to ${spoken} words, but a ${maxSeconds} second video can hold about ${room}. Shorten every narration to a few words.`);
+  }
+  if (total > limit) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${limit} seconds or less.`);
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, storyboard: { title, scenes } };
+  return { ok: true, storyboard: { title, scenes, look } };
 }
 
-const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
+/**
+ * The look of the whole video, applied to the layers of one scene. "lively" is the base. "calm" fades everything in slowly and lets
+ * pictures drift gently. "punchy" keeps the entrances but makes them quick with an overshoot, brings lines in sooner, and lets
+ * pictures drift further.
+ */
+function styled(layers, look, scene) {
+  if (look === "lively" || !LOOKS.includes(look)) return layers;
+  return layers.map((layer) => {
+    const at = layer.start_ms ?? 0;
+    const start = look === "calm" ? Math.round(at * 1.3) : Math.round(at * 0.6);
+    const base = { ...layer, ...(start > 0 ? { start_ms: start } : {}) };
+    const animate = look === "calm" ? { in: "fade", ms: 1000, ease: "out" } : { ...layer.animate, ms: 450, ease: "back" };
+    if (layer.kind === "image") animate.drift = look === "calm" ? { from: 100, to: 115, x: 0, y: 0 } : { from: 100, to: 125, x: 0, y: 0 };
+    return { ...base, animate };
+  });
+}
+/** A slow camera move for a scene, by the look of the video. "lively" has none. */
+export function cameraFor(scene, look) {
+  if (look === "calm") return scene.layout === "diagram" || scene.layout === "picture" ? { move: "push-in", amount: 6 } : null;
+  if (look === "punchy") return scene.layout === "end" ? null : { move: "push-in", amount: 12 };
+  return null;
+}
+/** What the whole tour gets from the look: how scenes give way to each other and how the captions are drawn. */
+export function tourSettingsFor(look) {
+  if (look === "calm") return { transition: { type: "fade", ms: 700 } };
+  if (look === "punchy") return { transition: { type: "slide", ms: 350 }, caption_style: "pop" };
+  return {};
+}const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
 
 /**
  * The layers of one scene, placed by layout, with how they come in. Positions are tenths of a percent of the stage.
  * Lines come in one after another (each a little later than the one before), so a viewer reads them in order.
  * `assetFor(path)` gives the id of the picture made from a repository image; with none, a picture scene shows only its caption.
  */
-export function layersFor(scene, assetFor = () => null) {
+export function layersFor(scene, assetFor = () => null, look = DEFAULT_LOOK) {
+  return styled(plainLayersFor(scene, assetFor), look, scene);
+}
+function plainLayersFor(scene, assetFor) {
   const [first, ...rest] = scene.lines;
   const come = (layer, preset, at = 0, ms = 700, ease = "out") => ({ ...layer, ...(at > 0 ? { start_ms: at } : {}), animate: { in: preset, ms, ease } });
   const step = 650;
@@ -157,7 +200,8 @@ export function layersFor(scene, assetFor = () => null) {
  */
 export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}) {
   return storyboard.scenes.map((scene, index) => {
-    const layers = layersFor(scene, (path) => assetIds[path] ?? null).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
+    const layers = layersFor(scene, (path) => assetIds[path] ?? null, storyboard.look ?? DEFAULT_LOOK).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
+    const camera = cameraFor(scene, storyboard.look ?? DEFAULT_LOOK);
     const label = scene.layout === "diagram" ? scene.diagram?.name || scene.lines[0] : scene.lines[0];
     return {
       key: `scene-${index + 1}`,
@@ -168,6 +212,7 @@ export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}) {
       highlights: [],
       layers,
       duration_ms: scene.seconds * 1000,
+      ...(camera ? { camera } : {}),
     };
   });
 }

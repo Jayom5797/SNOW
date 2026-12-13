@@ -17,6 +17,8 @@ import AnnotationLayer from "./AnnotationLayer.jsx";
 import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
 import PresenterFrame from "./PresenterFrame.jsx";
+import { cameraLook, cameraStyle } from "../../lib/motion.js";
+import { playEnter } from "../../lib/transitions.js";
 
 const SKIP_MS = 5000;
 const TYPING = /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/;
@@ -47,7 +49,7 @@ function useCompact() {
  * With `chapters` false the tour plays as one video: no scene list, no Previous or Next scene, one progress bar and
  * one clock for the whole tour. `backHref` and `editHref(scene, index)` add a way back to the editor.
  */
-export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, feedback = null, pins = [], chapters = true, backHref = null, editHref = null }) {
+export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, transition = null, captionStyle = "plain", feedback = null, pins = [], chapters = true, backHref = null, editHref = null }) {
   const single = !chapters && !renderMode;
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
@@ -66,6 +68,17 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const [tall, setTall] = useState(false);
   const transcriptBox = useRef(null);
   const scene = scenes[index];
+  // The next scene comes in with the tour's transition. Not on the first scene shown, not for a cut, not while the export tool
+  // takes its exact frames, and not for people who asked their system for less motion.
+  const stageBox = useRef(null);
+  const shownKey = useRef(scene?.key ?? null);
+  useEffect(() => {
+    const key = scene?.key ?? null;
+    if (key === shownKey.current) return;
+    shownKey.current = key;
+    if (renderMode) return;
+    playEnter(stageBox.current, transition, { reduced: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches });
+  }, [scene?.key]);
   // A scene with no recording but a length of its own runs on a silent clock, so its layers, its progress and
   // "next scene" work the same as for a narrated one.
   const silentMs = scene && (scene.media?.status ?? "none") === "none" ? scene.durationMs ?? (single ? DEFAULT_CARD_MS : null) : null;
@@ -106,10 +119,11 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   // tour one still frame at a time, so it needs to choose the scene and the moment itself. Nothing here
   // changes what a viewer sees; it only lets a script read the same facts and move the clock.
   const live = useRef({});
-  live.current = { index, scenes, media, mediaElement, clock };
+  live.current = { index, scenes, media, mediaElement, clock, transition };
   useEffect(() => {
     if (!renderMode) return undefined;
     window.__render = {
+      transition: () => live.current.transition,
       scenes: () => live.current.scenes.map((item) => ({ key: item.key, title: item.title, trim: item.trim ?? null, cuts: item.cuts ?? null, silentMs: item.durationMs ?? null, recorded: item.media?.status !== "none" })),
       go: (target) => {
         wantPlay.current = false;
@@ -321,17 +335,17 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
       </header>
       <div className="player__body">
         <div className="player__main">
-          <div className="player__stage" tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
-            <PresenterFrame layout={scene.layout} face={face}>
+          <div className="player__stage" ref={stageBox} tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
+            <PresenterFrame layout={scene.layout} face={face} camera={cameraStyle(cameraLook(scene.camera, hasMedia ? clock.ms : 0, from, to))}>
               <StageLayers layers={scene.layers ?? []} where="behind" urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
               <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
               <StageLayers layers={scene.layers ?? []} where="front" urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>
             {captions && caption && hasMedia ? (
-              <p className="player__caption" data-testid="caption" aria-hidden="true">
+              <p className="player__caption" data-testid="caption" data-caption-style={captionStyle} aria-hidden="true">
                 {captionWords.map((word, i) => (
-                  <span key={`${word.start}-${i}`} className="cap-word" data-active={i === wordIndex ? "true" : "false"}>
+                  <span key={`${word.start}-${i}`} className="cap-word" data-active={i === wordIndex ? "true" : "false"} data-spoken={i < wordIndex ? "true" : "false"}>
                     {word.text}{" "}
                   </span>
                 ))}

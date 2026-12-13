@@ -13,13 +13,14 @@ import { loadAllFiles } from "../../pages/RepositoryPage.jsx";
 import ReferencePicker from "../tours/ReferencePicker.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
 import { EASE_CHOICES, MOTION_CHOICES } from "../../lib/motion.js";
-import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, setSceneLength, stackingOf, updateLayer } from "../../lib/layers.js";
+import { DRIFT_CHOICES, addImageLayer, addShapeLayer, addTextLayer, driftChoiceOf, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, setSceneLength, stackingOf, updateLayer } from "../../lib/layers.js";
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
 import { faceWidth, nearestSize, presetFace } from "../../lib/face.js";
 import CameraControls from "./CameraControls.jsx";
 import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
+import { LAYER_FILLS, LAYER_SHAPES } from "../../../../shared/tour-schema.js";
 import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
 import StageRecorder from "./StageRecorder.jsx";
@@ -242,6 +243,15 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     if (made.keys.length) setSelected({ kind: "layer", key: made.keys[0] });
     else setMessage(made.reason ?? "");
   }
+  function addShape(shape) {
+    let made = { key: null };
+    onScene((current) => {
+      made = addShapeLayer(current, shape);
+      return made.scene;
+    });
+    if (made.key) setSelected({ kind: "layer", key: made.key });
+    else setMessage(made.reason);
+  }
   function addText() {
     let made = { key: null };
     onScene((current) => {
@@ -402,8 +412,12 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg>
           <span className="stage-btn-text">Text</span>
         </button>
-        <select className="stage-template" value="" onChange={(event) => { if (event.target.value) addTemplate(event.target.value); event.target.value = ""; }} disabled={conflict} aria-label="Add a template" title="Add a ready-made layout to this scene">
+        <select className="stage-template" value="" onChange={(event) => { const value = event.target.value; if (value.startsWith("shape:")) addShape(value.slice(6)); else if (value) addTemplate(value); event.target.value = ""; }} disabled={conflict} aria-label="Add a template or a shape" title="Add a ready-made layout, or a plain box or oval, to this scene">
           <option value="">Template</option>
+          <optgroup label="Shapes">
+            <option value="shape:rect">Box</option>
+            <option value="shape:ellipse">Oval</option>
+          </optgroup>
           {TEMPLATES.map((item) => (
             <option key={item.id} value={item.id}>
               {item.name}
@@ -422,7 +436,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
       </div>
 
       {editing && (content || layer) ? (
-        <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
+        <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : layer.kind === "shape" ? "Shape" : "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
           {layer || node || edge ? (
             <button type="button" className="stage-inspector__close" onClick={() => setSelected(null)} aria-label="Close the properties" title="Close (Escape)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -435,6 +449,25 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                   <span>Description</span>
                   <input type="text" value={layer.alt ?? ""} maxLength={200} placeholder="What the picture shows" onChange={(event) => onScene((current) => updateLayer(current, layer.key, { alt: event.target.value }), `layer-alt:${layer.key}`)} autoComplete="off" disabled={conflict} aria-label="Picture description" />
                 </label>
+              ) : layer.kind === "shape" ? (
+                <>
+                  <label className="stage-field">
+                    <span>Shape</span>
+                    <select value={layer.shape} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { shape: event.target.value }))} aria-label="Shape" disabled={conflict}>
+                      {LAYER_SHAPES.map((name) => (<option key={name} value={name}>{name === "rect" ? "Box" : "Oval"}</option>))}
+                    </select>
+                  </label>
+                  <label className="stage-field">
+                    <span>Fill</span>
+                    <select value={layer.fill} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { fill: event.target.value }))} aria-label="Fill" disabled={conflict}>
+                      {LAYER_FILLS.map((name) => (<option key={name} value={name}>{name[0].toUpperCase() + name.slice(1)}</option>))}
+                    </select>
+                  </label>
+                  <label className="stage-field">
+                    <span>Height</span>
+                    <input type="range" min="100" max="10000" step="100" value={layer.h} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { h: Number(event.target.value) }), `layer-h:${layer.key}`)} aria-label="Height" disabled={conflict} />
+                  </label>
+                </>
               ) : (
                 <>
                   <label className="stage-field">
@@ -518,6 +551,15 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                     </select>
                   </label>
                 ) : null}
+                {layer.kind !== "shape" ? (
+                  <label className="stage-field">
+                    <span>Slow drift</span>
+                    <select aria-label="Slow drift for as long as it shows" value={driftChoiceOf(layer)} onChange={(event) => onScene((current) => setLayerAnimation(current, layer.key, { drift: DRIFT_CHOICES.find((item) => item.id === event.target.value)?.value ?? null }), `motion:${layer.key}`)}>
+                      {driftChoiceOf(layer) === "custom" ? <option value="custom">Custom</option> : null}
+                      {DRIFT_CHOICES.map((item) => (<option key={item.id} value={item.id}>{item.label}</option>))}
+                    </select>
+                  </label>
+                ) : null}
                 <label className="stage-field">
                   <span>Speed</span>
                   <select aria-label="How long the motion takes" value={String(layer.animate?.ms ?? 600)} disabled={!layer.animate} onChange={(event) => onScene((current) => setLayerAnimation(current, layer.key, { ms: Number(event.target.value) }), `motion:${layer.key}`)}>
@@ -554,7 +596,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                 </button>
                 <span className="stage-field__note" data-testid="layer-position">{stacking.behind ? "Behind the diagram" : "In front of the diagram"}</span>
                 <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { onScene((current) => removeLayer(current, layer.key)); setSelected(null); }} disabled={conflict}>
-                  Delete {layer.kind === "image" ? "picture" : "text"}
+                  Delete {layer.kind === "image" ? "picture" : layer.kind === "shape" ? "shape" : "text"}
                 </button>
               </div>
             </>

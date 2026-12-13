@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STORYBOARD_LIMITS, checkStoryboard, layersFor, storyboardToScenes } from "./storyboard.js";
+import { LOOKS, STORYBOARD_LIMITS, cameraFor, checkStoryboard, layersFor, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
 import { validateTour } from "./tour-schema.js";
 
 const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }], edges: [] };
@@ -185,5 +185,85 @@ describe("picture scenes (an image from the repository)", () => {
     const content = { schema: 2, scenes: storyboardToScenes(board_, [], { "assets/logo.png": ASSET }) };
     expect(validateTour(content).ok).toBe(true);
     expect(content.scenes[2].layers.some((layer) => layer.kind === "image" && layer.asset === ASSET)).toBe(true);
+  });
+});
+
+describe("the look of the whole video", () => {
+  const asTour = (look) => {
+    const checked = checkStoryboard({ ...good(), look });
+    expect(checked.ok).toBe(true);
+    return { schema: 2, scenes: storyboardToScenes(checked.storyboard, [], {}), ...tourSettingsFor(checked.storyboard.look) };
+  };
+  it("is lively when the model says nothing, and refuses a word it does not know", () => {
+    expect(checkStoryboard(good()).storyboard.look).toBe("lively");
+    const bad = checkStoryboard({ ...good(), look: "wild" });
+    expect(bad.ok).toBe(false);
+    expect(bad.problems.join(" ")).toMatch(/look must be one of calm, lively, punchy/);
+  });
+  it("makes a valid tour for each look", () => {
+    for (const look of LOOKS) expect(validateTour(asTour(look)).errors).toEqual([]);
+  });
+  it("lively is the base: no camera, no transition, the layers as they were", () => {
+    const tour = asTour("lively");
+    expect(tour.scenes.every((scene) => scene.camera === undefined)).toBe(true);
+    expect(tour.transition).toBeUndefined();
+    expect(tourSettingsFor("lively")).toEqual({});
+  });
+  it("calm fades everything in slowly, and sets a fade between scenes", () => {
+    const tour = asTour("calm");
+    const entrances = tour.scenes.flatMap((scene) => scene.layers.map((layer) => layer.animate));
+    expect(entrances.length).toBeGreaterThan(0);
+    expect(entrances.every((a) => a.in === "fade" && a.ms === 1000)).toBe(true);
+    expect(tour.transition).toEqual({ type: "fade", ms: 700 });
+  });
+  it("punchy is quick, overshoots, pushes the camera in, and slides between scenes", () => {
+    const tour = asTour("punchy");
+    const entrances = tour.scenes.flatMap((scene) => scene.layers.map((layer) => layer.animate));
+    expect(entrances.every((a) => a.ms === 450 && a.ease === "back")).toBe(true);
+    expect(tour.scenes[0].camera).toEqual({ move: "push-in", amount: 12 });
+    expect(tour.scenes.at(-1).camera).toBeUndefined();
+    expect(tour.transition.type).toBe("slide");
+    expect(tour.caption_style).toBe("pop");
+  });
+  it("brings lines in sooner for punchy and later for calm", () => {
+    const scene = { layout: "statement", seconds: 6, lines: ["One", "Two", "Three"] };
+    const startOf = (look) => layersFor(scene, () => null, look).map((layer) => layer.start_ms ?? 0);
+    const base = startOf("lively");
+    expect(startOf("punchy").every((at, i) => at <= base[i])).toBe(true);
+    expect(startOf("calm").every((at, i) => at >= base[i])).toBe(true);
+  });
+  it("lets a repository picture drift, more for punchy than for calm", () => {
+    const scene = { layout: "picture", seconds: 6, lines: ["The logo"], picture: { path: "logo.png" } };
+    const drift = (look) => layersFor(scene, () => "11111111-1111-1111-1111-111111111111", look).find((layer) => layer.kind === "image").animate.drift;
+    expect(drift("lively")).toBeUndefined();
+    expect(drift("calm").to).toBeLessThan(drift("punchy").to);
+  });
+  it("camera moves only where the look wants them", () => {
+    expect(cameraFor({ layout: "diagram" }, "calm")).toEqual({ move: "push-in", amount: 6 });
+    expect(cameraFor({ layout: "title" }, "calm")).toBeNull();
+    expect(cameraFor({ layout: "title" }, "lively")).toBeNull();
+  });
+});
+describe("a video of a set length", () => {
+  const scene = (layout, seconds, lines) => ({ layout, seconds, lines, narration: "Short words here." });
+  const ten = (...seconds) => ({ title: "Short", scenes: [scene("title", seconds[0], ["Name"]), scene("statement", seconds[1], ["One idea"]), scene("end", seconds[2], ["Name"])] });
+  it("accepts scenes that add up to the length", () => {
+    expect(checkStoryboard(ten(3, 4, 3), { maxSeconds: 10 }).ok).toBe(true);
+  });
+  it("refuses scenes that add up to more, and says the length", () => {
+    const checked = checkStoryboard(ten(4, 5, 4), { maxSeconds: 10 });
+    expect(checked.ok).toBe(false);
+    expect(checked.problems.join(" ")).toMatch(/13 seconds\. Keep the whole video to 10 seconds or less/);
+  });
+  it("refuses narration that is too long to say in the time, and says how many words fit", () => {
+    const wordy = ten(3, 4, 3);
+    wordy.scenes.forEach((scene) => { scene.narration = "one two three four five six seven eight nine ten"; });
+    const checked = checkStoryboard(wordy, { maxSeconds: 10 });
+    expect(checked.ok).toBe(false);
+    expect(checked.problems.join(" ")).toMatch(/30 words, but a 10 second video can hold about 25/);
+  });
+  it("never allows more than the general limit, and without a length it is unchanged", () => {
+    expect(checkStoryboard(ten(4, 5, 4), {}).ok).toBe(true);
+    expect(checkStoryboard(ten(20, 20, 20), { maxSeconds: 900 }).ok).toBe(true);
   });
 });

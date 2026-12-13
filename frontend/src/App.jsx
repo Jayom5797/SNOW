@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
+import TourGuide from "./components/onboarding/TourGuide.jsx";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import DiagramEditorPage from "./pages/DiagramEditorPage.jsx";
 import AgentRunPage from "./pages/AgentRunPage.jsx";
@@ -41,6 +42,7 @@ export default function App() {
   return (
     <>
       <ScrollToTop />
+      <TourGuide />
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/dashboard" element={<DashboardPage />} />
