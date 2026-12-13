@@ -1803,3 +1803,33 @@
 .make__prompt textarea:focus { outline: 0; }
 .make__ready { display: grid; justify-items: start; gap: 4px; }
 .bot { display: inline-grid; line-height: 0; }
+
+/* Start tour: the offer on the dashboard, the greeting row, and the ring and card of the walk. Dark card on every page so it reads on
+   both the account pages and the studio. The ring is the one flame accent; it never blocks a click. */
+.home-greeting { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; }
+.home-greeting .acct-greeting { margin: 0; }
+.home-greeting .acct-textbutton, .help-tour .acct-textbutton { min-height: 44px; }
+.help-tour { margin: 0 0 18px; color: var(--color-muted); }
+.tour-offer { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px 28px; align-items: center; margin: 8px 0 20px; padding: 20px 24px; border: 1px solid var(--color-line); border-radius: 12px; background: var(--color-panel); }
+.tour-offer h2 { margin: 0 0 6px; font-size: 20px; }
+.tour-offer p { margin: 0; max-width: 62ch; color: var(--color-muted); }
+.tour-offer p.tour-offer__actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.tour-offer .auth-button { min-height: 44px; display: inline-flex; align-items: center; }
+@media (max-width: 720px) { .tour-offer { grid-template-columns: minmax(0, 1fr); padding: 18px; } }
+.guide-ring { position: fixed; z-index: 1190; border-radius: 10px; pointer-events: none; box-shadow: 0 0 0 2px #ffb470, 0 0 0 7px #ffb47033; }
+.guide-card { position: fixed; z-index: 1200; box-sizing: border-box; display: grid; gap: 8px; width: min(340px, calc(100vw - 24px)); padding: 16px 18px; border: 1px solid #ffffff2b; border-radius: 12px; background: #1b1a18; color: #efe9de; font-family: var(--font-sans, inherit); font-size: 14px; line-height: 1.45; box-shadow: 0 12px 36px #000a; }
+.guide-card[data-placement="corner"] { right: 16px; bottom: 16px; }
+.guide-card[data-placement="sheet"] { right: 12px; bottom: 12px; left: 12px; width: auto; max-height: 60vh; overflow: auto; }
+.guide-card p { margin: 0; }
+.guide-card__count { color: #b4aea3; font-size: 12px; }
+.guide-card__title { margin: 0; font-size: 18px; line-height: 1.2; }
+.guide-card__body { color: #dcd6ca; }
+.guide-card__note { color: #ffb470; font-size: 13px; }
+.guide-card__actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.guide-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 14px; border: 1px solid #ffffff2b; border-radius: 8px; background: transparent; color: #efe9de; font: inherit; text-decoration: none; cursor: pointer; }
+.guide-btn:hover:not(:disabled) { background: #ffffff14; }
+.guide-btn:focus-visible { outline: 2px solid #ffb470; outline-offset: 2px; }
+.guide-btn:disabled { opacity: 0.45; cursor: default; }
+.guide-btn--primary { border-color: #fff4e4; background: #fff4e4; color: #151413; }
+.guide-btn--primary:hover:not(:disabled) { background: #ffe9cc; }
+.guide-btn--quiet { border-color: transparent; color: #b4aea3; text-decoration: underline; }

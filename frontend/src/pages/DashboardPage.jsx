@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import ImportPanel from "../components/ImportPanel.jsx";
+import { StartTourButton, TourOffer } from "../components/onboarding/StartTour.jsx";
 import useHome from "../hooks/useHome.js";
 import { displayName, formatDate } from "../lib/account.js";
 import { isReady, nextAction, progressText, publishText, startSteps } from "../lib/home.js";
@@ -216,7 +217,11 @@ function Home({ user }) {
   }
   return (
     <>
-      <p className="acct-greeting">Welcome back, {displayName(user)}.</p>
+      <div className="home-greeting">
+        <p className="acct-greeting">Welcome back, {displayName(user)}.</p>
+        <StartTourButton className="acct-textbutton" />
+      </div>
+      <TourOffer />
       <NextStep home={home} />
       {home.tours.length > 0 ? <Continue tour={home.tours[0]} /> : null}
       <ToursSection tours={home.tours} />

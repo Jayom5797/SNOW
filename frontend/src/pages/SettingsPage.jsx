@@ -9,6 +9,7 @@ import { describeAuthError } from "../lib/authErrors.js";
 import { backend } from "../lib/backend.js";
 import { moodAvailable } from "../components/mood/MoodGate.jsx";
 import { SETTING_KEY, isOn } from "../lib/moodHelp.js";
+import * as stuck from "../lib/stuck.js";
 
 const MIN_PASSWORD = 10;
 const MAX_PASSWORD = 128;
@@ -269,20 +270,43 @@ function HelpSection() {
         />
         <span>
           <strong>Offer a hint in the studio when I seem frustrated, confused or lost</strong>
-          <small>It reads how the pointer moves and where you press, on this device only. It never reads what you type, keeps nothing between visits and sends nothing anywhere. A hint is small and you can say Not now. It takes effect the next time you open the studio. Not for use at work or in school or training in the European Union.</small>
+          <small>It reads how the pointer moves and where you press, on this device only. It never reads what you type, keeps nothing between visits and sends none of it anywhere. A hint is small and you can say Not now. It takes effect the next time you open the studio. Not for use at work or in school or training in the European Union.</small>
         </span>
       </label>
     </section>
   );
 }
-export default function SettingsPage() {
+// Anonymous totals of where people leave the start tour. Off until chosen; the request has no session and no account id.
+function CountsSection() {
+  const [on, setOn] = useState(() => stuck.isOn(window.localStorage));
   return (
+    <section className="acct-section" aria-labelledby="counts-title" data-testid="counts-setting">
+      <h2 id="counts-title">Anonymous counts</h2>
+      <label className="voice-choice__option">
+        <input
+          type="checkbox"
+          checked={on}
+          onChange={(event) => {
+            stuck.setOn(window.localStorage, event.target.checked);
+            setOn(event.target.checked);
+          }}
+        />
+        <span>
+          <strong>Count where I leave the start tour, and which hints I was offered</strong>
+          <small>When it happens, one is added to a total for that place and that day, for example "chat". The request carries no account, no session and no pointer data, so a total cannot be traced to you. The totals show which parts of the app confuse people.</small>
+        </span>
+      </label>
+    </section>
+  );
+}
+export default function SettingsPage() {  return (
     <AccountLayout title="Settings" intro="Change how your account looks and how it signs in.">
       {(user) => (
         <div className="acct-sections">
           <NameSection user={user} />
           <PasswordSection />
           <HelpSection />
+          <CountsSection />
           <SessionsSection />
         </div>
       )}
