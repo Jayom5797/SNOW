@@ -702,3 +702,9 @@
 .hover-tools { position: absolute; z-index: 20; display: flex; gap: 4px; padding: 4px; border: 1px solid #ffffff2b; border-radius: 8px; background: #1b1a18; box-shadow: 0 8px 24px #0009; white-space: nowrap; }
 .hover-tools .studio-btn { height: 26px; }
 @media (pointer: coarse) { .hover-tools { display: none; } }
+
+.stage-motion { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 10px; margin: 8px 0 0; padding: 8px; border: 1px solid var(--st-line); border-radius: 8px; }
+.stage-motion legend { padding: 0 4px; color: var(--st-muted); font-size: 11px; }
+.stage-motion .stage-field { margin: 0; }
+.stage-motion select { width: 100%; }
+.stage-motion__note { grid-column: 1 / -1; margin: 0; color: var(--st-muted); font-size: 11px; }

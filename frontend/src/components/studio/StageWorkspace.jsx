@@ -12,7 +12,8 @@ import { backend } from "../../lib/backend.js";
 import { loadAllFiles } from "../../pages/RepositoryPage.jsx";
 import ReferencePicker from "../tours/ReferencePicker.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
-import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, setSceneLength, stackingOf, updateLayer } from "../../lib/layers.js";
+import { EASE_CHOICES, MOTION_CHOICES } from "../../lib/motion.js";
+import { addImageLayer, addTextLayer, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, setSceneLength, stackingOf, updateLayer } from "../../lib/layers.js";
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
@@ -485,6 +486,60 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                   All scene
                 </button>
               </div>
+              <fieldset className="stage-motion" data-testid="layer-motion" disabled={conflict}>
+                <legend>Motion</legend>
+                <label className="stage-field">
+                  <span>Comes in</span>
+                  <select aria-label="How it comes in" value={layer.animate?.in ?? ""} onChange={(event) => onScene((current) => setLayerAnimation(current, layer.key, { in: event.target.value }), `motion:${layer.key}`)}>
+                    {MOTION_CHOICES.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="stage-field">
+                  <span>Goes out</span>
+                  <select aria-label="How it goes out" value={layer.animate?.out ?? ""} onChange={(event) => onScene((current) => setLayerAnimation(current, layer.key, { out: event.target.value }), `motion:${layer.key}`)}>
+                    {MOTION_CHOICES.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                {layer.kind === "text" ? (
+                  <label className="stage-field">
+                    <span>Text appears</span>
+                    <select aria-label="How the text appears" value={layer.animate?.text ?? ""} onChange={(event) => onScene((current) => setLayerAnimation(current, layer.key, { text: event.target.value }), `motion:${layer.key}`)}>
+                      <option value="">All at once</option>
+                      <option value="word">Word by word</option>
+                      <option value="letter">Letter by letter</option>
+                    </select>
+                  </label>
+                ) : null}
+                <label className="stage-field">
+                  <span>Speed</span>
+                  <select aria-label="How long the motion takes" value={String(layer.animate?.ms ?? 600)} disabled={!layer.animate} onChange={(event) => onScene((current) => setLayerAnimation(current, layer.key, { ms: Number(event.target.value) }), `motion:${layer.key}`)}>
+                    {[300, 600, 1000, 1500, 2000].map((value) => (
+                      <option key={value} value={value}>
+                        {value / 1000} s
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <label className="stage-field">
+                  <span>Feel</span>
+                  <select aria-label="The feel of the motion" value={layer.animate?.ease ?? "out"} disabled={!layer.animate} onChange={(event) => onScene((current) => setLayerAnimation(current, layer.key, { ease: event.target.value }), `motion:${layer.key}`)}>
+                    {EASE_CHOICES.map((item) => (
+                      <option key={item.id} value={item.id}>
+                        {item.label}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+                <p className="stage-motion__note">Motion plays in the preview, the player and the video. The canvas keeps the layer still so you can move it.</p>
+              </fieldset>
               <div className="stage-field stage-field--row stage-field--end">
                 {layer.kind === "image" ? (
                   <button type="button" className="studio-btn studio-btn--small" onClick={() => replaceInput.current?.click()} disabled={conflict || uploading}>

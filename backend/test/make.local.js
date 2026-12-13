@@ -100,6 +100,8 @@ try {
   const rejected = await seedRun({ goal: "A rejected run", decision: "rejected" });
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
+  // The tests below follow the careful path (review the plan, voice by hand); the one-go flow is tested near the end.
+  await context.addInitScript(() => { if (!window.localStorage.getItem("codetrail.make.auto")) window.localStorage.setItem("codetrail.make.auto", "off"); });
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
@@ -245,6 +247,31 @@ try {
   await page.getByTestId("make-voice").waitFor();
   check("The choice is remembered", await page.getByTestId("voice-choice").getByRole("radio", { name: /An AI voice/ }).isChecked());
   await page.getByTestId("voice-choice").getByRole("radio", { name: /My own voice/ }).check();
+  // Make the whole video for me: the plan becomes a tour and an AI voice reads it, with no step in between ---------------------------------------
+  await page.evaluate(() => window.localStorage.setItem("codetrail.make.auto", "on"));
+  await page.goto(`${APP}/make`);
+  await page.getByTestId("make-form").waitFor();
+  check("The brief page offers to make the whole video, on by default, and says it is labelled AI", (await page.getByTestId("make-auto").getByRole("checkbox").isChecked()) && /made by AI/.test(await page.getByTestId("make-auto").innerText()) && (await page.getByRole("button", { name: "Make my video" }).count()) === 1);
+  await page.getByTestId("make-auto").getByRole("checkbox").uncheck();
+  check("Turning it off goes back to the plan first, and is remembered", (await page.getByRole("button", { name: "Start the plan" }).count()) === 1);
+  await page.reload();
+  await page.getByTestId("make-form").waitFor();
+  check("The choice survives a reload", (await page.getByRole("button", { name: "Start the plan" }).count()) === 1);
+  const oneGo = await seedRun({ goal: "A demo made in one go" });
+  await page.goto(`${APP}/make/${oneGo.job.id}?auto=1`);
+  await page.getByTestId("make-ready").waitFor({ timeout: 150000 });
+  const goTours = must(await service.from("tours").select("id").eq("owner_id", user.id).order("created_at", { ascending: false }).limit(1), "newest tour");
+  const goDraft = must(await service.from("tour_drafts").select("content").eq("tour_id", goTours[0].id).single(), "go draft").content;
+  check("The plan was accepted without a click, and every scene has an AI voice", goDraft.scenes.length === 4 && goDraft.scenes.every((scene) => scene.voice?.source === "ai" && scene.recording?.kind === "audio"));
+  check("The page says the video is ready and offers to watch it, edit it or publish it", /Your video is ready/.test(await page.getByTestId("make-ready").innerText()) && (await page.getByTestId("make-ready").getByRole("link", { name: "Watch it" }).count()) === 1 && (await page.getByTestId("make-ready").getByRole("link", { name: "Edit it" }).count()) === 1);
+  check("The plan is marked accepted", must(await service.from("agent_suggestions").select("status").eq("run_id", oneGo.agentRun.id).single(), "suggestion").status === "accepted");
+  const toursBefore = must(await service.from("tours").select("id").eq("owner_id", user.id), "tours").length;
+  await page.reload();
+  await page.getByTestId("make-ready").waitFor({ timeout: 30000 });
+  check("Coming back does not make a second tour or new voices", must(await service.from("tours").select("id").eq("owner_id", user.id), "tours").length === toursBefore);
+  await page.getByTestId("make-ready").getByRole("link", { name: "Watch it" }).click();
+  await page.getByTestId("player").waitFor();
+  check("Watching it plays the video as one piece, labelled as AI", (await page.getByTestId("player-edit").count()) === 1 && (await page.getByTestId("voice-label").count()) === 1);
   // Someone else ----------------------------------------------------------------------------------------------------------------------
   const other = await (await browser.newContext({ viewport: { width: 1280, height: 900 } })).newPage();
   await signIn(other, stranger);

@@ -105,36 +105,38 @@ export function checkStoryboard(input) {
 const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
 
 /**
- * The layers of one scene, placed by layout. Positions are tenths of a percent of the stage.
+ * The layers of one scene, placed by layout, with how they come in. Positions are tenths of a percent of the stage.
+ * Lines come in one after another (each a little later than the one before), so a viewer reads them in order.
  * `assetFor(path)` gives the id of the picture made from a repository image; with none, a picture scene shows only its caption.
  */
 export function layersFor(scene, assetFor = () => null) {
   const [first, ...rest] = scene.lines;
+  const come = (layer, preset, at = 0, ms = 700, ease = "out") => ({ ...layer, ...(at > 0 ? { start_ms: at } : {}), animate: { in: preset, ms, ease } });
+  const step = 650;
   if (scene.layout === "picture") {
     const asset = scene.picture ? assetFor(scene.picture.path) : null;
     const name = scene.picture?.path.split("/").pop() ?? "picture";
     return [
-      ...(asset ? [{ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 2500, y: 600, w: 5000 }] : []),
-      text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" }),
-      ...rest.map((line) => text(line, "small", "plain", 2000, 9000, 6000, { align: "center", opacity: 80 })),
+      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 2500, y: 600, w: 5000 }, "zoom", 0, 900)] : []),
+      come(text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" }), "slide-up", 500),
+      ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 9000, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
     ];
   }
   if (scene.layout === "title") {
-    return [text(first, "large", "plain", 1000, 3300, 8000, { align: "center" }), ...rest.map((line) => text(line, "medium", "plain", 1500, 5400, 7000, { align: "center", opacity: 80 }))];
+    return [come(text(first, "large", "plain", 1000, 3300, 8000, { align: "center" }), "slide-up", 0, 900), ...rest.map((line, i) => come(text(line, "medium", "plain", 1500, 5400, 7000, { align: "center", opacity: 80 }), "fade", 700 + i * step, 800))];
   }
   if (scene.layout === "statement") {
-    return [text(first, "large", "plain", 800, 1200, 8400), ...rest.map((line, i) => text(line, "medium", "plain", 1000, 3600 + i * 1600, 8000))];
+    return [come(text(first, "large", "plain", 800, 1200, 8400), "slide-up", 0, 800), ...rest.map((line, i) => come(text(line, "medium", "plain", 1000, 3600 + i * 1600, 8000), "slide-right", 800 + i * step))];
   }
-  if (scene.layout === "diagram") return [text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" })];
+  if (scene.layout === "diagram") return [come(text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" }), "pop", 600, 600, "back")];
   // end card: name, one sentence, where to go next
   const [tagline, link] = rest;
   return [
-    text(first, "large", "plain", 1000, 2800, 8000, { align: "center" }),
-    ...(tagline ? [text(tagline, "medium", "plain", 1500, 4600, 7000, { align: "center", opacity: 80 })] : []),
-    ...(link ? [text(link, "small", "pill", 3000, 6400, 4000, { align: "center" })] : []),
+    come(text(first, "large", "plain", 1000, 2800, 8000, { align: "center" }), "pop", 0, 800, "back"),
+    ...(tagline ? [come(text(tagline, "medium", "plain", 1500, 4600, 7000, { align: "center", opacity: 80 }), "fade", 700, 800)] : []),
+    ...(link ? [come(text(link, "small", "pill", 3000, 6400, 4000, { align: "center" }), "slide-up", 1300)] : []),
   ];
 }
-
 /**
  * Turns a checked storyboard into tour scenes. `diagramIds[i]` is the library diagram made for scene i (or null), and
  * `assetIds[path]` the picture made from the repository image at `path`.

@@ -61,6 +61,12 @@ export const PRESENTER_OPTIONS = {
 // recording is never changed, so the look can be changed again at any time, and the video export has it too.
 export const LOOK_RANGE = { min: 50, max: 150 };
 // A lighting look is a named set of overlays on the camera picture (see frontend/src/lib/light.js). Only the name is stored.
+// Motion on a layer: how it comes in and goes out. Only names and numbers, never code: the player, the editor and the video export
+// all turn the same few words into the same picture for the same time (see frontend/src/lib/motion.js).
+export const MOTION_PRESETS = ["fade", "slide-up", "slide-down", "slide-left", "slide-right", "zoom", "pop", "spin", "blur", "wipe"];
+export const MOTION_EASES = ["linear", "out", "inout", "back", "spring"];
+export const MOTION_TEXT_REVEALS = ["word", "letter"];
+export const MOTION_LIMITS = { minMs: 150, maxMs: 3000 };
 export const LIGHT_IDS = ["window", "warm", "neon", "night", "green", "golden"];
 // A camera placed by hand: x, y and w are tenths of a percent of the stage (0 to 10000). The width is 5% to 60% of the stage.
 export const FACE_RANGE = { minW: 500, maxW: 6000 };
@@ -219,7 +225,7 @@ export const LAYER_KINDS = ["image", "text"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
 export const LAYER_TEXT_STYLES = ["plain", "card", "pill"];
 export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
-const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms", "behind"];
+const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms", "behind", "animate"];
 
 // Things laid over a scene's diagram: pictures the creator imported, and short pieces of text.
 // Positions and widths are tenths of a percent of the stage (0 to 10000), so they replay at any
@@ -234,6 +240,17 @@ function checkLayers(scene, path, errors) {
     const at = `${here}[${index}]`;
     if (!isObject(layer)) return errors.push({ path: at, message: "A layer must be an object." });
     if (!LAYER_KINDS.includes(layer.kind)) return errors.push({ path: `${at}.kind`, message: `A layer is one of: ${LAYER_KINDS.join(", ")}.` });
+    if (layer.animate !== undefined) {
+      if (!isObject(layer.animate)) errors.push({ path: `${at}.animate`, message: "Motion must be an object like { in: \"fade\", ms: 600 }." });
+      else {
+        const a = layer.animate;
+        checkKeys(a, ["in", "out", "ms", "ease", "text"], `${at}.animate`, errors);
+        for (const edge of ["in", "out"]) if (a[edge] !== undefined && !MOTION_PRESETS.includes(a[edge])) errors.push({ path: `${at}.animate.${edge}`, message: `The motion must be one of: ${MOTION_PRESETS.join(", ")}.` });
+        if (a.ms !== undefined && (!isInt(a.ms) || a.ms < MOTION_LIMITS.minMs || a.ms > MOTION_LIMITS.maxMs)) errors.push({ path: `${at}.animate.ms`, message: `The motion time must be a whole number of milliseconds from ${MOTION_LIMITS.minMs} to ${MOTION_LIMITS.maxMs}.` });
+        if (a.ease !== undefined && !MOTION_EASES.includes(a.ease)) errors.push({ path: `${at}.animate.ease`, message: `The easing must be one of: ${MOTION_EASES.join(", ")}.` });
+        if (a.text !== undefined && (layer.kind !== "text" || !MOTION_TEXT_REVEALS.includes(a.text))) errors.push({ path: `${at}.animate.text`, message: `A text reveal is for text layers and is one of: ${MOTION_TEXT_REVEALS.join(", ")}.` });
+      }
+    }
     checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
     checkKey(layer.key, `${at}.key`, "A layer key", keys, errors);
     for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {

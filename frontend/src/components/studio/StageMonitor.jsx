@@ -3,6 +3,7 @@ import { playableRecording } from "../../lib/recordings.js";
 import DiagramPreview from "../tours/DiagramPreview.jsx";
 import PresenterFrame from "../tours/PresenterFrame.jsx";
 import StageLayers from "./StageLayers.jsx";
+import { playWindow } from "../../lib/timeline.js";
 
 // The presenter's camera for the monitor. It has no sound (the timeline plays the narration) and follows the playhead:
 // it plays while the timeline plays, and sits on the frame under the playhead when it is paused or scrubbed.
@@ -53,13 +54,14 @@ function useMonitorFace(scene, ms, playing) {
 export default function StageMonitor({ scene, diagram, layout, lit, ms, playing, urls, onFace = null }) {
   const face = useMonitorFace(scene, ms, playing);
   const layers = scene.layers ?? [];
+  const span = playWindow(scene);
   return (
     <div className="monitor" data-testid="monitor">
       <div className="monitor__screen">
         <PresenterFrame layout={layout} face={face} onFace={onFace}>
-          <StageLayers layers={layers} where="behind" urls={urls} ms={ms ?? 0} />
+          <StageLayers layers={layers} where="behind" urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
           <DiagramPreview diagram={diagram} highlight={lit} label={scene.title || "Scene"} quiet={layers.length > 0} />
-          <StageLayers layers={layers} where="front" urls={urls} ms={ms ?? 0} />
+          <StageLayers layers={layers} where="front" urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
         </PresenterFrame>
       </div>
     </div>

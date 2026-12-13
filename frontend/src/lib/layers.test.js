@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { validateTour } from "../../../shared/tour-schema.js";
-import { addImageLayer, addTextLayer, imageAssets, layerVisible, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerTimes, updateLayer, stackingOf } from "./layers.js";
+import { addImageLayer, addTextLayer, imageAssets, layerVisible, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, updateLayer, stackingOf } from "./layers.js";
 
 const ASSET = "5b1f0d6e-0000-4000-8000-0000000000aa";
 const scene = (extra = {}) => ({ key: "s1", title: "S", notes: "", recording: null, diagram_id: null, highlights: [], ...extra });
@@ -161,5 +161,33 @@ describe("stacking: behind the diagram, in front of it", () => {
     expect(stackingOf(scene(layer("a"), layer("b")), "b")).toMatchObject({ canForward: false, canBack: true });
     expect(stackingOf(scene(layer("a", true), layer("b", true)), "a")).toMatchObject({ behind: true, canBack: false, canForward: true, position: "behind" });
     expect(stackingOf(scene(layer("a")), "gone")).toMatchObject({ canBack: false, canForward: false });
+  });
+});
+
+describe("setLayerAnimation", () => {
+  const base = () => addTextLayer(scene()).scene;
+  const animate = (s) => s.layers[0].animate;
+  it("sets an entrance and keeps what else is there", () => {
+    const one = setLayerAnimation(base(), "layer-1", { in: "slide-up" });
+    expect(animate(one)).toEqual({ in: "slide-up" });
+    const two = setLayerAnimation(one, "layer-1", { ms: 900, ease: "back" });
+    expect(animate(two)).toEqual({ in: "slide-up", ms: 900, ease: "back" });
+    expect(valid(two).ok).toBe(true);
+  });
+  it("clears one part with an empty value, and the whole thing when nothing is left", () => {
+    const set = setLayerAnimation(setLayerAnimation(base(), "layer-1", { in: "fade", out: "fade", ms: 400 }), "layer-1", { out: "" });
+    expect(animate(set)).toEqual({ in: "fade", ms: 400 });
+    const none = setLayerAnimation(set, "layer-1", { in: "" });
+    expect(none.layers[0]).not.toHaveProperty("animate");
+  });
+  it("does not keep a speed or a feel with no motion to apply it to", () => {
+    expect(setLayerAnimation(base(), "layer-1", { ms: 900 }).layers[0]).not.toHaveProperty("animate");
+  });
+  it("leaves a layer that was never animated untouched, and other layers alone", () => {
+    const two = addTextLayer(base()).scene;
+    const out = setLayerAnimation(two, "layer-2", { text: "word" });
+    expect(out.layers[0]).toBe(two.layers[0]);
+    expect(out.layers[1].animate).toEqual({ text: "word" });
+    expect(setLayerAnimation(two, "nope", { in: "fade" })).toEqual(two);
   });
 });
