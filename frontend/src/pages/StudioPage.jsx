@@ -11,6 +11,7 @@ import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import MoodGate from "../components/mood/MoodGate.jsx";
+import PlayAllModal from "../components/studio/PlayAllModal.jsx";
 import ChatPanel from "../components/chat/ChatPanel.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
@@ -229,6 +230,8 @@ function Studio({ tourId, sceneKey }) {
   const [nameMessage, setNameMessage] = useState("");
   const [nameSaved, setNameSaved] = useState(false);
   const [playback, setPlayback] = useState({ sceneKey: null, ms: null, playing: false });
+  const transport = useRef(null);
+  const [playAll, setPlayAll] = useState(false);
   const [timelineHeight, setTimelineHeight] = useState(() => {
     const saved = Number(window.localStorage.getItem(TIMELINE_KEY));
     // A short window gets a shorter timeline, so the stage stays usable.
@@ -449,6 +452,7 @@ function Studio({ tourId, sceneKey }) {
           {nameMessage}
         </p>
       ) : null}
+      {playAll ? <PlayAllModal tourId={tourId} onClose={() => setPlayAll(false)} /> : null}
       <SaveBanner save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
       <MoodGate
         context={{ canUndo: draft.canUndo, hasScene: (draft.content?.scenes ?? []).length > 0, sceneNeedsDiagram: Boolean(selected) && !selected.diagram_id, sceneNeedsRecording: Boolean(selected) && !selected.recording && !selected.duration_ms, nextStepsOpen: dockOpen && rightTab === "steps" && !inScene }}
@@ -589,6 +593,11 @@ function Studio({ tourId, sceneKey }) {
                 layout={presenterFor(content, selected)}
                 playing={playback.sceneKey === selected?.key && playback.playing}
                 onLive={setLive}
+                onTogglePlay={() => transport.current?.toggle?.()}
+                onPlayAll={() => {
+                  if (playback.playing) transport.current?.toggle?.();
+                  setPlayAll(true);
+                }}
                 sharedWith={scenes.filter((other) => other.key !== selected?.key && selected?.recording && other.recording?.id === selected.recording.id).length}
                 lit={heard !== null && selected ? activeHighlight(selected.highlights, heard) : null}
                 ms={heard}
@@ -598,7 +607,7 @@ function Studio({ tourId, sceneKey }) {
                 autoRecord={recordKey && selected?.key === recordKey ? recordKey : null}
                 onAutoRecord={() => setParams((current) => { const next = new URLSearchParams(current); next.delete("record"); return next; }, { replace: true })}
                 onScene={(change, group) => selected && changeScene(selected.key, change, group)}
-                onAssign={(diagramId) => selected && changeScene(selected.key, (scene) => ({ ...scene, diagram_id: diagramId, confirmed_revision: null }))}
+                onAssign={(diagramId, after) => selected && changeScene(selected.key, (scene) => { const next = { ...scene, diagram_id: diagramId, confirmed_revision: null }; return after ? after(next) : next; })}
                 onHighlight={(nodeKey) => selected && changeScene(selected.key, (scene) => ({ ...scene, highlights: addHighlight(scene.highlights ?? [], { at_ms: Math.round(heard ?? 0), nodes: [nodeKey], edges: [] }) }))}
               />
             </section>
@@ -658,7 +667,7 @@ function Studio({ tourId, sceneKey }) {
             <Icon><path d={timelineMin ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} /></Icon>
           </button>
           <div className="studio-timeline__resize" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline. Use the up and down arrow keys." tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
-          <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} live={live} />
+          <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} live={live} transportRef={transport} />
         </section>
       ) : null}
     </div>

@@ -61,7 +61,7 @@ function LiveVoice({ live, at, px }) {
     </div>
   );
 }
-export default function TourTimeline({ live = null, scenes, edit, disabled = false, selectedKey: chosenKey, onSelect, diagrams = [], extra = { segments: new Map(), peaks: new Map() }, onPlayback }) {
+export default function TourTimeline({ live = null, scenes, edit, disabled = false, selectedKey: chosenKey, onSelect, diagrams = [], extra = { segments: new Map(), peaks: new Map() }, onPlayback, transportRef = null }) {
   const box = useRef(null);
   const [scale, setScale] = useState(40);
   const [fitted, setFitted] = useState(false);
@@ -141,6 +141,8 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
   }, [selectedKey, media.status, clock.ms, clock.playing]);
   const window_ = selectedClip?.window ?? null;
   const ready = media.status === "ready" && Boolean(element);
+  // The play button on the stage drives the same clock as the one in the timeline bar.
+  if (transportRef) transportRef.current = { toggle: clock.toggle, ready };
   // Where the playhead is drawn: from the playing recording when there is one, else the last click.
   const playheadMs = ready && selectedClip && window_ ? selectedClip.at + Math.min(playedOffset(selected, clock.ms), selectedClip.length) : cursor;
   const px = (ms) => (ms / 1000) * scale;

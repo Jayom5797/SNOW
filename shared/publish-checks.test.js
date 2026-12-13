@@ -151,4 +151,12 @@ describe("cuts", () => {
     const content = { scenes: [scene({ recording: { id: "r1", duration_ms: 5000 }, cuts: [{ start_ms: 1000, end_ms: 1500 }] })] };
     expect(checkBeforePublishing(base({ content }))).toEqual({ errors: [], warnings: [] });
   });
+  it("warns while a scene still uses the made up sample diagram", () => {
+    const result = checkBeforePublishing(base({ diagrams: new Map([["d1", diagram({ name: "Sample diagram (replace with your own)" })]]) }));
+    expect(result.errors).toEqual([]);
+    expect(messages(result.warnings).join(" ")).toMatch(/still uses the sample diagram/);
+  });
+  it("says nothing about a diagram that only has a similar name", () => {
+    expect(checkBeforePublishing(base({ diagrams: new Map([["d1", diagram({ name: "Upload sample flow" })]]) })).warnings).toEqual([]);
+  });
 });

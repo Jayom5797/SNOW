@@ -10,9 +10,9 @@ const explain = (error) => {
   return known ? CREATE_ERRORS[known] : "The diagram couldn't be created. Check your connection and try again.";
 };
 
-/** Makes an empty diagram pinned to the repository's newest finished import. */
-export async function createDiagram(repositoryId, name) {
-  const { data, error } = await backend.rpc("create_diagram", { p_repository_id: repositoryId, p_name: name.trim() });
+/** Makes a diagram (empty unless `content` is given) pinned to the repository's newest finished import. */
+export async function createDiagram(repositoryId, name, content = undefined) {
+  const { data, error } = await backend.rpc("create_diagram", { p_repository_id: repositoryId, p_name: name.trim(), ...(content ? { p_content: content } : {}) });
   return error ? { ok: false, message: explain(error) } : { ok: true, id: data };
 }
 

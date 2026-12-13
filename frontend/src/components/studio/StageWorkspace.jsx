@@ -20,6 +20,8 @@ import { formatClock } from "../../lib/recorder.js";
 import { faceWidth, nearestSize, presetFace } from "../../lib/face.js";
 import CameraControls from "./CameraControls.jsx";
 import { TEMPLATES, applyTemplate } from "../../lib/templates.js";
+import { highlightAllInScene } from "../../lib/highlightAll.js";
+import { SAMPLE_DIAGRAM_NAME, sampleDiagram } from "../../lib/sampleDiagram.js";
 import { LAYER_FILLS, LAYER_SHAPES } from "../../../../shared/tour-schema.js";
 import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
@@ -60,7 +62,7 @@ const storedView = () => {
   }
 };
 
-function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled, autoRecord = null, onAutoRecord }) {
+function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled, autoRecord = null, onAutoRecord, onTogglePlay = null, onPlayAll = null }) {
   const [recordingOpen, setRecordingOpen] = useState(false);
   const [chosenView, setChosenView] = useState(storedView);
   const view = chosenView ?? (scene?.recording ? "preview" : "edit");
@@ -340,6 +342,17 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     if (!made.ok) return setMessage(made.message);
     library.reload();
     onAssign(made.id);
+  }
+  // A plain four step diagram with no code behind it, with every box highlighted in turn, so a new person sees how it works.
+  async function useSample() {
+    setBusy(true);
+    setMessage("");
+    const sample = sampleDiagram();
+    const made = await createDiagram(repositoryId, SAMPLE_DIAGRAM_NAME, sample);
+    setBusy(false);
+    if (!made.ok) return setMessage(made.message);
+    library.reload();
+    onAssign(made.id, (next) => highlightAllInScene(next, sample));
   }
   async function copyForThisScene() {
     setBusy(true);
@@ -694,7 +707,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
 
       <div className="stage__viewport" ref={viewport} onDoubleClick={editing ? onDoubleClick : undefined} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
         {!editing ? (
-          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} />
+          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} onTogglePlay={onTogglePlay} onPlayAll={onPlayAll} />
         ) : content ? (
           <>
           <ReactFlow
@@ -797,6 +810,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
             <p>{(scene.layers ?? []).length ? "No diagram on this scene." : "This scene has no diagram yet."}</p>
             <button type="button" className="studio-btn studio-btn--primary" onClick={start} disabled={busy || disabled}>
               Start a diagram
+            </button>
+            <button type="button" className="studio-btn" onClick={useSample} disabled={busy || disabled} title="A made up four step diagram with every box highlighted in turn. Replace it before you share the video." data-testid="use-sample">
+              Use a sample diagram
             </button>
             {others.length > 0 ? (
               <select value={pick} onChange={(event) => { if (event.target.value) onAssign(event.target.value); }} aria-label="Or use a diagram from your library">

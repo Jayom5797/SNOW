@@ -2,6 +2,7 @@ import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import { suggestHighlights } from "../../lib/autohighlights.js";
 import { findCuts } from "../../lib/pauses.js";
+import { highlightAllInScene } from "../../lib/highlightAll.js";
 import { addHighlight } from "../../lib/playback.js";
 import { playWindow } from "../../lib/timeline.js";
 import AgentPanel from "../agents/AgentPanel.jsx";
@@ -37,6 +38,19 @@ export default function NextSteps({ tourId, repositoryId, content, scene, diagra
       cards.push({ id: "transcript", title: "Write the transcript", text: "The transcript is written a little after you save a recording. It unlocks captions, highlight suggestions and cutting pauses.", action: <Link to={sceneLink} className="auth-button auth-button--ghost">Open the transcript</Link> });
     } else if (wordsStatus === "loading") {
       cards.push({ id: "loading", title: "Reading the transcript", text: "One moment.", action: null });
+    }
+    if (diagram && (diagram.content?.nodes ?? []).length > 0) {
+      const have = (scene.highlights ?? []).length;
+      cards.push({
+        id: "highlight-all",
+        title: "Highlight every box in order",
+        text: `Lights each box and the line into it, one after another over the whole scene, then the whole diagram.${have > 0 ? ` This replaces the ${have} ${have === 1 ? "highlight" : "highlights"} the scene has now. Undo brings them back.` : ""}`,
+        action: (
+          <button type="button" className="auth-button auth-button--primary" disabled={disabled} onClick={() => change((item) => highlightAllInScene(item, diagram.content))} data-testid="highlight-all">
+            Highlight everything
+          </button>
+        ),
+      });
     }
     if (words.length > 0 && diagram) {
       cards.push({
