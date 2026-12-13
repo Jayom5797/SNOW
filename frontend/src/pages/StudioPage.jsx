@@ -11,6 +11,7 @@ import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import MoodGate from "../components/mood/MoodGate.jsx";
+import ChatPanel from "../components/chat/ChatPanel.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
 import { useFeedbackPins } from "../hooks/useFeedback.js";
@@ -611,6 +612,9 @@ function Studio({ tourId, sceneKey }) {
               <button type="button" role="tab" id="tab-steps" aria-selected={rightTab === "steps"} aria-controls="panel-right" onClick={() => setRightTab("steps")}>
                 Next steps
               </button>
+              <button type="button" role="tab" id="tab-chat" aria-selected={rightTab === "chat"} aria-controls="panel-right" onClick={() => setRightTab("chat")}>
+                Chat
+              </button>
               <button type="button" role="tab" id="tab-publish" aria-selected={rightTab === "publish"} aria-controls="panel-right" onClick={() => setRightTab("publish")}>
                 Publish
               </button>
@@ -624,6 +628,8 @@ function Studio({ tourId, sceneKey }) {
             <div className="studio-panel__scroll" role="tabpanel" id="panel-right" aria-labelledby={`tab-${rightTab}`}>
               {rightTab === "steps" ? (
                 <NextSteps tourId={tourId} repositoryId={tour.repository_id} scene={selected} diagram={selectedDiagram} words={words.words} wordsStatus={words.status} edit={draft.edit} disabled={conflict} />
+              ) : rightTab === "chat" ? (
+                <ChatPanel tourId={tourId} repositoryId={tour.repository_id} scene={selected} content={content} edit={draft.edit} disabled={conflict} />
               ) : rightTab === "notes" ? (
                 <section className="editor__publish" aria-labelledby="notes-title">
                   <h2 id="notes-title">Notes from viewers</h2>
