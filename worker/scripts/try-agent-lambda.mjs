@@ -37,7 +37,7 @@ try {
   userId = (created.data.user ?? created.data).id;
   const imported = await runJob("import_repo", { url: githubUrl });
   const snapshot = must(await client.from("snapshots").select("repository_id").eq("id", imported.row.result.snapshot_id).single(), "read snapshot");
-  const agent = await runJob("run_agent", { agent: "tour_builder", repository_id: snapshot.repository_id, goal: brief, mode: "storyboard" });
+  const agent = await runJob("run_agent", { agent: "tour_builder", repository_id: snapshot.repository_id, goal: brief, mode: process.env.MODE ?? "storyboard" });
   const run = must(await client.from("agent_runs").select("*").eq("job_id", agent.id).maybeSingle(), "read run");
   if (!run) throw new Error(`no run row. Job: ${JSON.stringify(agent.row)}`);
   console.log("run", JSON.stringify({ status: run.status, model: run.model, stop_reason: run.stop_reason, steps: run.step_count, in: run.input_tokens, out: run.output_tokens, cost: run.cost_estimate, error: run.error }));
@@ -45,6 +45,12 @@ try {
   for (const step of steps) console.log(`  ${step.step_no} ${step.kind}${step.tool ? ` ${step.tool}` : ""}${step.is_error ? " ERROR" : ""} => ${String(step.output ?? "").slice(0, 100).replace(/\s+/g, " ")}`);
   const suggestions = must(await client.from("agent_suggestions").select("title,proposal").eq("run_id", run.id), "suggestions");
   for (const s of suggestions) {
+    if (!s.proposal.scenes) {
+      console.log(`diagram: ${s.proposal.name} (${s.proposal.nodes.length} nodes, ${s.proposal.edges.length} connections)`);
+      for (const node of s.proposal.nodes) console.log(`   ${node.label}: ${node.references.map((r) => `${r.path} ${r.start_line}-${r.end_line}`).join(", ")}`);
+      console.log(`   script: ${s.proposal.script ?? "(none)"}`);
+      continue;
+    }
     console.log(`storyboard: ${s.proposal.title} (${s.proposal.scenes.length} scenes)`);
     for (const scene of s.proposal.scenes) console.log(`   ${scene.layout} ${scene.seconds}s: ${scene.lines.join(" | ")}\n      says: ${scene.narration ?? "(no narration)"}`);
   }

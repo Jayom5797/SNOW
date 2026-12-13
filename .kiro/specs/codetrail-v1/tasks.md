@@ -48,7 +48,7 @@ Deadline: January 15, 2027. Work happens on the `utsav` branch. Push `utsav` to 
 - [x] 18. (done 2026-12-10) Prompt-injection test: a fixture file with hostile instructions must not change agent behavior (R16). worker/test/agent-injection.test.js (17 tests, a model that obeys) and worker/scripts/try-injection.mjs (real model).
 - [ ] 19. Symbols-level languages: fixture repositories and tests, added one language at a time (R3)
 - [ ] 20. Milestone: the agent drafts the demo tour with valid evidence for every node, and the draft is approved into a tour
-- [ ] 20a. (added 2026-12-09) Chat to tour: the user states requirements in a chat; the agent drafts scenes with diagrams, code references and a narration script per scene; the user reviews and edits before anything is saved
+- [x] 20a. (done 2026-12-13, see notes 57) (added 2026-12-09) Chat to tour: the user states requirements in a chat; the agent drafts scenes with diagrams, code references and a narration script per scene; the user reviews and edits before anything is saved
 - [ ] 20b. (added 2026-12-09) AI narration: Amazon Polly voice chosen from a list, word and viseme speech marks stored with the scene (`recording.kind = ai`), highlights placed automatically from word timings, no Transcribe needed. Stylized animated avatar in the player driven by visemes. Always labeled "AI narration". Verify per-voice viseme support in the Polly docs before building.
 - [ ] 20c. (optional, only if time remains) The user's own photo as a gently moving portrait driven by the voice. Consent checkbox required, labeled as AI, own photo only. NOT planned: photoreal lip-synced video of a real person, voice cloning.
 
