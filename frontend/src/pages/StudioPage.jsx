@@ -10,6 +10,7 @@ import NextSteps from "../components/tours/NextSteps.jsx";
 import PublishPanel from "../components/tours/PublishPanel.jsx";
 import TourTimeline from "../components/tours/TourTimeline.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
+import MoodGate from "../components/mood/MoodGate.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
 import { useFeedbackPins } from "../hooks/useFeedback.js";
@@ -448,6 +449,21 @@ function Studio({ tourId, sceneKey }) {
         </p>
       ) : null}
       <SaveBanner save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
+      <MoodGate
+        context={{ canUndo: draft.canUndo, hasScene: (draft.content?.scenes ?? []).length > 0, sceneNeedsDiagram: Boolean(selected) && !selected.diagram_id, sceneNeedsRecording: Boolean(selected) && !selected.recording && !selected.duration_ms, nextStepsOpen: dockOpen && rightTab === "steps" && !inScene }}
+        actions={{
+          undo: () => draft.undo(),
+          "next-steps": () => {
+            setRightTab("steps");
+            setDrawer("right");
+            toggleDock(true);
+          },
+          help: () => window.open("/help", "_blank", "noopener"),
+          scenes: () => { setLeftTab("scenes"); setLeftOpen(true); rememberPanel("left", true); },
+          diagrams: () => { setLeftTab("diagrams"); setLeftOpen(true); rememberPanel("left", true); },
+          board: () => chooseBoard(true),
+        }}
+      />
 
       <div className="studio-body" data-left={leftOpen ? "open" : "closed"} data-dock={dockOpen && !inScene ? "open" : "closed"} style={{ ...(leftOpen ? { "--w-left": `${leftColumn.width}px` } : {}), ...(dockOpen && !inScene ? { "--w-dock": `${dockColumn.width}px` } : {}) }}>
         <nav className="studio-rail" aria-label="Editor sections">
