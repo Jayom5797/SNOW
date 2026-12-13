@@ -111,10 +111,22 @@ describe("narration", () => {
     expect(checkStoryboard(withNarration("Fast \u2014 and clean.")).problems.join(" ")).toMatch(/dashes as punctuation in the narration/);
     expect(checkStoryboard(withNarration("Open app/routers/jobs.py and read it.")).problems.join(" ")).toMatch(/file path aloud/);
   });
-  it("must be sayable in the time the scene has", () => {
+  it("makes a scene as long as its words need instead of sending the model back", () => {
     const talky = Array.from({ length: 60 }, () => "word").join(" ");
-    expect(checkStoryboard(withNarration(talky, 5)).problems.join(" ")).toMatch(/too many to say in 5 seconds/);
-    expect(checkStoryboard(withNarration(talky, 20)).ok).toBe(true);
+    const checked = checkStoryboard(withNarration(talky, 5));
+    expect(checked.ok).toBe(true);
+    expect(checked.storyboard.scenes[1].seconds).toBe(18);
+    expect(checkStoryboard(withNarration(talky, 20)).storyboard.scenes[1].seconds).toBe(20);
+  });
+  it("refuses words that would not fit even the longest scene", () => {
+    const rambling = Array.from({ length: 90 }, () => "word").join(" ");
+    expect(checkStoryboard(withNarration(rambling, 5)).problems.join(" ")).toMatch(/too many for one scene/);
+  });
+  it("still keeps a video that must be short to its length, after making scenes longer", () => {
+    const wordy = { title: "Short", scenes: [{ layout: "title", seconds: 3, lines: ["Name"], narration: "word ".repeat(30).trim() }, { layout: "statement", seconds: 4, lines: ["Idea"], narration: "word ".repeat(30).trim() }, { layout: "end", seconds: 3, lines: ["End"], narration: "word ".repeat(30).trim() }] };
+    const checked = checkStoryboard(wordy, { maxSeconds: 20 });
+    expect(checked.ok).toBe(false);
+    expect(checked.problems.join(" ")).toMatch(/add up to 3\d seconds|narration adds up to 90 words/);
   });
 });
 describe("storyboardToScenes", () => {

@@ -81,7 +81,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
     if (!LAYOUTS.includes(layout)) return problems.push(`${where}: layout must be one of ${LAYOUTS.join(", ")}.`);
     if (layout === "title" && index !== 0) problems.push(`${where}: a title scene can only be the first scene.`);
     if (layout === "end" && index !== source.length - 1) problems.push(`${where}: an end scene can only be the last scene.`);
-    const seconds = Number(scene?.seconds);
+    let seconds = Number(scene?.seconds);
     if (!Number.isFinite(seconds) || seconds < L.minSeconds || seconds > L.maxSeconds) problems.push(`${where}: seconds must be from ${L.minSeconds} to ${L.maxSeconds}.`);
     const lines = (Array.isArray(scene?.lines) ? scene.lines : []).map(clean).filter(Boolean);
     const [min, max] = L.lines[layout];
@@ -98,7 +98,14 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
     if (FILE_PATH.test(narration)) problems.push(`${where}: do not read a file path aloud in the narration. Say what the code does in words.`);
     // About three words a second is a comfortable speaking pace. Much more than the scene allows cannot be said in time.
     const words = narration ? narration.split(" ").length : 0;
-    if (Number.isFinite(seconds) && words > Math.ceil(seconds * L.wordsPerSecond) + 6) problems.push(`${where}: the narration has ${words} words, too many to say in ${Math.round(seconds)} seconds. Give the scene more seconds or shorten the narration.`);
+    // A scene that is too short for its words is made as long as the words need, not refused: the model gains nothing from being sent
+    // back to do arithmetic, and each round trip costs tokens. Only words that cannot fit even the longest scene are refused. The total
+    // length is checked below, so a video that must stay short still has to cut words.
+    if (Number.isFinite(seconds) && words > Math.ceil(seconds * L.wordsPerSecond) + 6) {
+      const needed = Math.ceil((words - 6) / L.wordsPerSecond);
+      if (needed <= L.maxSeconds) seconds = Math.max(seconds, needed);
+      else problems.push(`${where}: the narration has ${words} words, too many for one scene (the longest is ${L.maxSeconds} seconds). Shorten it or split it into two scenes.`);
+    }
     const made = { layout, seconds: Math.round(seconds), lines, ...(narration ? { narration } : {}) };
     if (layout === "diagram") {
       diagrams += 1;
