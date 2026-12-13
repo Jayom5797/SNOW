@@ -84,11 +84,10 @@ try {
   const transformOf = (key) => layer(key).evaluate((el) => getComputedStyle(el).transform);
   await layer("layer-1").waitFor();
 
-  // At the very start nothing has come in yet ------------------------------------------------------------------------------------------
-  check("Before play the sliding line is hidden and below its place", (await opacityOf("layer-1")) < 0.1 && (await transformOf("layer-1")) !== "none", `${await opacityOf("layer-1")} ${await transformOf("layer-1")}`);
+  // Paused at the very start, a scene is not blank: every line is shown settled, with its words ---------------------------------------------------
+  check("Before play the sliding line is shown settled, not hidden", (await opacityOf("layer-1")) === 1 && (await transformOf("layer-1")) === "none", `${await opacityOf("layer-1")} ${await transformOf("layer-1")}`);
   check("A line with no motion is simply there", (await opacityOf("layer-3")) === 1 && (await transformOf("layer-3")) === "none");
-  check("The word-by-word text shows no words yet, but keeps its room", (await layer("layer-2").locator(".layer__text").evaluate((el) => el.textContent)).trim().length > 0 && (await layer("layer-2").locator(".layer__text > span").evaluate((el) => getComputedStyle(el).visibility)) === "hidden");
-
+  check("The word-by-word text shows all its words before play", (await layer("layer-2").locator(".layer__text").innerText()).trim() === "One two three four");
   // Play: it comes in, then everything settles ------------------------------------------------------------------------------------------------
   await page.getByRole("button", { name: "Play", exact: true }).click();
   await page.waitForTimeout(700);

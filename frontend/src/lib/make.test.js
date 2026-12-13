@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { makeProgress, nextToRecord, voiceScenes, voiceSummary } from "./make.js";
+import { BRIEF_IDEAS, LENGTHS, makeProgress, neighbours, nextToRecord, resolveStep, stepAddress, voiceScenes, voiceSummary } from "./make.js";
 
 const state = (progress, id) => progress.steps.find((step) => step.id === id).state;
 
@@ -64,5 +64,49 @@ describe("the voice step", () => {
     expect(voiceSummary(2, 4)).toBe("2 of 4 scenes have your voice.");
     expect(voiceSummary(4, 4)).toBe("All 4 scenes have your voice.");
     expect(voiceSummary(1, 1)).toBe("The scene has your voice.");
+  });
+});
+
+describe("moving between the steps", () => {
+  const progressAt = (current) => ({ steps: [], current });
+  it("a step that cannot be opened yet falls back to the current one", () => {
+    expect(resolveStep("voice", progressAt("plan"), { hasTour: false })).toBe("plan");
+    expect(resolveStep("share", progressAt("plan"), { hasTour: false })).toBe("plan");
+  });
+  it("opens the step that was asked for once the tour exists", () => {
+    expect(resolveStep("share", progressAt("voice"), { hasTour: true })).toBe("share");
+    expect(resolveStep("plan", progressAt("voice"), { hasTour: true })).toBe("plan");
+  });
+  it("shows the step the work is at when none is asked for, and never the brief", () => {
+    expect(resolveStep(null, progressAt("voice"), { hasTour: true })).toBe("voice");
+    expect(resolveStep(null, progressAt("share"), { hasTour: true })).toBe("share");
+    expect(resolveStep(null, progressAt("brief"), { hasTour: false })).toBe("plan");
+  });
+  it("ignores a step name it does not know", () => {
+    expect(resolveStep("../../etc", progressAt("voice"), { hasTour: true })).toBe("voice");
+    expect(resolveStep("brief", progressAt("plan"), { hasTour: true })).toBe("plan");
+  });
+  it("makes step addresses, keeping make the whole video on", () => {
+    expect(stepAddress("j1", "voice")).toBe("/make/j1?step=voice");
+    expect(stepAddress("j1", "share", { auto: true })).toBe("/make/j1?auto=1&step=share");
+    expect(stepAddress("j1")).toBe("/make/j1");
+  });
+  it("knows the step before and after", () => {
+    expect(neighbours("plan")).toEqual({ previous: null, next: "voice" });
+    expect(neighbours("voice")).toEqual({ previous: "plan", next: "share" });
+    expect(neighbours("share")).toEqual({ previous: "voice", next: null });
+    expect(neighbours("brief")).toEqual({ previous: null, next: null });
+  });
+  it("offers lengths the server accepts, and briefs of a fair size", () => {
+    for (const length of LENGTHS) {
+      if (length.seconds === null) continue;
+      expect(length.seconds).toBeGreaterThanOrEqual(6);
+      expect(length.seconds).toBeLessThanOrEqual(180);
+    }
+    for (const idea of BRIEF_IDEAS) {
+      expect(idea.text.length).toBeLessThanOrEqual(800);
+      expect(idea.text).not.toMatch(/[\u2013\u2014]/);
+    }
+    expect(new Set(BRIEF_IDEAS.map((idea) => idea.id)).size).toBe(BRIEF_IDEAS.length);
   });
 });

@@ -99,6 +99,7 @@ try {
   check("The diagram's name in the studio is a link to its page", /Upload flow/.test(await open.innerText()));
   await open.click();
   await page.waitForURL(/\/diagrams\//);
+  await page.locator("#diagram-name").waitFor({ timeout: 10000 });
   check("It opens the diagram page, remembering where it came from", page.url().includes(`from=${enc(`/tours/${tour.id}?scene=three`)}`), page.url());
   check("Its Back button says where it goes", (await page.getByTestId("trail-back").innerText()) === "Back to the video");
   await page.getByTestId("trail-back").click();
@@ -113,7 +114,8 @@ try {
   check("The scene page has a trail from the tours list", /Tours/.test(await page.getByTestId("trail").innerText()) && /Nav tour/.test(await page.getByTestId("trail").innerText()));
   await page.getByTestId("edit-diagram-link").click();
   await page.waitForURL(/\/diagrams\//);
-  check("Edit diagram from a scene says it returns to the scene", (await page.getByTestId("trail-back").innerText()) === "Back to the scene");
+  await page.locator("#diagram-name").waitFor({ timeout: 10000 });
+  check("Edit diagram from a scene says it returns to the scene", (await page.getByTestId("trail-back").innerText()) === "Back to the scene", `${page.url()} | ${await page.getByTestId("trail-back").innerText()}`);
   await page.getByTestId("trail-back").click();
   await page.waitForURL(`**/tours/${tour.id}/scenes/one`);
   check("It comes back to that scene page", true);

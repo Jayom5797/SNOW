@@ -60,7 +60,7 @@ const repoPicture = (snapshotId) => async (id) => {
   return { ok: true, url, release: () => URL.revokeObjectURL(url) };
 };
 /** A suggested video: its scenes at a glance, and a button that turns it into a tour you can edit. */
-export default function StoryboardSuggestion({ suggestion, run, onDecide, onAccepted }) {
+export default function StoryboardSuggestion({ suggestion, run, onDecide, onAccepted, askBeforeRejecting = null }) {
   const checked = useMemo(() => checkStoryboard(suggestion.proposal), [suggestion.proposal]);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -120,7 +120,7 @@ export default function StoryboardSuggestion({ suggestion, run, onDecide, onAcce
           <button type="button" className="auth-button auth-button--primary" onClick={accept} disabled={busy || !checked.ok}>
             {busy ? "Creating the tour..." : "Make this a tour"}
           </button>
-          <button type="button" className="auth-button auth-button--ghost" onClick={reject} disabled={busy}>
+          <button type="button" className="auth-button auth-button--ghost" onClick={() => (askBeforeRejecting ? askBeforeRejecting(reject) : reject())} disabled={busy}>
             Reject
           </button>
         </div>

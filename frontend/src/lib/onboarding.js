@@ -42,7 +42,7 @@ export const STEPS = [
     where: "/make?first=1",
     whereLabel: "Open Make a video",
     title: "Ask for a 10 second video",
-    body: "A short brief is already written for you. Change it if you like, then press Make my video. The helper reads your code and plans three short scenes, and an AI voice reads them.",
+    body: "A short brief is already written for you. Change it if you like, then press Make my video and confirm in the window that opens. The helper reads your code and plans three short scenes, and an AI voice reads them.",
     missing: "Import a repository first. This box appears once one is ready.",
   },
   {

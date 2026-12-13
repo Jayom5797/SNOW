@@ -235,7 +235,7 @@ function Studio({ tourId, sceneKey }) {
   const [nameSaved, setNameSaved] = useState(false);
   const [playback, setPlayback] = useState({ sceneKey: null, ms: null, playing: false });
   const transport = useRef(null);
-  const [playAll, setPlayAll] = useState(false);
+  const [playAll, setPlayAll] = useState(params.get("playall") === "1");
   const [timelineHeight, setTimelineHeight] = useState(() => {
     const saved = Number(window.localStorage.getItem(TIMELINE_KEY));
     // A short window gets a shorter timeline, so the stage stays usable.

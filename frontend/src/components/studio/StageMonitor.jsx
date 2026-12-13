@@ -56,13 +56,15 @@ export default function StageMonitor({ scene, diagram, layout, lit, ms, playing,
   const face = useMonitorFace(scene, ms, playing);
   const layers = scene.layers ?? [];
   const span = playWindow(scene);
+  // Paused at the very start of the scene, lines are shown settled so the scene is not blank; elsewhere the monitor shows the playhead as it is.
+  const poster = !playing && (ms ?? 0) <= span.start + 150;
   return (
     <div className="monitor" data-testid="monitor">
       <div className="monitor__screen">
-        <PresenterFrame layout={layout} face={face} onFace={onFace} camera={scene.camera ? cameraStyle(playing ? cameraLook(scene.camera, ms ?? 0, span.start, span.end) : { scale: 1, x: 0, y: 0 }) : null}>
-          <StageLayers layers={layers} where="behind" settled={!playing} urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
+        <PresenterFrame layout={layout} face={face} onFace={onFace} camera={scene.camera ? cameraStyle(cameraLook(scene.camera, ms ?? 0, span.start, span.end)) : null}>
+          <StageLayers layers={layers} where="behind" settled={poster} urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
           <DiagramPreview diagram={diagram} highlight={lit} label={scene.title || "Scene"} quiet={layers.length > 0} />
-          <StageLayers layers={layers} where="front" settled={!playing} urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
+          <StageLayers layers={layers} where="front" settled={poster} urls={urls} ms={ms ?? 0} from={span.start} to={span.end} />
         </PresenterFrame>
       </div>
       <div className="monitor__controls" role="group" aria-label="Play">

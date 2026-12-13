@@ -18,8 +18,6 @@ import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
 import PresenterFrame from "./PresenterFrame.jsx";
 import { cameraLook, cameraStyle } from "../../lib/motion.js";
-// A paused scene sits still, but keeps the same wrapper so nothing is rebuilt when it starts to move.
-const STILL_CAMERA = { scale: 1, x: 0, y: 0 };
 import { playEnter } from "../../lib/transitions.js";
 
 const SKIP_MS = 5000;
@@ -303,6 +301,9 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   const face = media.status === "ready" && media.kind === "video" ? <video key={`${scene.key}-${media.url}`} ref={setElement} src={media.url} playsInline preload="auto" aria-label="The presenter's camera" /> : null;
   const from = clock.startMs ?? 0;
   const to = Math.max(clock.endMs || clock.durationMs || media.durationMs || 0, from + 1);
+  // The poster frame: paused at the very start of a scene, every line is shown settled, so the scene is not blank before it plays.
+  // Anywhere else a paused scene shows exactly what the playhead is on, entrance or exit included, so scrubbing shows the motion.
+  const poster = !renderMode && !clock.playing && !wantPlay.current && (clock.ms ?? 0) <= from + 150;
   const total = Math.max(to - from - (clock.cutTotal ?? 0), 1);
   const heard = Math.max(clock.ms - from - (clock.skipped ?? 0), 0);
   const hasMedia = media.status === "ready";
@@ -353,10 +354,10 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
       <div className="player__body">
         <div className="player__main">
           <div className="player__stage" ref={stageBox} tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
-            <PresenterFrame layout={scene.layout} face={face} camera={scene.camera ? cameraStyle(renderMode || clock.playing || wantPlay.current ? cameraLook(scene.camera, hasMedia ? clock.ms : 0, from, to) : STILL_CAMERA) : null}>
-              <StageLayers layers={scene.layers ?? []} where="behind" settled={!renderMode && !clock.playing && !wantPlay.current} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
+            <PresenterFrame layout={scene.layout} face={face} camera={scene.camera ? cameraStyle(cameraLook(scene.camera, hasMedia ? clock.ms : 0, from, to)) : null}>
+              <StageLayers layers={scene.layers ?? []} where="behind" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
               <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
-              <StageLayers layers={scene.layers ?? []} where="front" settled={!renderMode && !clock.playing && !wantPlay.current} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
+              <StageLayers layers={scene.layers ?? []} where="front" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>
             {captions && caption && hasMedia ? (

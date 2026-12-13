@@ -174,7 +174,7 @@ try {
   // The player --------------------------------------------------------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}`);
   await page.getByRole("link", { name: "Preview the tour" }).click();
-  await page.waitForURL("**/tours/*/preview");
+  await page.waitForURL((address) => /^\/tours\/[^/]+\/preview$/.test(address.pathname));
   await page.getByTestId("player").waitFor();
   check("The tour page links to a preview", true);
 
