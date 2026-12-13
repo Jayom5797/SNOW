@@ -11,6 +11,7 @@ import DiagramPreview from "../tours/DiagramPreview.jsx";
 import PresenterFrame from "../tours/PresenterFrame.jsx";
 import RecordingPlayer from "../tours/RecordingPlayer.jsx";
 import Orb from "../ui/Orb.jsx";
+import { Ring, VoiceGlow } from "../fx/fx.jsx";
 
 const SETTINGS_KEY = "codetrail.studio.recorder";
 const loadSettings = () => {
@@ -54,6 +55,10 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
   const [note, setNote] = useState("");
   const annotations = useRef(createAnnotationRecorder());
   const samples = useRef([]);
+  // The glow and the ring read the voice level every frame, so they are given a function that reads the latest one.
+  const levelNow = useRef(0);
+  levelNow.current = level;
+  const readLevel = useRef(() => levelNow.current).current;
   const takeAnnotations = useMemo(() => (take ? sanitizeAnnotations(annotations.current.finish()) : []), [take]);
   const change = (patch) => {
     const next = { ...settings, ...patch };
@@ -142,6 +147,12 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
       </header>
 
       <div className="stage-recorder__screen">
+        {/* The glow is an overlay laid over the screen, not a wrapper around it, so the picture and the camera are never re-created by it. */}
+        <div className="stage-recorder__glow" aria-hidden="true">
+          <VoiceGlow level={readLevel} active={live}>
+            <div className="stage-recorder__glow-host" />
+          </VoiceGlow>
+        </div>
         <div className="stage-recorder__view">
         {reviewing ? (
           <div className="stage-recorder__review">
@@ -231,6 +242,7 @@ export default function StageRecorder({ tourId, scene, diagram, layout, sharedWi
                 </span>
               ) : null}
             </span>
+            <Ring level={readLevel} state={state.phase === "recording" ? "listening" : "idle"} size={36} />
             <span className="stage-recorder__meter" aria-hidden="true">
               <span style={{ width: `${Math.round(level * 100)}%` }} />
             </span>

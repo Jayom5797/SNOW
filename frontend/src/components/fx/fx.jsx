@@ -9,6 +9,7 @@ import { forwardRef } from "react";
 import { BorderBeam } from "border-beam";
 import { BotAvatar } from "bot-avatars";
 import { VoiceBeam } from "voice-glow";
+import { VoiceRing } from "voice-ring";
 
 // VoiceBeam hands its own props (such as `processing`) to the element it wraps. A plain div would put them on the page and React
 // would warn, so the wrapped element is this one, which keeps them to itself.
@@ -54,6 +55,14 @@ export function Bot({ mood = "idle", kind = "clover", size = 48, label }) {
   return (
     <span className="bot" data-mood={mood} title={label}>
       <BotAvatar type={kind} state={MOODS[mood] ?? "default"} size={size} face="mouth" theme="dark" />
+    </span>
+  );
+}
+/** A small ring of light that leans into a voice. `level` is a function that returns 0 to 1; `state` is idle, listening, speaking or processing. */
+export function Ring({ level, state = "idle", size = 40 }) {
+  return (
+    <span className="ring" aria-hidden="true">
+      <VoiceRing size={size} state={state} level={level} theme="dark" hoverBend={false} />
     </span>
   );
 }
