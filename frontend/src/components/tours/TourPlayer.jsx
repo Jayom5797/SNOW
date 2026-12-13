@@ -338,6 +338,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
               </p>
             ) : null}
           </div>
+          {scene.voice ? <p className="acct-note" data-testid="voice-label">The voice in this scene is made by AI ({scene.voice.name}).</p> : null}
           {hasMedia && media.kind === "audio" ? <audio key={`${scene.key}-${media.url}`} ref={setElement} src={media.url} preload="auto" /> : null}
           {media.status === "loading" ? <p role="status">Loading the narration...</p> : null}
           {media.status === "error" ? (

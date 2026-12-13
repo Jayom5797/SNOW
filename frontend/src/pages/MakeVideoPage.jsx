@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import AgentProgress from "../components/agents/AgentProgress.jsx";
+import VoiceChoice from "../components/make/VoiceChoice.jsx";
 import StoryboardSuggestion from "../components/agents/StoryboardSuggestion.jsx";
 import useAgentRun from "../hooks/useAgentRun.js";
 import { apiFetch } from "../lib/api.js";
@@ -230,6 +231,7 @@ function RunFlow({ jobId }) {
             <p role="status" data-testid="make-voice-summary">
               {scenes.status === "loading" ? "Loading the scenes..." : scenes.status === "error" ? "The scenes didn't load. Reload the page." : voiceSummary(recorded, list.length)}
             </p>
+            <VoiceChoice tourId={tourId} scenes={list} onChanged={scenes.reload} />
             <ol className="make-scenes">
               {list.map((scene) => (
                 <li key={scene.key} data-recorded={scene.recorded ? "true" : "false"}>
@@ -237,7 +239,7 @@ function RunFlow({ jobId }) {
                     <strong>
                       {scene.number}. {scene.title}
                     </strong>{" "}
-                    <span className="make-scenes__state">{scene.recorded ? `Recorded, ${scene.seconds} s` : `Not recorded, ${scene.seconds} s card`}</span>
+                    <span className="make-scenes__state">{scene.recorded ? (scene.voice ? `AI voice (${scene.voice}), ${scene.seconds} s` : `Recorded, ${scene.seconds} s`) : `Not recorded, ${scene.seconds} s card`}</span>
                     {scene.script ? <p className="make-scenes__script">{scene.script}</p> : null}
                   </div>
                   <Link to={`/tours/${tourId}?record=${scene.key}`} className="auth-button auth-button--ghost" aria-label={`${scene.recorded ? "Record again" : "Record"} scene ${scene.number}, ${scene.title}`}>

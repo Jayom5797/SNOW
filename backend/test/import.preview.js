@@ -339,6 +339,20 @@ try {
   await page.getByRole("button", { name: "Turn on microphone", exact: true }).waitFor({ timeout: 20000 });
   await page.locator(".save-status", { hasText: "All changes saved" }).waitFor({ timeout: 20000 });
   check("A recording can be deleted", (await page.getByTestId("existing-recording").count()) === 0);
+  // A made voice: real Amazon Polly reads a short script, the voice lands on the scene, labelled as AI.
+  const [tourUrl, sceneKeyPart] = sceneUrl.split("/scenes/");
+  await page.goto(`${tourUrl}?scene=${sceneKeyPart.split(/[?#]/)[0]}`);
+  const voicePanel = page.getByTestId("voice-panel");
+  await voicePanel.waitFor({ timeout: 30000 });
+  await voicePanel.locator("textarea").fill("This line is read by a made voice. It is labelled as AI.");
+  await voicePanel.locator("select").selectOption("Joanna");
+  await voicePanel.getByRole("button", { name: /^Make the voice/ }).click();
+  await voicePanel.getByText(/The voice is on this scene/).waitFor({ timeout: 90000 }).catch(async (error) => {
+    console.log("VOICE PANEL:", (await voicePanel.innerText()).replace(/\n+/g, " | ").slice(0, 500));
+    throw error;
+  });
+  await page.locator(".save-status", { hasText: "All changes saved" }).first().waitFor({ timeout: 30000 });
+  check("A made voice from the real speech service is put on the scene and labelled as AI", /read by an AI voice \(Joanna\)/.test(await page.getByTestId("voice-source").innerText()));
   await page.getByRole("link", { name: "Back to your tours" }).click();
   await page.getByRole("link", { name: "How an uploaded CSV becomes a report" }).waitFor();
   await page.getByRole("button", { name: "Delete How an uploaded CSV becomes a report" }).click();

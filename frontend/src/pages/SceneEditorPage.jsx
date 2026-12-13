@@ -305,12 +305,12 @@ export function SceneWorkflow({ tourId, sceneKey, draft, library }) {
             }
             onSaved={(recording) => {
               setJustSaved(recording.id);
-              changeScene(({ trim: _old, cuts: _cuts, ...candidate }) => ({ ...candidate, recording }));
+              changeScene(({ trim: _old, cuts: _cuts, voice: _voice, ...candidate }) => ({ ...candidate, recording }));
             }}
             sharedWith={draft.content.scenes.filter((other) => other.key !== scene.key && scene.recording && other.recording?.id === scene.recording.id).length}
             highlight={activeHighlight(scene.highlights, position)}
             onTime={setPosition}
-            onRemoved={() => changeScene(({ trim: _old, cuts: _cuts, ...candidate }) => ({ ...candidate, recording: null, highlights: [] }))}
+            onRemoved={() => changeScene(({ trim: _old, cuts: _cuts, voice: _voice, ...candidate }) => ({ ...candidate, recording: null, highlights: [] }))}
           />
         ) : (
           <p className="acct-note">Recording opens after you confirm the diagram.</p>

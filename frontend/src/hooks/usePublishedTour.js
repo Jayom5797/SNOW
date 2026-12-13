@@ -76,6 +76,7 @@ export default function usePublishedTour(slug) {
         layers: scene.layers ?? [],
         durationMs: scene.recording ? null : (scene.duration_ms ?? null),
         recordingMs: scene.recording?.duration_ms ?? null,
+      voice: scene.voice ?? null,
         segments: scene.recording ? (content.transcripts[scene.recording.id] ?? []) : [],
         annotations: scene.recording ? sanitizeAnnotations(content.annotations?.[scene.recording.id]) : [],
         media: scene.recording ? (media[scene.recording.id] ?? { status: "loading" }) : { status: "none" },

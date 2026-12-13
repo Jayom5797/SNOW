@@ -94,6 +94,9 @@ export class WorkerStack extends Stack {
     // has no resource to name, so it is allowed on "*". It reads the audio from this bucket with
     // the worker's own S3 access (granted above).
     worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["transcribe:TranscribeAudio"], resources: ["*"] }));
+    // A made voice uses Amazon Polly's SynthesizeSpeech (speech and speech marks). It has no resource to name, so it is allowed on
+    // "*", and nothing else in Polly is allowed. The voice ids the worker accepts are a fixed list in shared/voices.js.
+    worker.addToRolePolicy(new iam.PolicyStatement({ actions: ["polly:SynthesizeSpeech"], resources: ["*"] }));
     // The agents call Amazon Nova Pro through Bedrock's Converse API. The model id is the US
     // cross-region inference profile, so the worker needs InvokeModel on that profile and on the
     // model in each Region the profile can route to. Nothing else in Bedrock is allowed.

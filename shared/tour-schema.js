@@ -7,6 +7,7 @@
 //     presenter?: {shape, corner, size, mirror},   // the tour's default face layout
 //     scenes: [ { key, title, notes,
 //                 recording: null | {id, duration_ms?, kind?: "audio" | "video" | "ai"},
+//                 voice?: {source: "ai", name},   // the narration was made by a speech service (Amazon Polly), not recorded
 //                 diagram_id: null | uuid,   // a row of the diagram library (table diagrams)
 //                 confirmed_revision?: null | int,  // the diagram revision the creator confirmed
 //                 presenter?: {shape, corner, size, mirror},   // overrides the tour default
@@ -261,7 +262,16 @@ function checkScene(scene, index, sceneKeys, errors, options) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice"], path, errors);
+  // A made voice is always labelled: the narration of this scene was written by a speech service, not recorded by the creator.
+  if (scene.voice !== undefined) {
+    if (!isObject(scene.voice)) errors.push({ path: `${path}.voice`, message: "The voice label must be an object like { source: \"ai\", name: \"Joanna\" }." });
+    else {
+      checkKeys(scene.voice, ["source", "name"], `${path}.voice`, errors);
+      if (scene.voice.source !== "ai") errors.push({ path: `${path}.voice.source`, message: "The voice source must be ai." });
+      if (typeof scene.voice.name !== "string" || scene.voice.name.length < 1 || scene.voice.name.length > 40) errors.push({ path: `${path}.voice.name`, message: "The voice name must be 1 to 40 characters." });
+    }
+  }
   if (scene.confirmed_revision !== undefined && scene.confirmed_revision !== null && (!isInt(scene.confirmed_revision) || scene.confirmed_revision < 1)) {
     errors.push({ path: `${path}.confirmed_revision`, message: "The confirmed revision must be null or a whole number, 1 or more." });
   }
