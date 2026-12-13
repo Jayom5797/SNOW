@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import AgentProgress from "../components/agents/AgentProgress.jsx";
+import { Beam, Bot } from "../components/fx/fx.jsx";
 import VoiceChoice from "../components/make/VoiceChoice.jsx";
 import StoryboardSuggestion from "../components/agents/StoryboardSuggestion.jsx";
 import useAgentRun from "../hooks/useAgentRun.js";
@@ -38,6 +39,7 @@ function StartForm() {
   // "Make the whole video for me": plan, tour and an AI voice in one go, then the finished video. Remembered between visits.
   const [automatic, setAutomatic] = useState(() => window.localStorage.getItem(AUTO_KEY) !== "off");
   const [busy, setBusy] = useState(false);
+  const [typing, setTyping] = useState(false);
   const [error, setError] = useState("");
 
   const load = useCallback(async () => {
@@ -103,10 +105,14 @@ function StartForm() {
         </div>
         <div className="auth-field">
           <label htmlFor="make-brief">What should the video say?</label>
-          <textarea id="make-brief" rows={6} maxLength={BRIEF_MAX} value={brief} onChange={(event) => setBrief(event.target.value)} placeholder="For example: a 45 second demo for hackathon judges. Who it is for, what problem it solves, and how the upload flow works." disabled={busy} />
-          <span className="acct-note">
-            {brief.length} of {BRIEF_MAX}
-          </span>
+          <Beam active={typing || busy} strength={0.7}>
+            <div className="make__prompt">
+              <textarea id="make-brief" rows={6} maxLength={BRIEF_MAX} value={brief} onChange={(event) => setBrief(event.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)} placeholder="For example: a 45 second demo for hackathon judges. Who it is for, what problem it solves, and how the upload flow works." disabled={busy} />
+              <span className="acct-note">
+                {brief.length} of {BRIEF_MAX}
+              </span>
+            </div>
+          </Beam>
         </div>
         <p className="acct-note">The helper reads the code and plans the scenes: text cards and diagrams, each with the words to say. It only uses facts from your description and the code, so write any numbers or names you want in it. You review the plan before anything is made. A run takes a few minutes and costs a few cents.</p>
         <label className="make__auto" data-testid="make-auto">
@@ -264,6 +270,7 @@ function RunFlow({ jobId }) {
             </p>
             {auto && list.length > 0 && list.every((scene) => scene.recorded || !scene.script) ? (
               <div className="make__ready" data-testid="make-ready">
+                <Bot mood="idle" kind="clover" size={56} label="The helper" />
                 <h3>Your video is ready</h3>
                 <p>{list.filter((scene) => scene.voice).length} {list.filter((scene) => scene.voice).length === 1 ? "scene is" : "scenes are"} read by an AI voice, and the video says so. Watch it, and open the editor only if something needs to change.</p>
                 <p className="make__links">

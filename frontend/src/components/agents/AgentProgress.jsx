@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { elapsedText, phaseOf, recentActivity } from "../../lib/agentProgress.js";
 import Orb from "../ui/Orb.jsx";
+import { Working } from "../fx/fx.jsx";
 
 /**
  * What an agent run is doing right now: a moving orb, a heading for the phase, the last few things it did in plain
@@ -17,6 +18,7 @@ export default function AgentProgress({ job, run, steps, onCancel, cancelling = 
   const activity = recentActivity(steps);
   const queued = job.status === "queued";
   return (
+    <Working working={!queued}>
     <div className="agent-progress" data-testid="agent-progress" data-phase={phase.orb}>
       <Orb state={queued ? "breathing" : phase.orb} size={64} label={queued ? "Waiting to start" : phase.heading} />
       <div className="agent-progress__body">
@@ -45,5 +47,6 @@ export default function AgentProgress({ job, run, steps, onCancel, cancelling = 
         ) : null}
       </div>
     </div>
+    </Working>
   );
 }
