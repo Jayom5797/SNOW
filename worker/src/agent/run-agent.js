@@ -11,6 +11,7 @@ import { createTourBuilderTools } from "./tools.js";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const GOAL_MAX = 500;
 export const STORYBOARD_GOAL_MAX = 800;
+export const STORYBOARD_MAX_TOKENS = 300_000;
 const STATUS_FOR = { finished: "succeeded", step_limit: "stopped", token_limit: "stopped", time_limit: "stopped", stuck: "stopped", cancelled: "cancelled", error: "failed" };
 const STOP_SENTENCE = {
   step_limit: "The agent used all of its steps before it finished.",
@@ -45,7 +46,9 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   const snapshot = must(await client.from("snapshots").select("id,file_count").eq("repository_id", repositoryId).eq("owner_id", job.owner_id).eq("status", "ready").order("completed_at", { ascending: false }).limit(1).maybeSingle(), "load snapshot");
   if (!snapshot) throw new UserError("That repository has no finished import yet.");
 
-  const effective = { ...DEFAULT_LIMITS, ...limits };
+  // A video plan reads more and may need a second try, so it gets a larger allowance than a single diagram: about 35 cents at most.
+  const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 24 } : {};
+  const effective = { ...DEFAULT_LIMITS, ...allowance, ...limits };
   const run = must(
     await client
       .from("agent_runs")
@@ -81,7 +84,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     system: (mode === "storyboard" ? storyboardSystemPrompt : mode === "chat" ? chatSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0, seconds: mode === "storyboard" ? maxSeconds : null }),
     goal,
     tools,
-    limits,
+    limits: effective,
     // The job row is the cancel switch: the creator's cancel sets its status.
     isCancelled: async () => {
       const row = must(await client.from("jobs").select("status").eq("id", job.id).maybeSingle(), "check for cancel");
