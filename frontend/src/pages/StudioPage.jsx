@@ -627,7 +627,7 @@ function Studio({ tourId, sceneKey }) {
             </div>
             <div className="studio-panel__scroll" role="tabpanel" id="panel-right" aria-labelledby={`tab-${rightTab}`}>
               {rightTab === "steps" ? (
-                <NextSteps tourId={tourId} repositoryId={tour.repository_id} scene={selected} diagram={selectedDiagram} words={words.words} wordsStatus={words.status} edit={draft.edit} disabled={conflict} />
+                <NextSteps tourId={tourId} repositoryId={tour.repository_id} content={content} scene={selected} diagram={selectedDiagram} words={words.words} wordsStatus={words.status} edit={draft.edit} disabled={conflict} />
               ) : rightTab === "chat" ? (
                 <ChatPanel tourId={tourId} repositoryId={tour.repository_id} scene={selected} content={content} edit={draft.edit} disabled={conflict} />
               ) : rightTab === "notes" ? (

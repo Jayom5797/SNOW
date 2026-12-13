@@ -162,6 +162,17 @@ try {
   const middle = frameAt(fadeMp4, 2.25, "fade-b.png");
   const startOfTwo = frameAt(fadeMp4, 2.65, "fade-c.png");
   check("In the middle of the blend the picture is neither scene", Buffer.compare(middle, endOfOne) !== 0 && Buffer.compare(middle, startOfTwo) !== 0);
+  // The author's own setting is used when no flag is given -------------------------------------------------------------------------
+  const draftNow = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content;
+  must(await service.from("tour_drafts").update({ content: { ...draftNow, transition: { type: "zoom", ms: 500 } } }).eq("id", draft.id).select("id").single(), "set transition");
+  await page.goto(`${APP}/tours/${tour.id}?panel=publish`);
+  await page.getByRole("button", { name: "Publish version 2" }).click();
+  await page.getByText("Version 2").first().waitFor({ timeout: 15000 }).catch(() => {});
+  const zoomMp4 = join(work, "zoom.mp4");
+  const zoomed = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--out", zoomMp4, "--fps", "12", "--hold", "1"], { cwd: BACKEND, encoding: "utf8", timeout: 240000 });
+  check("With no flag, the tour's own transition is used", zoomed.status === 0 && /zoom between scenes/.test(zoomed.stdout), `${(zoomed.stdout || "").split("\n").filter(Boolean).pop()} ${(zoomed.stderr || "").trim().split("\n").pop()}`);
+  const forced = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--out", join(work, "forced.mp4"), "--fps", "12", "--hold", "1", "--transition", "cut"], { cwd: BACKEND, encoding: "utf8", timeout: 240000 });
+  check("A flag on the command line wins over the tour's setting", forced.status === 0 && !/between scenes/.test(forced.stdout), (forced.stdout || "").split("\n").filter(Boolean).pop());
   // The narration starts later by the blend: the first sound after the opening card comes 0.5 s later than without a blend.
   const firstSound = (file) => {
     const out = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-i", file, "-af", "silencedetect=n=-45dB:d=0.3", "-vn", "-f", "null", "-"], { encoding: "utf8" }).stderr;
@@ -176,7 +187,7 @@ try {
   const tone = join(work, "tone.wav");
   spawnSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "sine=f=330:d=2", "-ar", "48000", "-ac", "2", tone]);
   const musicMp4 = join(work, "music.mp4");
-  const withMusic = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--out", musicMp4, "--fps", "12", "--hold", "1", "--music", tone, "--music-volume", "0.4"], { cwd: BACKEND, encoding: "utf8", timeout: 240000 });
+  const withMusic = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--out", musicMp4, "--fps", "12", "--hold", "1", "--transition", "cut", "--music", tone, "--music-volume", "0.4"], { cwd: BACKEND, encoding: "utf8", timeout: 240000 });
   check("An export with music finishes", withMusic.status === 0 && existsSync(musicMp4) && /Music added/.test(withMusic.stdout), (withMusic.stderr || "").trim().split("\n").pop());
   const meanVolume = (file, from, seconds) => {
     const out = spawnSync("ffmpeg", ["-hide_banner", "-nostats", "-ss", String(from), "-t", String(seconds), "-i", file, "-af", "volumedetect", "-vn", "-f", "null", "-"], { encoding: "utf8" }).stderr;
@@ -193,7 +204,7 @@ try {
   const noMusic = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--music", join(work, "missing.mp3")], { cwd: BACKEND, encoding: "utf8" });
   check("A music file that does not exist is refused before anything is drawn", noMusic.status !== 0 && /music file .* was not found/.test(noMusic.stderr));
   const badTransition = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/${tour.slug}`, "--transition", "spin"], { cwd: BACKEND, encoding: "utf8" });
-  check("An unknown transition is refused with the list of choices", badTransition.status !== 0 && /--transition must be one of: cut, fade, dissolve, slide, wipe/.test(badTransition.stderr));
+  check("An unknown transition is refused with the list of choices", badTransition.status !== 0 && /--transition must be one of: cut, fade, dissolve, slide, wipe, zoom/.test(badTransition.stderr));
   // Refusals ------------------------------------------------------------------------------------------------------------
   const notALink = spawnSync(process.execPath, ["scripts/export-tour.mjs", `${APP}/t/not-a-slug`], { cwd: BACKEND, encoding: "utf8" });
   check("A link that is not a tour link is refused with a message", notALink.status !== 0 && /does not look like a tour link/.test(notALink.stderr));

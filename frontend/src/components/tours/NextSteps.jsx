@@ -5,6 +5,7 @@ import { findCuts } from "../../lib/pauses.js";
 import { addHighlight } from "../../lib/playback.js";
 import { playWindow } from "../../lib/timeline.js";
 import AgentPanel from "../agents/AgentPanel.jsx";
+import TransitionPanel from "./TransitionPanel.jsx";
 import VoicePanel from "./VoicePanel.jsx";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
 
@@ -15,7 +16,7 @@ const seconds = (ms) => `${(ms / 1000).toFixed(1)} s`;
  * the scene is ready for, with the button that does it. Everything it applies goes through the
  * tour's own edit (so Undo works), and nothing changes until a button is pressed.
  */
-export default function NextSteps({ tourId, repositoryId, scene, diagram, words, wordsStatus, edit, disabled }) {
+export default function NextSteps({ tourId, repositoryId, content, scene, diagram, words, wordsStatus, edit, disabled }) {
   const window = scene ? playWindow(scene) : null;
   const ideas = useMemo(() => {
     if (!scene || !diagram || words.length === 0) return [];
@@ -94,6 +95,7 @@ export default function NextSteps({ tourId, repositoryId, scene, diagram, words,
         {scene && cards.length === 0 ? <li className="next-card"><span>This scene is ready.</span></li> : null}
       </ul>
       {scene ? <VoicePanel key={scene.key} tourId={tourId} scene={scene} onScene={change} disabled={disabled} /> : null}
+      {content ? <TransitionPanel content={content} edit={edit} disabled={disabled} /> : null}
       {repositoryId ? <AgentPanel repositoryId={repositoryId} folded /> : null}
     </div>
   );

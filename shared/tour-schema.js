@@ -70,6 +70,10 @@ export const MOTION_LIMITS = { minMs: 150, maxMs: 3000 };
 export const LIGHT_IDS = ["window", "warm", "neon", "night", "green", "golden"];
 // A camera placed by hand: x, y and w are tenths of a percent of the stage (0 to 10000). The width is 5% to 60% of the stage.
 export const FACE_RANGE = { minW: 500, maxW: 6000 };
+// How one scene gives way to the next. Tour wide, only a name and a length. The player draws the next scene coming in; the video export
+// blends the two scenes (see backend/scripts/export-tour.mjs). "cut" is no effect at all.
+export const TRANSITION_TYPES = ["cut", "fade", "slide", "zoom", "wipe"];
+export const TRANSITION_LIMITS = { minMs: 200, maxMs: 2000, defaultMs: 500 };
 export const DEFAULT_PRESENTER = { shape: "round", corner: "bottom-right", size: "medium", mirror: true };
 export const RECORDING_KINDS = ["audio", "video", "ai"];
 const KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -192,6 +196,15 @@ function checkDiagram(diagram, path, errors) {
   return { nodes: nodeKeys, edges: edgeKeys };
 }
 
+function checkTransition(value, path, errors) {
+  if (!isObject(value)) {
+    errors.push({ path, message: "The transition must be an object." });
+    return;
+  }
+  checkKeys(value, ["type", "ms"], path, errors);
+  if (!TRANSITION_TYPES.includes(value.type)) errors.push({ path: path + ".type", message: "The transition must be one of: " + TRANSITION_TYPES.join(", ") + "." });
+  if (value.ms !== undefined && !(Number.isInteger(value.ms) && value.ms >= TRANSITION_LIMITS.minMs && value.ms <= TRANSITION_LIMITS.maxMs)) errors.push({ path: path + ".ms", message: "The transition length must be a whole number of milliseconds from " + TRANSITION_LIMITS.minMs + " to " + TRANSITION_LIMITS.maxMs + "." });
+}
 function checkPresenter(value, path, errors) {
   if (!isObject(value)) {
     errors.push({ path, message: "The face layout must be an object." });
@@ -390,7 +403,8 @@ function checkScene(scene, index, sceneKeys, errors, options) {
 export function validateTour(content, options = {}) {
   const errors = [];
   if (!isObject(content)) return { ok: false, errors: [{ path: "", message: "A tour must be an object." }] };
-  checkKeys(content, ["schema", "scenes", "presenter"], "", errors);
+  checkKeys(content, ["schema", "scenes", "presenter", "transition"], "", errors);
+  if (content.transition !== undefined) checkTransition(content.transition, "transition", errors);
   if (content.presenter !== undefined) checkPresenter(content.presenter, "presenter", errors);
   if (content.schema !== TOUR_SCHEMA_VERSION) errors.push({ path: "schema", message: `This tour uses format ${String(content.schema)}, and only format ${TOUR_SCHEMA_VERSION} is supported.` });
   if (!Array.isArray(content.scenes)) {

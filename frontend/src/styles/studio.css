@@ -748,3 +748,12 @@
 .chat__row .acct-note { margin: 0 auto 0 0; font-size: 11px; }
 
 .chat__diagram .diagram-preview { position: absolute; inset: 0; width: 100%; height: 100%; }
+
+/* Between scenes: the tour's transition, in the Next steps panel. */
+.transition-panel { display: grid; gap: 6px; margin-top: 14px; padding: 12px; border: 1px solid var(--st-line, #2b2926); border-radius: 10px; }
+.transition-panel h3 { margin: 0; font-size: 13px; }
+.transition-panel label { color: var(--st-text-2, #b4aea3); font-size: 12px; }
+.transition-panel select { min-height: 32px; }
+.transition-panel input[type="range"] { width: 100%; min-height: 24px; accent-color: #ffb470; }
+.transition-panel .acct-note { margin: 2px 0 0; font-size: 11px; }
+@media (pointer: coarse) { .transition-panel select, .transition-panel input[type="range"] { min-height: 44px; } }

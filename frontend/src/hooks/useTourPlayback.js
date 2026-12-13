@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { presenterFor } from "../../../shared/tour-schema.js";
 import { sanitizeAnnotations } from "../lib/annotations.js";
 import { backend } from "../lib/backend.js";
+import { transitionOf } from "../lib/transitions.js";
 import { playableRecording } from "../lib/recordings.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -106,5 +107,6 @@ export default function useTourPlayback(tourId) {
     }));
   }, [state, media]);
 
-  return { status: state.status, title: state.title, scenes, files: state.files, loadMedia };
+  const transition = useMemo(() => transitionOf(state.content), [state.content]);
+  return { status: state.status, title: state.title, scenes, files: state.files, transition, loadMedia };
 }

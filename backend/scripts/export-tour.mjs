@@ -2,7 +2,7 @@
 // Turns a published tour into an MP4 video, on your own computer. No server, no cost.
 //
 //   node scripts/export-tour.mjs <share link> [--out tour.mp4] [--fps 24] [--hold 3] [--keep-frames] [--no-polish]
-//                                [--transition cut|fade|dissolve|slide|wipe] [--transition-ms 500]
+//                                [--transition cut|fade|dissolve|slide|zoom|wipe] [--transition-ms 500]
 //                                [--music song.mp3] [--music-volume 0.3]
 //
 // How it works: the tour's public page has a render mode (?render=1) that shows only the stage at 1280 by 720
@@ -25,7 +25,7 @@ const WIDTH = 1280;
 const HEIGHT = 720;
 
 function parseArgs(argv) {
-  const options = { fps: 24, hold: 3, keep: false, polish: true, transition: "cut", transitionMs: 500, music: null, musicVolume: 0.3, out: null, link: null };
+  const options = { fps: 24, hold: 3, keep: false, polish: true, transition: null, transitionMs: null, music: null, musicVolume: 0.3, out: null, link: null };
   for (let i = 0; i < argv.length; i += 1) {
     const arg = argv[i];
     if (arg === "--out") options.out = argv[++i];
@@ -43,8 +43,8 @@ function parseArgs(argv) {
   if (!options.link) throw new Error("Give the tour's share link, for example: node scripts/export-tour.mjs https://codetrail.amplify.app/t/0123456789ab");
   if (!(options.fps >= 1 && options.fps <= 60)) throw new Error("--fps must be from 1 to 60.");
   if (!(options.hold >= 0.5 && options.hold <= 60)) throw new Error("--hold must be from 0.5 to 60 seconds.");
-  if (!Object.hasOwn(TRANSITIONS, options.transition)) throw new Error(`--transition must be one of: ${Object.keys(TRANSITIONS).join(", ")}.`);
-  if (!(options.transitionMs >= 200 && options.transitionMs <= 2000)) throw new Error("--transition-ms must be from 200 to 2000.");
+  if (options.transition !== null && !Object.hasOwn(TRANSITIONS, options.transition)) throw new Error(`--transition must be one of: ${Object.keys(TRANSITIONS).join(", ")}.`);
+  if (options.transitionMs !== null && !(options.transitionMs >= 200 && options.transitionMs <= 2000)) throw new Error("--transition-ms must be from 200 to 2000.");
   if (!(options.musicVolume >= 0.05 && options.musicVolume <= 1)) throw new Error("--music-volume must be from 0.05 to 1.");
   if (options.music && !existsSync(options.music)) throw new Error(`The music file ${options.music} was not found.`);
   return options;
@@ -96,6 +96,10 @@ try {
     throw new Error("The tour did not open. Check that it is published and the link is right.");
   });
   const scenes = await page.evaluate(() => window.__render.scenes());
+  // With no --transition given, the tour's own setting is used (the author chose it in the studio).
+  const tourTransition = await page.evaluate(() => window.__render.transition?.() ?? null);
+  if (options.transition === null) options.transition = tourTransition && Object.hasOwn(TRANSITIONS, tourTransition.type) ? tourTransition.type : "cut";
+  if (options.transitionMs === null) options.transitionMs = tourTransition?.ms ?? 500;
   console.log(`Exporting ${scenes.length} scene${scenes.length === 1 ? "" : "s"} at ${options.fps} frames a second.`);
 
   const sceneFrames = []; // for each scene that was drawn, the pictures of it in order

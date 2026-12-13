@@ -89,7 +89,7 @@ export function audioFilter(parts) {
 
 // Between scenes ---------------------------------------------------------------------------------------------------
 /** Transitions the video export can put between two scenes. The value is the name of ffmpeg's xfade effect; "cut" adds nothing. */
-export const TRANSITIONS = { cut: null, fade: "fade", dissolve: "dissolve", slide: "slideleft", wipe: "wipeleft" };
+export const TRANSITIONS = { cut: null, fade: "fade", dissolve: "dissolve", slide: "slideleft", wipe: "wipeleft", zoom: "zoomin" };
 
 /** How long a transition lasts in whole frames, and so in milliseconds, at this frame rate. At least one frame. */
 export function transitionLength(ms, fps) {

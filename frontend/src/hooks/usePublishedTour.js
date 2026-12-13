@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { presenterFor } from "../../../shared/tour-schema.js";
 import { sanitizeAnnotations } from "../lib/annotations.js";
 import { backend } from "../lib/backend.js";
+import { transitionOf } from "../lib/transitions.js";
 import { publicPlayableRecording } from "../lib/recordings.js";
 
 const SLUG = /^[0-9a-f]{12}$/;
@@ -61,7 +62,7 @@ export default function usePublishedTour(slug) {
 
   const built = useMemo(() => {
     const content = state.published?.content;
-    if (!content) return { scenes: [], files: new Map() };
+    if (!content) return { scenes: [], files: new Map(), transition: transitionOf(null) };
     const scenes = content.tour.scenes.map((scene) => {
       const diagram = scene.diagram_id ? content.diagrams[scene.diagram_id] : null;
       return {
@@ -83,8 +84,8 @@ export default function usePublishedTour(slug) {
       };
     });
     const files = new Map(Object.entries(content.files ?? {}).map(([key, facts]) => [key, { ...facts, path: key.slice(key.indexOf(":") + 1) }]));
-    return { scenes, files };
+    return { scenes, files, transition: transitionOf(content.tour) };
   }, [state.published, media]);
 
-  return { status: state.status, published: state.published, scenes: built.scenes, files: built.files, loadMedia };
+  return { status: state.status, published: state.published, scenes: built.scenes, files: built.files, transition: built.transition, loadMedia };
 }
