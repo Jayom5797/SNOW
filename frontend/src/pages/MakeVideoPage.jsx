@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import AgentProgress from "../components/agents/AgentProgress.jsx";
@@ -7,10 +7,12 @@ import StoryboardSuggestion from "../components/agents/StoryboardSuggestion.jsx"
 import useAgentRun from "../hooks/useAgentRun.js";
 import { apiFetch } from "../lib/api.js";
 import { backend } from "../lib/backend.js";
+import { acceptStoryboard } from "../lib/storyboard-accept.js";
 import { makeProgress, nextToRecord, voiceScenes, voiceSummary } from "../lib/make.js";
 
 const BRIEF_MAX = 800;
 const TOUR_KEY = "codetrail.make.tour.";
+const AUTO_KEY = "codetrail.make.auto";
 
 function Stepper({ steps }) {
   return (
@@ -33,6 +35,8 @@ function StartForm() {
   const [repositories, setRepositories] = useState({ status: "loading", list: [] });
   const [repositoryId, setRepositoryId] = useState(params.get("repository") ?? "");
   const [brief, setBrief] = useState("");
+  // "Make the whole video for me": plan, tour and an AI voice in one go, then the finished video. Remembered between visits.
+  const [automatic, setAutomatic] = useState(() => window.localStorage.getItem(AUTO_KEY) !== "off");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -58,7 +62,7 @@ function StartForm() {
     const answer = await apiFetch("/api/jobs", { method: "POST", body: { type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal } });
     setBusy(false);
     if (!answer.ok) return setError(answer.data?.error ?? "The helper couldn't be started. Try again in a moment.");
-    navigate(`/make/${answer.data.id}`);
+    navigate(`/make/${answer.data.id}${automatic ? "?auto=1" : ""}`);
     return undefined;
   }
 
@@ -105,8 +109,15 @@ function StartForm() {
           </span>
         </div>
         <p className="acct-note">The helper reads the code and plans the scenes: text cards and diagrams, each with the words to say. It only uses facts from your description and the code, so write any numbers or names you want in it. You review the plan before anything is made. A run takes a few minutes and costs a few cents.</p>
+        <label className="make__auto" data-testid="make-auto">
+          <input type="checkbox" checked={automatic} onChange={(event) => { setAutomatic(event.target.checked); window.localStorage.setItem(AUTO_KEY, event.target.checked ? "on" : "off"); }} />
+          <span>
+            <strong>Make the whole video for me</strong>
+            <small>The plan becomes a tour and an AI voice reads each scene. The video says the voice is made by AI. You open the editor only if something needs changing. Turn this off to review the plan first and record your own voice.</small>
+          </span>
+        </label>
         <button type="submit" className="auth-button auth-button--primary" disabled={busy || !brief.trim() || !repositoryId}>
-          {busy ? "Starting..." : "Start the plan"}
+          {busy ? "Starting..." : automatic ? "Make my video" : "Start the plan"}
         </button>
         {error ? (
           <p className="auth-message auth-message--error" role="alert">
@@ -141,6 +152,10 @@ function useTourScenes(tourId) {
 
 function RunFlow({ jobId }) {
   const run = useAgentRun(jobId);
+  const [params] = useSearchParams();
+  const auto = params.get("auto") === "1";
+  const [autoState, setAutoState] = useState({ phase: "waiting", message: "" });
+  const autoStarted = useRef(false);
   const [tourId, setTourId] = useState(() => window.localStorage.getItem(TOUR_KEY + jobId));
   const [cancelling, setCancelling] = useState(false);
   const suggestion = run.suggestions.find((item) => item.proposal?.kind === "storyboard") ?? null;
@@ -154,6 +169,20 @@ function RunFlow({ jobId }) {
     window.localStorage.setItem(TOUR_KEY + jobId, id);
     setTourId(id);
   };
+  // Make the whole video for me: when the plan is ready it is accepted at once (a private tour, nothing is published), and the
+  // voice step below then makes the voices by itself. A plan that cannot be accepted stops here and says why.
+  useEffect(() => {
+    if (!auto || autoStarted.current || tourId || !suggestion || suggestion.status !== "pending" || !row) return;
+    autoStarted.current = true;
+    setAutoState({ phase: "working", message: "" });
+    (async () => {
+      const result = await acceptStoryboard(row, suggestion.proposal);
+      if (!result.ok) return setAutoState({ phase: "failed", message: result.message });
+      found(result.tourId);
+      const decided = await run.decide(suggestion.id, "accepted");
+      return setAutoState({ phase: decided ? "done" : "failed", message: decided ? "" : "The tour was made, but the plan could not be marked as accepted. Reload the page." });
+    })();
+  }, [auto, tourId, suggestion?.id, suggestion?.status, row?.id]);
   // Back on another device, or after the browser forgot: the accepted plan's tour is the newest one with its title.
   useEffect(() => {
     if (tourId || suggestion?.status !== "accepted" || !row) return;
@@ -212,6 +241,8 @@ function RunFlow({ jobId }) {
               <StoryboardSuggestion suggestion={suggestion} run={row} onDecide={run.decide} onAccepted={found} />
             </ul>
           ) : null}
+          {auto && autoState.phase === "working" ? <p role="status" className="acct-note" data-testid="make-auto-status">Making the tour from the plan...</p> : null}
+          {autoState.phase === "failed" ? <p role="alert" className="auth-message auth-message--error">{autoState.message}</p> : null}
           {!active && (!suggestion || suggestion.status === "rejected") ? (
             <p>
               <Link to={row ? `/make?repository=${row.repository_id}` : "/make"} className="auth-button auth-button--primary">
@@ -231,7 +262,24 @@ function RunFlow({ jobId }) {
             <p role="status" data-testid="make-voice-summary">
               {scenes.status === "loading" ? "Loading the scenes..." : scenes.status === "error" ? "The scenes didn't load. Reload the page." : voiceSummary(recorded, list.length)}
             </p>
-            <VoiceChoice tourId={tourId} scenes={list} onChanged={scenes.reload} />
+            {auto && list.length > 0 && list.every((scene) => scene.recorded || !scene.script) ? (
+              <div className="make__ready" data-testid="make-ready">
+                <h3>Your video is ready</h3>
+                <p>{list.filter((scene) => scene.voice).length} {list.filter((scene) => scene.voice).length === 1 ? "scene is" : "scenes are"} read by an AI voice, and the video says so. Watch it, and open the editor only if something needs to change.</p>
+                <p className="make__links">
+                  <Link to={`/tours/${tourId}/preview`} className="auth-button auth-button--primary">
+                    Watch it
+                  </Link>
+                  <Link to={`/tours/${tourId}`} className="auth-button auth-button--ghost">
+                    Edit it
+                  </Link>
+                  <Link to={`/tours/${tourId}?panel=publish`} className="auth-button auth-button--ghost">
+                    Publish a link
+                  </Link>
+                </p>
+              </div>
+            ) : null}
+            <VoiceChoice tourId={tourId} scenes={list} onChanged={scenes.reload} autoStart={auto && scenes.status === "ready"} />
             <ol className="make-scenes">
               {list.map((scene) => (
                 <li key={scene.key} data-recorded={scene.recorded ? "true" : "false"}>

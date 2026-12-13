@@ -1789,3 +1789,11 @@
 .voice-choice__option small { color: var(--color-muted); font-size: 13px; }
 .voice-choice__ai { display: grid; gap: 10px; padding-left: 26px; }
 .voice-choice__ai .auth-button { justify-self: start; }
+
+.make__auto { display: flex; align-items: flex-start; gap: 10px; min-height: 44px; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; cursor: pointer; }
+.make__auto input { margin-top: 4px; }
+.make__auto span { display: grid; gap: 2px; }
+.make__auto small { color: var(--color-muted); font-size: 13px; }
+.make__ready { margin: 0 0 16px; padding: 16px; border: 1px solid var(--color-flame); border-radius: 12px; background: #231a12; }
+.make__ready h3 { margin: 0 0 6px; font-size: 18px; }
+.make__ready p { margin: 0 0 10px; }

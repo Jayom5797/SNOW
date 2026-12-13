@@ -9,8 +9,9 @@ const VOICE_KEY = "codetrail.voice";
  * With the AI voice the scenes are voiced one after the other, each put on its scene as soon as it is ready, and a scene that
  * fails is named so it can be tried again. A scene that already has a recording of the creator's is never replaced here.
  */
-export default function VoiceChoice({ tourId, scenes, onChanged }) {
-  const [choice, setChoice] = useState(() => (window.localStorage.getItem(CHOICE_KEY) === "ai" ? "ai" : "own"));
+export default function VoiceChoice({ tourId, scenes, onChanged, autoStart = false }) {
+  const [choice, setChoice] = useState(() => (autoStart || window.localStorage.getItem(CHOICE_KEY) === "ai" ? "ai" : "own"));
+  const started = useRef(false);
   const [voice, setVoice] = useState(() => (AI_VOICES.some((item) => item.id === window.localStorage.getItem(VOICE_KEY)) ? window.localStorage.getItem(VOICE_KEY) : DEFAULT_VOICE));
   const [run, setRun] = useState({ phase: "idle", done: 0, total: 0, current: "", failed: [] });
   const alive = useRef(true);
@@ -39,6 +40,13 @@ export default function VoiceChoice({ tourId, scenes, onChanged }) {
     }
     if (alive.current) setRun({ phase: "finished", done: todo.length, total: todo.length, current: "", failed });
   }
+  // Make the whole video for me: the voices start by themselves once, as soon as the scenes are known.
+  useEffect(() => {
+    if (!autoStart || started.current || scenes.length === 0 || todo.length === 0) return;
+    started.current = true;
+    setChoice("ai");
+    makeAll();
+  }, [autoStart, scenes.length, todo.length]);
   return (
     <fieldset className="voice-choice" data-testid="voice-choice">
       <legend>Who reads the video?</legend>
