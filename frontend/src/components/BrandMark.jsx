@@ -1,7 +1,7 @@
 export default function BrandMark({ className = "" }) {
   return (
     <img
-      src="/brand/codetrail-mark.png"
+      src="/brand/snow-logo-mark.png"
       alt=""
       aria-hidden="true"
       width="28"
