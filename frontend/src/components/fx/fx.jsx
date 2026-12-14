@@ -34,7 +34,7 @@ export function Beam({ active = true, strength = 0.6, size = "md", colorVariant 
 /** A glow along the bottom of one card that travels while `working` is true and rests otherwise. */
 export function Working({ working = false, type = "default", children }) {
   return (
-    <VoiceBeam type={type} level={working ? breathing : still} theme="dark" colorVariant="colorful" strength={working ? 0.85 : 0} active={working}>
+    <VoiceBeam type={type} level={working ? breathing : still} theme="dark" colorVariant="gold" strength={working ? 0.55 : 0} active={working}>
       <Host>{children}</Host>
     </VoiceBeam>
   );
