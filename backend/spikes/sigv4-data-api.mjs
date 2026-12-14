@@ -4,7 +4,7 @@
 import { createClient } from "@aws-amplifygen3/backend-client-js";
 import { fromIni } from "@aws-sdk/credential-providers";
 
-const [url, profile = "codenarrate"] = process.argv.slice(2);
+const [url, profile = "snow"] = process.argv.slice(2);
 if (!url?.startsWith("https://")) throw new Error("Pass a deployed backend URL.");
 process.env.AWS_REGION ??= "us-east-1";
 

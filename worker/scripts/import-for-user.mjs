@@ -1,6 +1,6 @@
 // Dev tool: imports a public GitHub repository into an EXISTING account through the deployed
 // worker, the same way the dashboard would (a job row for that user, then the trigger file).
-//   AWS_PROFILE=codenarrate node scripts/import-for-user.mjs <backend-url> <bucket> <account email> <github url>
+//   AWS_PROFILE=snow node scripts/import-for-user.mjs <backend-url> <bucket> <account email> <github url>
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
 import { fromNodeProviderChain } from "@aws-sdk/credential-providers";

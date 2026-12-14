@@ -1,6 +1,6 @@
 // Dev tool: runs one import through the DEPLOYED worker (S3 trigger -> Lambda), as a
 // temporary user, waits for the job row to finish, checks a stored file, then cleans up.
-//   AWS_PROFILE=codenarrate node scripts/try-import-lambda.mjs <backend-url> <bucket> <github-url>
+//   AWS_PROFILE=snow node scripts/try-import-lambda.mjs <backend-url> <bucket> <github-url>
 import { randomBytes } from "node:crypto";
 import { GetObjectCommand, PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";

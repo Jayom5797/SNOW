@@ -152,7 +152,7 @@ function scoreDraft(draft) {
 }
 
 // One run ---------------------------------------------------------------------------------------
-const client = new BedrockRuntimeClient({ region: "us-east-1", credentials: fromIni({ profile: "codenarrate" }) });
+const client = new BedrockRuntimeClient({ region: "us-east-1", credentials: fromIni({ profile: "snow" }) });
 
 async function converse(model, messages) {
   for (let attempt = 0; ; attempt += 1) {

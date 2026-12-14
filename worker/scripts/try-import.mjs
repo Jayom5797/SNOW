@@ -1,6 +1,6 @@
 // Dev tool: runs one real import against a backend, as a temporary user, then cleans up.
 // It signs requests with your AWS login (AWS_PROFILE) and keeps imported files on local disk.
-//   AWS_PROFILE=codenarrate node scripts/try-import.mjs <backend-url> <github-url>
+//   AWS_PROFILE=snow node scripts/try-import.mjs <backend-url> <github-url>
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

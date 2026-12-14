@@ -1,7 +1,7 @@
 // Dev tool: sets up the structure of the five-scene demo tour (task 14) on the imported demo
 // repository, so only the narration is left to record.
 //
-//   AWS_PROFILE=codenarrate node scripts/seed-demo-tour.mjs <backend-url> <user-email> [--dry-run]
+//   AWS_PROFILE=snow node scripts/seed-demo-tour.mjs <backend-url> <user-email> [--dry-run]
 //
 // It finds the user's imported "Alemeno-Assignment" repository and its newest finished import,
 // draws five diagrams whose code references are taken from the real symbols of that import (so

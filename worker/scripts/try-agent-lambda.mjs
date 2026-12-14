@@ -1,7 +1,7 @@
 // Dev tool: runs one storyboard agent run through the DEPLOYED worker (S3 trigger -> Lambda -> Bedrock), as a
 // temporary user. It imports the repository the same way, waits for both jobs, prints the run and the plan
 // (with the narration), then deletes the temporary user. A run costs a few cents.
-//   AWS_PROFILE=codenarrate node scripts/try-agent-lambda.mjs <backend-url> <bucket> <github-url> "<brief>"
+//   AWS_PROFILE=snow node scripts/try-agent-lambda.mjs <backend-url> <bucket> <github-url> "<brief>"
 import { randomBytes } from "node:crypto";
 import { PutObjectCommand, S3Client } from "@aws-sdk/client-s3";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";

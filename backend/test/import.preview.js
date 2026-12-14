@@ -4,7 +4,7 @@
 //   node test/import.preview.js https://preview-z73y--snow.amplify.app https://utsav-3vam--snow.backend.amplify.app
 //
 // It creates one temporary verified user with your AWS login (AWS_PROFILE, default
-// codenarrate), drives your installed Chrome through the real pages, imports the public
+// snow), drives your installed Chrome through the real pages, imports the public
 // demo repository, browses it, tries two failing imports, and deletes the user. Files the
 // import wrote to the bucket stay there (a few KB).
 import { makePng } from "./png.js";
@@ -33,7 +33,7 @@ const chromePath = [
 ].find((candidate) => candidate && existsSync(candidate));
 if (!chromePath) throw new Error("Chrome was not found. Set CHROME_PATH to its executable.");
 
-const admin = createServerAdmin({ baseUrl: `${backendUrl}/auth`, awsCredentialsProvider: fromIni({ profile: process.env.AWS_PROFILE ?? "codenarrate" }) });
+const admin = createServerAdmin({ baseUrl: `${backendUrl}/auth`, awsCredentialsProvider: fromIni({ profile: process.env.AWS_PROFILE ?? "snow" }) });
 const email = `import-e2e-${Date.now()}@example.com`;
 const password = `E2e-${randomBytes(12).toString("base64url")}`;
 const results = [];

@@ -74,7 +74,7 @@
 
 # CodeTrail project notes (take precedence over the rules above)
 
-- AWS profile: `codenarrate`. Region: `us-east-1`.
+- AWS profile: `snow`. Region: `us-east-1`.
 - The app is hosted on AWS Amplify Gen 3 (`amplify.jsonc`, `aws amplifygen3`). For Amplify-managed hosting, backend, database, sign-in, and integrations, follow the `aws-amplify` skill and do not add CDK or CloudFormation. Use infrastructure-as-code only for AWS resources that Amplify does not manage.
 - App secrets go in Amplify (`aws amplifygen3 var set --secret`), never in code or committed files.
 - Develop on the `utsav` branch. Pushing `utsav` deploys preview. Merging into `main` deploys production, so ask before pushing to `main`.

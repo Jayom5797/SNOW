@@ -1,6 +1,6 @@
 // Dev tool: imports several public repositories in-process against a deployed backend, as one
 // temporary user, and prints a one-line summary for each. Nothing is kept afterwards.
-//   AWS_PROFILE=codenarrate node scripts/try-many.mjs <backend-url> <github-url> [<github-url> ...]
+//   AWS_PROFILE=snow node scripts/try-many.mjs <backend-url> <github-url> [<github-url> ...]
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
