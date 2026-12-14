@@ -15,7 +15,7 @@ import type { Construct } from "constructs";
 export interface WorkerStackProps extends StackProps {
   /** "preview" or "production". Used in names and tags. */
   environmentName: string;
-  /** The Amplify backend this worker writes to, for example https://utsav-go74--codetrail.backend.amplify.app */
+  /** The Amplify backend this worker writes to, for example https://<branch>--snow.backend.amplify.app */
   backendUrl: string;
   /** ARN of that backend's branch. The worker may only call this backend. */
   backendBranchArn: string;
@@ -27,14 +27,14 @@ export interface WorkerStackProps extends StackProps {
   allowedOrigins: string[];
 }
 
-// Long-running work for CodeTrail: imports, analysis, transcription and agent runs.
+// Long-running work for SNOW: imports, analysis, transcription and agent runs.
 // Amplify server code stops after 60 seconds, so those jobs run here instead. The app
 // writes jobs/<id>.json to the bucket, S3 calls the worker, and the worker writes
 // results/<id>.json and updates the database through the signed Data API.
 export class WorkerStack extends Stack {
   constructor(scope: Construct, id: string, props: WorkerStackProps) {
     super(scope, id, props);
-    Tags.of(this).add("app", "codetrail");
+    Tags.of(this).add("app", "snow");
     Tags.of(this).add("environment", props.environmentName);
 
     const bucket = new s3.Bucket(this, "DataBucket", {
@@ -56,7 +56,7 @@ export class WorkerStack extends Stack {
       ],
     });
 
-    const alerts = new sns.Topic(this, "AlertsTopic", { displayName: `CodeTrail ${props.environmentName} alerts` });
+    const alerts = new sns.Topic(this, "AlertsTopic", { displayName: `SNOW ${props.environmentName} alerts` });
     alerts.addSubscription(new subscriptions.EmailSubscription(props.alertEmail));
 
     // The package is built by ../worker/scripts/build.mjs (cdk.json runs it before synth).
@@ -77,10 +77,10 @@ export class WorkerStack extends Stack {
         ENVIRONMENT_NAME: props.environmentName,
         // Where the parser finds its .wasm files inside the Lambda package.
         CT_WASM_DIR: "/var/task",
-        // The model the agents use. Claude Haiku 4.5 through the US inference profile (see the policy below).
-        AGENT_MODEL_ID: "us.anthropic.claude-haiku-4-5-20251001-v1:0",
-      // Video plans use Claude Sonnet 4.6: it keeps many rules at once better than Haiku, at about three times the price per token.
-      STORYBOARD_MODEL_ID: "us.anthropic.claude-sonnet-4-6",
+        // The agents use Amazon's own Bedrock models only (Amazon Nova Pro through the US inference profile, see the policy below).
+        // Amazon models are billed by AWS directly, so the account's promotional credits apply to them.
+        AGENT_MODEL_ID: "us.amazon.nova-pro-v1:0",
+        STORYBOARD_MODEL_ID: "us.amazon.nova-pro-v1:0",
       },
       // A failed run is retried once by Lambda; S3 events are delivered asynchronously.
       retryAttempts: 1,
@@ -110,16 +110,11 @@ export class WorkerStack extends Stack {
           "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-pro-v1:0",
           "arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-pro-v1:0",
           "arn:aws:bedrock:us-west-2::foundation-model/amazon.nova-pro-v1:0",
-          // Claude Haiku 4.5, the model in use: the US profile and the model in each Region it can route to.
-          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/us.anthropic.claude-haiku-4-5-20251001-v1:0`,
-          "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
-          "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
-          "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-haiku-4-5-20251001-v1:0",
-          // Claude Sonnet 4.6 for video plans: the US profile and the model in each Region it can route to.
-          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/us.anthropic.claude-sonnet-4-6`,
-          "arn:aws:bedrock:us-east-1::foundation-model/anthropic.claude-sonnet-4-6",
-          "arn:aws:bedrock:us-east-2::foundation-model/anthropic.claude-sonnet-4-6",
-          "arn:aws:bedrock:us-west-2::foundation-model/anthropic.claude-sonnet-4-6",
+          // Amazon Nova 2 Lite, the cheaper model the agent fixes on the work branch are tested with.
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/us.amazon.nova-2-lite-v1:0`,
+          "arn:aws:bedrock:us-east-1::foundation-model/amazon.nova-2-lite-v1:0",
+          "arn:aws:bedrock:us-east-2::foundation-model/amazon.nova-2-lite-v1:0",
+          "arn:aws:bedrock:us-west-2::foundation-model/amazon.nova-2-lite-v1:0",
         ],
       }),
     );
@@ -130,7 +125,7 @@ export class WorkerStack extends Stack {
     });
 
     const errors = new cloudwatch.Alarm(this, "WorkerErrorsAlarm", {
-      alarmDescription: "The CodeTrail worker threw an error.",
+      alarmDescription: "The SNOW worker threw an error.",
       metric: worker.metricErrors({ period: Duration.minutes(5), statistic: "Sum" }),
       threshold: 1,
       evaluationPeriods: 1,

@@ -13,7 +13,7 @@ export interface BudgetStackProps extends StackProps {
 // One account-level budget. It counts what the account would pay without the
 // promotional credits, so the alert fires while credits are still hiding the bill.
 // Kiro (the coding assistant) is billed through the same account, so it is excluded:
-// this budget is meant to watch what CodeTrail itself runs on.
+// this budget is meant to watch what SNOW itself runs on.
 export class BudgetStack extends Stack {
   constructor(scope: Construct, id: string, props: BudgetStackProps) {
     super(scope, id, props);
@@ -31,7 +31,7 @@ export class BudgetStack extends Stack {
 
     new budgets.CfnBudget(this, "MonthlyBudget", {
       budget: {
-        budgetName: `codetrail-monthly-${props.monthlyLimitUsd}-usd`,
+        budgetName: `snow-monthly-${props.monthlyLimitUsd}-usd`,
         budgetType: "COST",
         timeUnit: "MONTHLY",
         budgetLimit: { amount: props.monthlyLimitUsd, unit: "USD" },
