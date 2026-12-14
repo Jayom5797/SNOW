@@ -22,7 +22,7 @@ function SignInMethods() {
 
 export default function ProfilePage() {
   return (
-    <AccountLayout title="Profile" intro="The details attached to your CodeTrail account.">
+    <AccountLayout title="Profile" intro="The details attached to your SNOW account.">
       {(user) => (
         <section className="acct-profile" aria-label="Profile details">
           <div className="acct-profile__who">

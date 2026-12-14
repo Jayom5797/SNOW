@@ -161,7 +161,7 @@ export class WorkerStack extends Stack {
       suffix: ".json",
     });
     const exportErrors = new cloudwatch.Alarm(this, "ExporterErrorsAlarm", {
-      alarmDescription: "The CodeTrail video exporter threw an error or ran out of time.",
+      alarmDescription: "The SNOW video exporter threw an error or ran out of time.",
       metric: exporter.metricErrors({ period: Duration.minutes(5), statistic: "Sum" }),
       threshold: 1,
       evaluationPeriods: 1,

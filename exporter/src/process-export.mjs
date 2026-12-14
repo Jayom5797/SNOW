@@ -56,7 +56,7 @@ export async function processExport({ client, storage, jobId, siteUrl, chrome, f
       .catch(() => {});
   };
   const finish = (patch) => client.from("jobs").update({ ...patch, finished_at: new Date().toISOString() }).eq("id", jobId).eq("status", "running");
-  const work = mkdtempSync(join(tmpdir(), "codetrail-job-"));
+  const work = mkdtempSync(join(tmpdir(), "snow-job-"));
   try {
     const input = exportInput(job.input);
     if (!input) throw new ExportError("This video can't be exported: its details are missing.");

@@ -79,7 +79,7 @@ try {
   const stored = async (id) => must(await service.from("diagrams").select("content").eq("id", id).single(), "diagram row").content;
 
   const context = await browser.newContext({ viewport: { width: 1100, height: 900 } });
-  await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {

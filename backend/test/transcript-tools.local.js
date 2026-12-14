@@ -113,7 +113,7 @@ try {
 
   const scenesInDb = async () => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes;
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, permissions: ["microphone", "camera"] });
-  await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   const watch = (target) => {
     target.on("pageerror", (error) => consoleErrors.push(error.message));

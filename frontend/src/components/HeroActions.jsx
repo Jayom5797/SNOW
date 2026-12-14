@@ -7,7 +7,7 @@ export default function HeroActions() {
       className="relative z-10 mt-8 flex flex-wrap items-center justify-center gap-3 px-6"
     >
       <a
-        href="https://github.com/Utsav-Singh-35/CodeTrail"
+        href="https://github.com/Utsav-Singh-35/SNOW"
         target="_blank"
         rel="noreferrer"
         className="btn-sm button-cream whitespace-nowrap"

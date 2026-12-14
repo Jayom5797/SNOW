@@ -6,10 +6,10 @@ const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }]
 const board = (scenes, extra = {}) => ({ title: "How it works", scenes, ...extra });
 const good = () =>
   board([
-    { layout: "title", seconds: 3, lines: ["CodeTrail", "Walk through code, out loud"] },
+    { layout: "title", seconds: 3, lines: ["SNOW", "Walk through code, out loud"] },
     { layout: "statement", seconds: 5, lines: ["Reading code alone is slow", "New people open the repository", "Then ask someone"] },
     { layout: "diagram", seconds: 8, lines: ["Every box points at real lines"], diagram: DIAGRAM },
-    { layout: "end", seconds: 4, lines: ["CodeTrail", "Record once, share a link", "codetrail.amplify.app"] },
+    { layout: "end", seconds: 4, lines: ["SNOW", "Record once, share a link", "snow.amplify.app"] },
   ]);
 
 describe("checkStoryboard", () => {
@@ -145,7 +145,7 @@ describe("storyboardToScenes", () => {
     expect(scenes().map((scene) => scene.diagram_id)).toEqual([null, null, "11111111-1111-4111-8111-111111111111", null]);
   });
   it("names scenes after their headline or diagram", () => {
-    expect(scenes().map((scene) => scene.title)).toEqual(["CodeTrail", "Reading code alone is slow", "Flow", "CodeTrail"]);
+    expect(scenes().map((scene) => scene.title)).toEqual(["SNOW", "Reading code alone is slow", "Flow", "SNOW"]);
   });
   it("centers title and end text, left-aligns statements, and puts the caption in a pill", () => {
     const [title, statement, diagram, end] = scenes();

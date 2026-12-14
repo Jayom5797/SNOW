@@ -1,5 +1,5 @@
 // Syntax coloring for the code view. highlight.js is loaded only when a code view opens,
-// and only the languages CodeTrail lists, so it stays out of the first page load.
+// and only the languages SNOW lists, so it stays out of the first page load.
 //
 // highlight.js returns one block of HTML with spans that can cross line breaks (a block
 // comment, a template string). The code view draws one row per line, so splitHighlighted

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-// The picture beside the sign-in and sign-up forms: three short slides about what CodeTrail does,
+// The picture beside the sign-in and sign-up forms: three short slides about what SNOW does,
 // each with a small drawing made for it. No numbers or quotes, only what the product does. The
 // slides turn by themselves unless the visitor prefers less motion, and stop while the pointer or
 // keyboard focus is on them.
@@ -95,7 +95,7 @@ export default function AuthShowcase() {
   }, [paused, reduced]);
 
   return (
-    <aside className="auth-showcase" aria-label="What CodeTrail does" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
+    <aside className="auth-showcase" aria-label="What SNOW does" onMouseEnter={() => setPaused(true)} onMouseLeave={() => setPaused(false)} onFocus={() => setPaused(true)} onBlur={() => setPaused(false)}>
       <div className="auth-showcase__stage">
         {SLIDES.map((slide, i) => (
           <figure key={slide.title} className="auth-showcase__slide" hidden={i !== index} data-testid="auth-slide">

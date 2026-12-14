@@ -380,7 +380,7 @@ async function findExport(request, response) {
 async function fileNameFor(request, job) {
   const tour = await request.db.from("tours").select("title").eq("id", job.result.tour_id).maybeSingle();
   const base = String(tour.data?.title ?? "video").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
-  return `${base || "codetrail-video"}.mp4`;
+  return `${base || "snow-video"}.mp4`;
 }
 jobsRouter.get("/exports/:id/url", requireUser, async (request, response) => {
   const job = await findExport(request, response);

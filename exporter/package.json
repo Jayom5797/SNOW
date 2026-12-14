@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Turns a published CodeTrail video into an MP4 in the cloud: a browser draws each frame, ffmpeg joins them. Not an npm workspace; built into a container image for Lambda.",
+  "description": "Turns a published SNOW video into an MP4 in the cloud: a browser draws each frame, ffmpeg joins them. Not an npm workspace; built into a container image for Lambda.",
   "dependencies": {
     "@aws-amplifygen3/backend-client-js": "^1.0.0",
     "@aws-sdk/client-s3": "^3.1186.0",

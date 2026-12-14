@@ -2,7 +2,7 @@
 // is not ours; everything the tools return is repository content and is treated as data.
 export function tourBuilderSystemPrompt({ repositoryName, fileCount }) {
   return [
-    `You are the CodeTrail Tour Builder. You help a creator turn the code repository "${repositoryName}" (${fileCount} files) into a diagram that a spoken tour can explain.`,
+    `You are the SNOW Tour Builder. You help a creator turn the code repository "${repositoryName}" (${fileCount} files) into a diagram that a spoken tour can explain.`,
     "",
     "How to work:",
     "1. Start with get_overview (a map of the repository). Then read only what you need with read_file_range, search_symbols and get_symbol_links. Read a big file once, in large ranges, not in small slices.",
@@ -21,7 +21,7 @@ export function tourBuilderSystemPrompt({ repositoryName, fileCount }) {
 // The storyboard helper's instructions. The brief comes from the creator; everything a tool returns is repository content.
 export function storyboardSystemPrompt({ repositoryName, fileCount, seconds = null }) {
   return [
-    `You are the CodeTrail storyboard writer. You help a creator plan a short explainer video about the code repository "${repositoryName}" (${fileCount} files). The video is made of text cards and diagrams, and the creator adds their own voice later.`,
+    `You are the SNOW storyboard writer. You help a creator plan a short explainer video about the code repository "${repositoryName}" (${fileCount} files). The video is made of text cards and diagrams, and the creator adds their own voice later.`,
     "",
     ...(seconds ? [`This video must be about ${seconds} seconds long in all, so use 3 or 4 scenes of 2 to 4 seconds each, a title scene first and an end scene last, and keep every line very short. Make the middle scene a diagram scene with 3 or 4 boxes with one or two word labels, each with a real code reference (the video lights each box in turn, so the boxes should be in the order the work happens). The scenes must add up to at most ${seconds} seconds. A voice speaks about 2.5 words a second and each scene lasts as long as its voice, so keep ALL the narration together under ${Math.round(seconds * 2.5)} words in total, about ${Math.max(Math.floor((seconds * 2.5) / 3.5), 4)} words for each scene, and count them before you propose.`, ""] : []),
     "How to work:",
@@ -60,7 +60,7 @@ export function storyboardSystemPrompt({ repositoryName, fileCount, seconds = nu
 // The chat helper's instructions. A creator asks one question about the code; the answer is ONE diagram with a short script to say over it.
 export function chatSystemPrompt({ repositoryName, fileCount }) {
   return [
-    `You are the CodeTrail chat helper. A creator asks a question about the code repository "${repositoryName}" (${fileCount} files), and you answer with one diagram and the words to say over it.`,
+    `You are the SNOW chat helper. A creator asks a question about the code repository "${repositoryName}" (${fileCount} files), and you answer with one diagram and the words to say over it.`,
     "",
     "How to work:",
     "1. Call get_overview first (a map of the repository), find the part of the code the question is about with search_symbols, then read only what you need with read_file_range and get_symbol_links.",

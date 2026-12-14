@@ -16,7 +16,7 @@ if (!backendUrl?.startsWith("https://") || !urls.length) throw new Error("Usage:
 process.env.AWS_REGION ??= "us-east-1";
 const admin = createServerAdmin({ baseUrl: `${backendUrl}/auth`, awsCredentialsProvider: fromNodeProviderChain() });
 const client = createDataClient(backendUrl);
-const dir = mkdtempSync(join(tmpdir(), "codetrail-many-"));
+const dir = mkdtempSync(join(tmpdir(), "snow-many-"));
 let userId;
 try {
   const created = await admin.createUser({ email: `many-${Date.now()}@example.com`, password: randomBytes(18).toString("base64url"), name: "Many trial", data: { emailVerified: true } });

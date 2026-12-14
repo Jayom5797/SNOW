@@ -29,9 +29,9 @@ import { moveClip } from "../lib/timeline.js";
 import { SceneWorkflow } from "./SceneEditorPage.jsx";
 import "../styles/studio.css";
 
-const TIMELINE_KEY = "codetrail.studio.timeline";
-const PANELS_KEY = "codetrail.studio.panel";
-const BOARD_KEY = "codetrail.studio.board";
+const TIMELINE_KEY = "snow.studio.timeline";
+const PANELS_KEY = "snow.studio.panel";
+const BOARD_KEY = "snow.studio.board";
 const MIN_TIMELINE = 190;
 // The timeline never takes more than 340 px or 40% of the window, so the stage above it always has room.
 const MAX_TIMELINE = 340;
@@ -416,7 +416,7 @@ function Studio({ tourId, sceneKey }) {
           <Icon><path d="M15 5l-7 7 7 7" /></Icon>
         </Link>
         {cameFrom ? (<Link to={cameFrom} className="studio-btn studio-btn--small studio-top__return" data-testid="studio-return">{returnLabel(cameFrom)}</Link>) : null}
-        <Link to="/" className="studio-brand" aria-label="CodeTrail home">
+        <Link to="/" className="studio-brand" aria-label="SNOW home">
           <BrandMark />
         </Link>
         <form className="studio-title" onSubmit={saveName}>

@@ -7,7 +7,7 @@ export const ALERT = 0.65; // full strength
 export const QUIET_AFTER_SHOWN_MS = 2 * 60 * 1000;
 export const QUIET_AFTER_DISMISS_MS = 10 * 60 * 1000;
 export const MAX_PER_VISIT = 3;
-export const SETTING_KEY = "codetrail.mood";
+export const SETTING_KEY = "snow.mood";
 
 export const isOn = (storage) => storage.getItem(SETTING_KEY) === "on";
 

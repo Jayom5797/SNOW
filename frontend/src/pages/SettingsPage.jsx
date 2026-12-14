@@ -165,7 +165,7 @@ function PasswordSection() {
       ) : null}
       {status === "ready" && hasPassword ? <PasswordForm /> : null}
       {status === "ready" && !hasPassword ? (
-        <p>You sign in with GitHub, so this account has no CodeTrail password to change.</p>
+        <p>You sign in with GitHub, so this account has no SNOW password to change.</p>
       ) : null}
     </section>
   );

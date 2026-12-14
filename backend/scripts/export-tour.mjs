@@ -37,7 +37,7 @@ function parseArgs(argv) {
     else if (!arg.startsWith("--")) options.link = arg;
     else throw new Error(`Unknown option ${arg}`);
   }
-  if (!options.link) throw new Error("Give the tour's share link, for example: node scripts/export-tour.mjs https://codetrail.amplify.app/t/0123456789ab");
+  if (!options.link) throw new Error("Give the tour's share link, for example: node scripts/export-tour.mjs https://snow.amplify.app/t/0123456789ab");
   if (!(options.fps >= 1 && options.fps <= 60)) throw new Error("--fps must be from 1 to 60.");
   if (!(Number.isInteger(options.workers) && options.workers >= 1 && options.workers <= 6)) throw new Error("--workers must be a whole number from 1 to 6.");
   if (!(options.hold >= 0.5 && options.hold <= 60)) throw new Error("--hold must be from 0.5 to 60 seconds.");

@@ -24,7 +24,7 @@ const KEY = "hpk_v1.local";
 const run = Date.now();
 const results = [];
 const users = [];
-const work = mkdtempSync(join(tmpdir(), "codetrail-export-ui-"));
+const work = mkdtempSync(join(tmpdir(), "snow-export-ui-"));
 function check(name, pass, detail = "") {
   results.push({ name, pass });
   console.log(`${pass ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
@@ -139,7 +139,7 @@ try {
   // Stopped and failed jobs (rows made directly: the exporter is not run) --------------------------------------------------------
   const seed = async (status, extra) => must(await service.from("jobs").insert({ owner_id: user.id, type: "export_video", status, input: { tour_id: tour.id, slug: tour.slug, version: 1 }, ...extra }).select("id").single(), "job");
   const failed = await seed("failed", { error: "The page for this video did not load.", message: "Failed", finished_at: new Date().toISOString() });
-  await page.evaluate(([key, id]) => window.localStorage.setItem(key, id), [`codetrail.export.${tour.id}`, failed.id]);
+  await page.evaluate(([key, id]) => window.localStorage.setItem(key, id), [`snow.export.${tour.id}`, failed.id]);
   await page.reload();
   await page.getByTestId("studio-export").click();
   await page.getByTestId("export-failed").waitFor();
@@ -149,7 +149,7 @@ try {
   check("Try again goes back to the start of the window", (await page.getByTestId("export-failed").count()) === 0);
   await page.keyboard.press("Escape");
   const running = await seed("running", { progress: 40, message: "Drawing the video", started_at: new Date().toISOString() });
-  await page.evaluate(([key, id]) => window.localStorage.setItem(key, id), [`codetrail.export.${tour.id}`, running.id]);
+  await page.evaluate(([key, id]) => window.localStorage.setItem(key, id), [`snow.export.${tour.id}`, running.id]);
   await page.reload();
   await page.getByTestId("studio-export").click();
   await page.getByTestId("export-progress").waitFor();

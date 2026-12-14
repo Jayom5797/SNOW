@@ -17,7 +17,7 @@ export default function VerifyEmailPage() {
     return (
       <AuthLayout title="Email confirmed" intro="Your account is ready and you are signed in.">
         <Link className="auth-button auth-button--primary" to="/">
-          Continue to CodeTrail
+          Continue to SNOW
         </Link>
       </AuthLayout>
     );

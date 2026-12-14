@@ -34,7 +34,7 @@ function watched(converse) {
     return response;
   };
 }
-const dir = mkdtempSync(join(tmpdir(), "codetrail-agent-"));
+const dir = mkdtempSync(join(tmpdir(), "snow-agent-"));
 const storage = createStorage({ localDir: dir });
 const email = `agent-trial-${Date.now()}@example.com`;
 let userId;

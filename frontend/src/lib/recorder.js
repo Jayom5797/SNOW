@@ -33,7 +33,7 @@ export function deviceErrorMessage(error, device = "microphone") {
   const name = error?.name ?? "";
   const what = device === "camera" ? "camera" : "microphone";
   if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-    return `CodeTrail can't use your ${what}. Allow it in the address bar's site settings, then try again.`;
+    return `SNOW can't use your ${what}. Allow it in the address bar's site settings, then try again.`;
   }
   if (name === "NotFoundError" || name === "DevicesNotFoundError" || name === "OverconstrainedError") {
     return `No ${what} was found. Connect one, then try again.`;

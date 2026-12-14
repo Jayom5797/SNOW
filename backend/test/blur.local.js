@@ -110,8 +110,8 @@ try {
 
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 }, permissions: ["microphone", "camera"] });
   await context.addInitScript(() => {
-    window.localStorage.setItem("codetrail.studio.monitor", "edit");
-    window.localStorage.removeItem("codetrail.studio.recorder");
+    window.localStorage.setItem("snow.studio.monitor", "edit");
+    window.localStorage.removeItem("snow.studio.recorder");
   });
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));

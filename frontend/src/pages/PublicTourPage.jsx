@@ -37,14 +37,14 @@ export default function PublicTourPage() {
             <h1>This tour isn't available</h1>
             <p>The link may be wrong, or the creator may have made the tour private or removed it.</p>
             <p>
-              <Link to="/">Go to CodeTrail</Link>
+              <Link to="/">Go to SNOW</Link>
             </p>
           </div>
         ) : null}
         {tour.status === "ready" ? (
           <>
             <p className="public-tour__meta">
-              Version {tour.published.version}, published {formatDate(tour.published.published_at)}. Made with <Link to="/">CodeTrail</Link>.
+              Version {tour.published.version}, published {formatDate(tour.published.published_at)}. Made with <Link to="/">SNOW</Link>.
             </p>
             <TourPlayer title={tour.published.title} tourKey={`published-${slug}`} scenes={tour.scenes} files={tour.files} transition={tour.transition} captionStyle={tour.captionStyle} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} feedback={feedback} chapters={new URLSearchParams(window.location.search).get("chapters") === "1"} />
           </>

@@ -50,6 +50,6 @@ describe("exportPhase", () => {
     [{ status: "cancelled" }, "stopped"],
   ])("%j is %s", (job, phase) => expect(exportPhase(job)).toBe(phase));
   it("keeps one remembered job for each tour", () => {
-    expect(exportKey("abc")).toBe("codetrail.export.abc");
+    expect(exportKey("abc")).toBe("snow.export.abc");
   });
 });

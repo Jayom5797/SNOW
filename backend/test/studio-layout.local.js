@@ -65,7 +65,7 @@ try {
 
   // A 1092 by 600 window: a 1366 by 768 laptop at 125% scaling, with the browser's own bars taken off.
   const context = await browser.newContext({ viewport: { width: 1092, height: 600 } });
-  await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {

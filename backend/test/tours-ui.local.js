@@ -87,7 +87,7 @@ try {
   await page.waitForURL("**/tours");
   await page.getByText("You haven't made a tour yet.").waitFor();
   check("The Tours page starts with an honest empty state", true);
-  check("The page title names the page", (await page.title()) === "Tours | CodeTrail");
+  check("The page title names the page", (await page.title()) === "Tours | SNOW");
 
   // Creating ------------------------------------------------------------------------------------
   const create = page.getByRole("button", { name: "Create tour" });

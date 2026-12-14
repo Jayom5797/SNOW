@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import HeroActions from "./components/HeroActions.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 
-describe("CodeTrail shell", () => {
+describe("SNOW shell", () => {
   it("renders the real project links below the hero", () => {
     const html = renderToStaticMarkup(
       <MemoryRouter>
@@ -13,7 +13,7 @@ describe("CodeTrail shell", () => {
     );
 
     expect(html).toContain("View the repository");
-    expect(html).toContain("https://github.com/Utsav-Singh-35/CodeTrail");
+    expect(html).toContain("https://github.com/Utsav-Singh-35/SNOW");
     expect(html).toContain('href="/404"');
   });
 

@@ -17,7 +17,7 @@ process.env.AWS_REGION ??= "us-east-1";
 
 const admin = createServerAdmin({ baseUrl: `${backendUrl}/auth`, awsCredentialsProvider: fromNodeProviderChain() });
 const client = createDataClient(backendUrl);
-const dir = mkdtempSync(join(tmpdir(), "codetrail-try-"));
+const dir = mkdtempSync(join(tmpdir(), "snow-try-"));
 const email = `import-trial-${Date.now()}@example.com`;
 let userId;
 try {

@@ -35,4 +35,4 @@ export function exportPhase(job) {
   return "working";
 }
 
-export const exportKey = (tourId) => `codetrail.export.${tourId}`;
+export const exportKey = (tourId) => `snow.export.${tourId}`;

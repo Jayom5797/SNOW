@@ -17,9 +17,9 @@ import { FIRST_RUN_KEY, FIRST_TOUR_KEY, FIRST_VIDEO } from "../lib/onboarding.js
 import { acceptStoryboard } from "../lib/storyboard-accept.js";
 
 const BRIEF_MAX = 800;
-const TOUR_KEY = "codetrail.make.tour.";
-const AUTO_KEY = "codetrail.make.auto";
-const READY_KEY = "codetrail.make.ready.";
+const TOUR_KEY = "snow.make.tour.";
+const AUTO_KEY = "snow.make.auto";
+const READY_KEY = "snow.make.ready.";
 const MARK_DONE = "\u2713";
 
 /** The four steps. Once there is a run, each step that can be opened is a link, so a person can move to any of them and back. */
@@ -53,7 +53,7 @@ function Stepper({ steps, jobId = null, auto = false, shown = null, can = null, 
 }
 
 const storedVoiceName = () => {
-  const id = window.localStorage.getItem("codetrail.voice");
+  const id = window.localStorage.getItem("snow.voice");
   return AI_VOICES.some((voice) => voice.id === id) ? id : DEFAULT_VOICE;
 };
 

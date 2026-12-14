@@ -1,6 +1,6 @@
-# CodeTrail
+# SNOW
 
-CodeTrail turns spoken codebase walkthroughs into interactive architecture tours linked to the real code.
+SNOW turns spoken codebase walkthroughs into interactive architecture tours linked to the real code.
 
 ## Developer
 
@@ -8,7 +8,7 @@ CodeTrail turns spoken codebase walkthroughs into interactive architecture tours
 
 ## Status
 
-Initial React + Node shell with the CodeTrail hero and 404 experience. Product features are not implemented yet.
+Initial React + Node shell with the SNOW hero and 404 experience. Product features are not implemented yet.
 
 ## Development
 
@@ -54,7 +54,7 @@ npm run build
 
 ## Deployment
 
-CodeTrail deploys to AWS Amplify Gen 3 as one app. `amplify.jsonc` holds the build settings. The Amplify Node.js adapter serves the React build from the CDN and sends `/api` requests to the Express server.
+SNOW deploys to AWS Amplify Gen 3 as one app. `amplify.jsonc` holds the build settings. The Amplify Node.js adapter serves the React build from the CDN and sends `/api` requests to the Express server.
 
 The GitHub repository is connected to Amplify:
 

@@ -1,6 +1,6 @@
-# CodeTrail design direction
+# SNOW design direction
 
-This file is the direction that the antislop filter (`antislop` skill, `anti-slop` repository) needs. It records what the product already looks like, measured from `frontend/src/styles/`, and the rules for new screens. It does not copy another product. The Descript dashboard layout is a layout reference only (a home with one next step, a continue row, project cards); colors, type and wording are CodeTrail's own.
+This file is the direction that the antislop filter (`antislop` skill, `anti-slop` repository) needs. It records what the product already looks like, measured from `frontend/src/styles/`, and the rules for new screens. It does not copy another product. The Descript dashboard layout is a layout reference only (a home with one next step, a continue row, project cards); colors, type and wording are SNOW's own.
 
 Dial: ENERGY 2 / RHYTHM 2 / MOTION 1
 
@@ -8,7 +8,7 @@ Reading this as: a creator tool for developers who explain their own code, in a 
 
 ## Identity
 
-- **Name and mark:** CodeTrail, a half sun rising over a line (the logo in `frontend/public`). The sun is the one repeated motif: the flame accent is that sun's color, and it is used for the one thing to do next on a screen.
+- **Name and mark:** SNOW, a half sun rising over a line (the logo in `frontend/public`). The sun is the one repeated motif: the flame accent is that sun's color, and it is used for the one thing to do next on a screen.
 - **Voice:** plain and specific. Say what the button does ("Publish version 2", "Record scene 3"), never "Get started". No em dashes. No numbers or claims we cannot show from our own runs.
 - **Honesty rule:** every figure on screen comes from the user's own data or is not shown. Empty states say what is missing and what to do.
 

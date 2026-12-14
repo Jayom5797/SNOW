@@ -109,7 +109,7 @@ try {
   await page.getByRole("link", { name: "Sign in" }).first().click();
   await page.waitForURL("**/signin");
   await page.waitForFunction(() => document.title.startsWith("Sign in"));
-  check("The header Sign in link opens the sign-in page", (await page.title()) === "Sign in | CodeTrail");
+  check("The header Sign in link opens the sign-in page", (await page.title()) === "Sign in | SNOW");
 
   // Empty and wrong sign-in ---------------------------------------------------------
   await page.getByRole("button", { name: "Sign in", exact: true }).click();

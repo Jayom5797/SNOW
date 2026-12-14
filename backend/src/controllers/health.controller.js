@@ -1,7 +1,7 @@
 export function getHealth(request, response) {
   response.status(200).json({
     status: "ok",
-    service: "codetrail-api",
+    service: "snow-api",
     version: "0.1.0",
     environment: process.env.NODE_ENV || "development",
     uptimeSeconds: Math.floor(process.uptime()),
@@ -15,7 +15,7 @@ export function renderHealthPage(request, response) {
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>CodeTrail API health</title>
+    <title>SNOW API health</title>
     <style>
       body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #10100f; color: #efe9de; font: 15px/1.6 system-ui, sans-serif; }
       main { width: min(680px, calc(100% - 40px)); padding: 32px; border: 1px solid #ece4d414; border-radius: 20px; background: #1c1b19; }

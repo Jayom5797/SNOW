@@ -8,7 +8,7 @@ export default function AuthLayout({ title, intro, children, footer, showcase = 
       <div className="auth-page__glow" aria-hidden="true" />
       <Link to="/" className="auth-page__brand">
         <BrandMark />
-        CodeTrail
+        SNOW
       </Link>
       <div className="auth-page__side">
         <section className="auth-card" aria-labelledby="auth-title">
@@ -27,7 +27,7 @@ export function AuthUnavailable() {
   return (
     <AuthLayout
       title="Sign-in isn't available here"
-      intro="This copy of CodeTrail isn't connected to its account service. Open the main site and try again."
+      intro="This copy of SNOW isn't connected to its account service. Open the main site and try again."
       footer={<Link to="/">Back to the home page</Link>}
     />
   );

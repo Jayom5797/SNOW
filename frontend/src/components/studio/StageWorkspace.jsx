@@ -53,7 +53,7 @@ function useSnapshotFiles(snapshotId, enabled) {
 
 // The stage shows the monitor (what a viewer sees at the playhead) or the editing canvas. The last choice is remembered;
 // without one, a recorded scene opens on the monitor and a scene with nothing recorded yet opens on the canvas.
-const MONITOR_KEY = "codetrail.studio.monitor";
+const MONITOR_KEY = "snow.studio.monitor";
 const storedView = () => {
   try {
     const value = window.localStorage.getItem(MONITOR_KEY);

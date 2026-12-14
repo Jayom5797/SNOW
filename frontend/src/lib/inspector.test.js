@@ -67,7 +67,7 @@ describe("remembering", () => {
     const broken = { getItem: () => "{not json", setItem: () => {} };
     expect(loadInspectorState(broken, "t1").mode).toBe("docked");
     const odd = memory();
-    odd.setItem("codetrail.inspector", JSON.stringify({ t1: { mode: "sideways", rect: { x: "a" }, last: { path: 5 } } }));
+    odd.setItem("snow.inspector", JSON.stringify({ t1: { mode: "sideways", rect: { x: "a" }, last: { path: 5 } } }));
     expect(loadInspectorState(odd, "t1")).toEqual({ mode: "docked", rect: null, last: null });
   });
   it("does not throw when storage refuses to write", () => {

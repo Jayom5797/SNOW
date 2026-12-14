@@ -114,7 +114,7 @@ try {
   // The studio: the motion is chosen in the layer's options, and the canvas keeps the layer still ------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}`);
   await page.getByTestId("studio-stage").waitFor();
-  await page.evaluate(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
+  await page.evaluate(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   await page.reload();
   await page.getByTestId("studio-stage").waitFor();
   await page.getByTestId("layer-layer-3").click();

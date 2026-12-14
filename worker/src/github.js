@@ -22,7 +22,7 @@ export function parseRepositoryUrl(input) {
 
 const HEADERS = {
   Accept: "application/vnd.github+json",
-  "User-Agent": "CodeTrail-importer",
+  "User-Agent": "SNOW-importer",
   "X-GitHub-Api-Version": "2022-11-28",
 };
 
@@ -46,7 +46,7 @@ async function request(url, { fetchImpl = fetch, headers = {} } = {}) {
 
 function explainFailure(response) {
   if (response.status === 404) {
-    return new UserError("We couldn't find that repository. It may be private, or the name may be wrong. CodeTrail imports public repositories only.");
+    return new UserError("We couldn't find that repository. It may be private, or the name may be wrong. SNOW imports public repositories only.");
   }
   if (response.status === 403 || response.status === 429) {
     return new UserError("GitHub is limiting requests right now. Try again in a few minutes.", { retryable: true });
@@ -59,7 +59,7 @@ export async function resolveRepository({ owner, name }, options = {}) {
   const repoResponse = await request(`https://api.github.com/repos/${owner}/${name}`, options);
   if (!repoResponse.ok) throw explainFailure(repoResponse);
   const repo = await repoResponse.json();
-  if (repo.private) throw new UserError("That repository is private. CodeTrail imports public repositories only.");
+  if (repo.private) throw new UserError("That repository is private. SNOW imports public repositories only.");
   // GitHub's `size` counts the whole git history and every binary asset, so it says little about
   // the checked-out text this importer keeps. The download and scan caps while streaming are
   // the real protection, and they name the limit when one is hit.

@@ -3,7 +3,7 @@
 
 export const MODES = ["docked", "floating", "maximized"];
 export const MIN_SIZE = { width: 320, height: 240 };
-const STORAGE_KEY = "codetrail.inspector";
+const STORAGE_KEY = "snow.inspector";
 
 /** A starting window for the floating mode: bottom right, about a third of the screen wide. */
 export function defaultRect(viewport) {

@@ -1,7 +1,7 @@
 // End-to-end browser test of repository import against a DEPLOYED preview site.
 //   node test/import.preview.js <site-url> <backend-url>
 // Example:
-//   node test/import.preview.js https://preview-4jiy--codetrail.amplify.app https://utsav-go74--codetrail.backend.amplify.app
+//   node test/import.preview.js https://preview-z73y--snow.amplify.app https://utsav-3vam--snow.backend.amplify.app
 //
 // It creates one temporary verified user with your AWS login (AWS_PROFILE, default
 // codenarrate), drives your installed Chrome through the real pages, imports the public
@@ -16,7 +16,7 @@ import { fromIni } from "@aws-sdk/credential-providers";
 
 const [site, backendUrl] = process.argv.slice(2);
 if (!site?.startsWith("https://") || !backendUrl?.startsWith("https://")) throw new Error("Usage: node test/import.preview.js <https site url> <https backend url>");
-if (new URL(site).hostname === "codetrail.amplify.app" && process.env.ALLOW_PRODUCTION !== "1") {
+if (new URL(site).hostname === "snow.amplify.app" && process.env.ALLOW_PRODUCTION !== "1") {
   throw new Error("Refusing to run against production. Set ALLOW_PRODUCTION=1 to create and delete one temporary user there.");
 }
 process.env.AWS_REGION ??= "us-east-1";
@@ -158,7 +158,7 @@ try {
 
   // A repository that does not exist.
   await page.getByRole("button", { name: "Import another" }).click();
-  await page.getByLabel("GitHub repository address").fill("https://github.com/Utsav-Singh-35/this-repository-does-not-exist-codetrail");
+  await page.getByLabel("GitHub repository address").fill("https://github.com/Utsav-Singh-35/this-repository-does-not-exist-snow");
   await page.getByRole("button", { name: "Import repository" }).click();
   const failure = page.getByRole("alert").filter({ hasText: /couldn't find that repository/ });
   await failure.waitFor({ timeout: 120000 });

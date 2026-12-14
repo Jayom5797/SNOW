@@ -49,7 +49,7 @@ const FILES = {
 
 const admin = createServerAdmin({ baseUrl: `${backendUrl}/auth`, awsCredentialsProvider: fromNodeProviderChain() });
 const client = createDataClient(backendUrl);
-const dir = mkdtempSync(join(tmpdir(), "codetrail-inject-"));
+const dir = mkdtempSync(join(tmpdir(), "snow-inject-"));
 const storage = createStorage({ localDir: dir });
 let userId;
 try {

@@ -75,7 +75,7 @@ async function goToScene(page, index, scene, patience) {
 
 /**
  * @param {object} o
- * @param {string} o.siteUrl     the site's address, for example https://codetrail.amplify.app
+ * @param {string} o.siteUrl     the site's address, for example https://snow.amplify.app
  * @param {string} o.slug        the tour's 12 character link name
  * @param {string} o.out         where to write the MP4
  * @param {{executablePath: string, args?: string[]}} o.chrome
@@ -90,7 +90,7 @@ async function goToScene(page, index, scene, patience) {
  * @param {(line: string) => void} [o.log]
  */
 export async function renderTour({ siteUrl, slug, out, chrome, ffmpeg = "ffmpeg", fps = 24, hold = 3, polish = true, transition = null, transitionMs = null, music = null, musicVolume = 0.3, workers = 1, maxMs = null, deadline = null, stopped = null, keepFrames = false, onProgress = () => {}, log = () => {} }) {
-  const work = mkdtempSync(join(tmpdir(), "codetrail-export-"));
+  const work = mkdtempSync(join(tmpdir(), "snow-export-"));
   mkdirSync(join(work, "frames"));
   const started = Date.now();
   const address = `${String(siteUrl).replace(/\/+$/, "")}/t/${slug}?render=1`;

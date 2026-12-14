@@ -1,4 +1,4 @@
-// CodeTrail worker. S3 calls it when a job file appears at jobs/<uuid>.json.
+// SNOW worker. S3 calls it when a job file appears at jobs/<uuid>.json.
 //
 // A job file is {"type": "<name>", "input": {...}}. The worker looks the type up in
 // HANDLERS, runs it, and writes the outcome to results/<uuid>.json. Job files are

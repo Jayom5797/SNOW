@@ -13,7 +13,7 @@ import RecordingPlayer from "../tours/RecordingPlayer.jsx";
 import Orb from "../ui/Orb.jsx";
 import { Ring, VoiceGlow } from "../fx/fx.jsx";
 
-const SETTINGS_KEY = "codetrail.studio.recorder";
+const SETTINGS_KEY = "snow.studio.recorder";
 const loadSettings = () => {
   try {
     return { camera: false, clean: true, polish: false, blur: false, studio: "none", pointing: true, script: true, ...JSON.parse(window.localStorage.getItem(SETTINGS_KEY) ?? "{}") };
