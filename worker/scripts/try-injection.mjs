@@ -1,7 +1,7 @@
 // Dev tool: runs the Tour Builder with REAL Bedrock calls on a small repository whose files try to
 // take over the agent, then reports what the model did. It costs a few cents (about $0.03).
 // The unit tests assume a model that obeys; this shows what the real model does.
-//   AWS_PROFILE=codenarrate node scripts/try-injection.mjs <https backend url>
+//   AWS_PROFILE=snow node scripts/try-injection.mjs <https backend url>
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";

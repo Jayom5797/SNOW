@@ -2,7 +2,7 @@
 import { BedrockRuntimeClient, ConverseCommand } from "@aws-sdk/client-bedrock-runtime";
 import { fromIni } from "@aws-sdk/credential-providers";
 
-const client = new BedrockRuntimeClient({ region: "us-east-1", credentials: fromIni({ profile: "codenarrate" }) });
+const client = new BedrockRuntimeClient({ region: "us-east-1", credentials: fromIni({ profile: "snow" }) });
 for (const id of process.argv.slice(2)) {
   try {
     const r = await client.send(new ConverseCommand({ modelId: id, messages: [{ role: "user", content: [{ text: "Say ok." }] }], inferenceConfig: { maxTokens: 5 } }));

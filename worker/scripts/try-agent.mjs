@@ -1,7 +1,7 @@
 // Dev tool: imports a public repository as a temporary user, then runs the Tour Builder agent on
 // it with REAL Bedrock calls (Nova Pro), and prints what it did. It costs about $0.01 to $0.05.
 // It signs requests with your AWS login (AWS_PROFILE) and keeps imported files on local disk.
-//   AWS_PROFILE=codenarrate node scripts/try-agent.mjs <backend-url> <github-url> "<goal>"
+//   AWS_PROFILE=snow node scripts/try-agent.mjs <backend-url> <github-url> "<goal>"
 // With MODE=storyboard the goal is a brief for a short video and the helper proposes a storyboard.
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";

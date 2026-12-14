@@ -64,8 +64,8 @@ The GitHub repository is connected to Amplify:
 To deploy from your machine instead:
 
 ```bash
-aws sso login --profile codenarrate
-$env:AWS_PROFILE = "codenarrate"
+aws sso login --profile snow
+$env:AWS_PROFILE = "snow"
 aws amplifygen3 deploy                  # preview environment
 aws amplifygen3 deploy --env production # production, deploy deliberately
 ```

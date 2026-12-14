@@ -1,6 +1,6 @@
 // Dev tool: transcribes a real speech file through the DEPLOYED worker (S3 trigger -> Lambda ->
 // Amazon Transcribe), as a temporary user, prints what came back, then cleans up.
-//   AWS_PROFILE=codenarrate node scripts/try-transcribe-lambda.mjs <backend-url> <bucket> <audio-file>
+//   AWS_PROFILE=snow node scripts/try-transcribe-lambda.mjs <backend-url> <bucket> <audio-file>
 // The file is stored as a recording row's object, so the worker reads it like a real take.
 import { randomBytes } from "node:crypto";
 import { readFile } from "node:fs/promises";

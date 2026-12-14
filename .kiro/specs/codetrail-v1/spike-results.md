@@ -4,7 +4,7 @@ Each entry says what was run, what was seen, and what was not tested.
 
 ## 1.3 Signing Data API calls to deployed backend branches (2026-12-08)
 
-**Run:** `backend/spikes/sigv4-data-api.mjs` signs a read-only count of `repositories` with AWS SigV4 (`createClient` plus `awsCredentialsProvider`, which gives the `service_role` role) against each deployed backend. The signer was the `codenarrate` SSO identity (`AdministratorAccess`).
+**Run:** `backend/spikes/sigv4-data-api.mjs` signs a read-only count of `repositories` with AWS SigV4 (`createClient` plus `awsCredentialsProvider`, which gives the `service_role` role) against each deployed backend. The signer was the `snow` SSO identity (`AdministratorAccess`).
 
 | Backend | `/health` | Signed read | Result |
 |---|---|---|---|

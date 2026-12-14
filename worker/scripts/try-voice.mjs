@@ -1,5 +1,5 @@
 // Dev tool: asks the real Amazon Polly for a short line in each voice the app offers, and checks the audio and the marks.
-// Costs a fraction of a cent. Run: AWS_PROFILE=codenarrate node scripts/try-voice.mjs
+// Costs a fraction of a cent. Run: AWS_PROFILE=snow node scripts/try-voice.mjs
 import { createSpeaker } from "../src/speech.js";
 import { mp3DurationMs } from "../src/mp3.js";
 import { transcriptFromMarks } from "../src/synthesize-scene.js";
