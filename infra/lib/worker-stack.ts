@@ -137,7 +137,8 @@ export class WorkerStack extends Stack {
     const exporter = new lambda.DockerImageFunction(this, "Exporter", {
       code: lambda.DockerImageCode.fromImageAsset(path.join(import.meta.dirname, "../../exporter"), { platform: ecrAssets.Platform.LINUX_AMD64 }),
       architecture: lambda.Architecture.X86_64,
-      memorySize: 6144,
+      // This account allows at most 3008 MB per function (Lambda refused 6144 on 2026-12-14: "must have value less than or equal to 3008").
+      memorySize: 3008,
       ephemeralStorageSize: Size.gibibytes(4),
       timeout: Duration.minutes(15),
       logGroup: new logs.LogGroup(this, "ExporterLogs", {
@@ -149,7 +150,8 @@ export class WorkerStack extends Stack {
         BUCKET_NAME: bucket.bucketName,
         ENVIRONMENT_NAME: props.environmentName,
         SITE_URL: props.siteUrl,
-        EXPORT_WORKERS: "2",
+        // One page at a time within the 3008 MB cap: two Chromium pages at once may run out of memory.
+        EXPORT_WORKERS: "1",
       },
       retryAttempts: 0,
       onFailure: new destinations.SnsDestination(alerts),
