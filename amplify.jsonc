@@ -1,5 +1,5 @@
 {
-  "name": "codetrail",
+  "name": "snow",
   "env": {
     "preview": {},
     "production": {}
@@ -12,7 +12,7 @@
   "backend": {
     // One sign-in config for the local stack and every deployed environment.
     "auth": {
-      "appName": "CodeTrail",
+      "appName": "SNOW",
       "emailAndPassword": {
         "enabled": true,
         // A new account cannot sign in until its email link is opened.
