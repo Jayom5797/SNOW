@@ -1,4 +1,4 @@
-﻿import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { describeStep, elapsedText, phaseOf, recentActivity } from "./agentProgress.js";
 
 const tool = (id, name, input = {}, extra = {}) => ({ id, kind: "tool", tool: name, input: JSON.stringify(input), ...extra });
@@ -12,7 +12,13 @@ describe("describeStep", () => {
     expect(describeStep(tool(5, "propose_storyboard"))).toBe("Wrote the scenes");
   });
   it("says so when a step did not work, and skips model turns and bad input", () => {
-    expect(describeStep(tool(1, "read_file_range", { path: "x.py" }, { is_error: true }))).toMatch(/did not work/);
+    expect(describeStep(tool(1, "read_file_range", { path: "x.py" }, { is_error: true }))).toBe("Read x.py (did not work, trying another way)");
+  });
+  it("calls a refused proposal the checks sending it back, not a failure", () => {
+    expect(describeStep(tool(2, "propose_storyboard", {}, { is_error: true }))).toBe("Wrote the scenes (the checks sent it back, so it is fixing it)");
+    expect(describeStep(tool(3, "propose_diagram", {}, { is_error: true }))).toBe("Drew a diagram (the checks sent it back, so it is fixing it)");
+  });
+  it("skips model turns and bad input", () => {
     expect(describeStep({ id: 2, kind: "model" })).toBeNull();
     expect(describeStep({ id: 3, kind: "tool", tool: "list_files", input: "not json" })).toBe("Looked through the files");
   });

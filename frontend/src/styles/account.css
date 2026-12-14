@@ -761,11 +761,13 @@
   margin-bottom: 8px;
   font-size: 14px;
 }
+/* The label with the loading mark in it is a row: mark, then words, on one line. */
+.import-status label.orb-line {
+  display: flex;
+}
 .import-status progress {
   display: block;
   width: 100%;
-  height: 10px;
-  accent-color: var(--color-flame);
 }
 .import-status p {
   margin: 12px 0 0;
@@ -1365,7 +1367,7 @@
 .transcript__time { padding-top: 12px; color: var(--color-muted); font-variant-numeric: tabular-nums; font-size: 14px; }
 .transcript textarea { width: 100%; min-height: 44px; padding: 8px 12px; border: 1px solid #ece4d426; border-radius: 10px; background: var(--color-ink); color: var(--color-text); font: inherit; font-size: 16px; line-height: 1.5; resize: vertical; }
 .transcript__status { display: block; margin-top: 4px; color: var(--color-muted); font-size: 13px; }
-.transcript progress { width: 100%; height: 10px; accent-color: var(--color-flame); }
+.transcript progress { width: 100%; }
 .transcript .auth-button { min-height: 44px; padding: 8px 14px; font-size: 14px; display: inline-flex; align-items: center; justify-content: center; }
 .transcript :focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
 /* Highlights on a diagram */
@@ -1737,13 +1739,14 @@
 /* Loading mark and agent progress */
 .orb { display: inline-grid; flex: none; place-items: center; line-height: 0; }
 .orb canvas { display: block; }
-.agent-progress { display: flex; align-items: flex-start; gap: 18px; padding: 18px; border: 1px solid var(--color-line, #ffffff2b); border-radius: 12px; background: #141413; }
+/* The bottom padding is where the glow of the working card sits, so it shines under the Cancel button and not behind it. */
+.agent-progress { display: flex; align-items: flex-start; gap: 18px; padding: 18px 18px 56px; border: 1px solid var(--color-line, #ffffff2b); border-radius: 12px; background: #141413; }
 .agent-progress__body { display: grid; gap: 8px; min-width: 0; }
 .agent-progress__heading { margin: 0; font-size: 16px; font-weight: 600; }
 .agent-progress__meta, .agent-progress__hint { margin: 0; color: var(--color-muted, #b4aea3); font-size: 13px; }
 .agent-progress__list { display: grid; gap: 4px; margin: 0; padding: 0; list-style: none; font-size: 13px; }
 .agent-progress__list li { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-text, #efe9de); }
-.agent-progress__list li::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 99px; background: #5fb98a; vertical-align: middle; }
+.agent-progress__list li::before { content: ""; display: inline-block; width: 6px; height: 6px; margin-right: 8px; border-radius: 99px; background: #ece4d480; vertical-align: middle; }
 .agent-progress__list li[data-failed="true"]::before { background: var(--color-flame, #ff9a3d); }
 .agent-progress .auth-button { justify-self: start; }
 @media (max-width: 560px) { .agent-progress { flex-direction: column; } }
@@ -1901,3 +1904,21 @@
 .export-progress__bar { height: 10px; border-radius: 99px; background: #ffffff1f; overflow: hidden; }
 .export-progress__bar span { display: block; height: 100%; background: #ffb470; transition: width 0.4s ease; }
 @media (prefers-reduced-motion: reduce) { .export-progress__bar span { transition: none; } }
+/* One look for every progress bar: a thin cream track and an ember fill, with the same radius at both ends. */
+progress {
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
+  width: 100%;
+  height: 8px;
+  border: 0;
+  border-radius: 99px;
+  overflow: hidden;
+  background: #ece4d426;
+  color: var(--color-flame);
+  accent-color: var(--color-flame);
+}
+progress::-webkit-progress-bar { background: #ece4d426; border-radius: 99px; }
+progress::-webkit-progress-value { background: var(--color-flame); border-radius: 99px; transition: width 300ms ease; }
+progress::-moz-progress-bar { background: var(--color-flame); border-radius: 99px; }
+@media (prefers-reduced-motion: reduce) { progress::-webkit-progress-value { transition: none; } }

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import useImportJob from "../hooks/useImportJob.js";
 import Orb from "./ui/Orb.jsx";
@@ -60,10 +60,14 @@ function Status({ job, onCancel, onDismiss, onRetry }) {
   );
 }
 
-export default function ImportPanel({ onSucceeded }) {
+export default function ImportPanel({ onSucceeded, onActiveChange }) {
   const importJob = useImportJob({ onSucceeded });
   const [url, setUrl] = useState("");
   const busy = importJob.phase === "starting" || importJob.phase === "active";
+  // The page around the panel says "nothing imported yet" only when nothing is on its way either.
+  useEffect(() => {
+    onActiveChange?.(busy);
+  }, [busy, onActiveChange]);
 
   function submit(event) {
     event.preventDefault();

@@ -152,14 +152,19 @@ function ToursSection({ tours }) {
 
 function RepositoriesSection({ repositories, onImported }) {
   const count = repositories.length;
+  const [importing, setImporting] = useState(false);
   return (
     <section className="home-section" id="import" aria-labelledby="repos-title">
       <header className="acct-panel__head">
         <h2 id="repos-title">Repositories</h2>
         <span className="acct-panel__count">{count === 1 ? "1 imported" : `${count} imported`}</span>
       </header>
-      <ImportPanel onSucceeded={onImported} />
-      {count === 0 ? (
+      <ImportPanel onSucceeded={onImported} onActiveChange={setImporting} />
+      {count === 0 && importing ? (
+        <div className="acct-empty">
+          <p>Your first repository is being imported. It shows up here when it is ready.</p>
+        </div>
+      ) : count === 0 ? (
         <div className="acct-empty">
           <p>You haven't imported a repository.</p>
           <p>

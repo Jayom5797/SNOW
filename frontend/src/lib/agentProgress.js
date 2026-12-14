@@ -13,7 +13,8 @@ function parse(input) {
 export function describeStep(step) {
   if (step.kind !== "tool") return null;
   const input = parse(step.input);
-  const failed = step.is_error ? " (that did not work, it will try another way)" : "";
+  // A refused proposal is the checks sending the plan back, which is normal and expected. Any other failed step is a read that did not work.
+  const failed = step.is_error ? (String(step.tool ?? "").startsWith("propose_") ? " (the checks sent it back, so it is fixing it)" : " (did not work, trying another way)") : "";
   switch (step.tool) {
     case "list_files":
       return `Looked through the files${input.prefix ? ` in ${input.prefix}` : ""}${failed}`;
