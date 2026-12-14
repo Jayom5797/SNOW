@@ -78,7 +78,7 @@ export default function SignInPage() {
       intro="Sign in to import repositories and build tours."
       footer={
         <>
-          New to CodeTrail? <Link to="/signup">Create an account</Link>
+          New to SNOW? <Link to="/signup">Create an account</Link>
         </>
       }
     >

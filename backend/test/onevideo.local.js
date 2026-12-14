@@ -59,7 +59,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { randomUUID } from "node:crypto";
 const STORAGE = new URL("../../.local-storage/", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
-const work = mkdtempSync(join(tmpdir(), "codetrail-onevideo-"));
+const work = mkdtempSync(join(tmpdir(), "snow-onevideo-"));
 const clip = join(work, "clip.webm");
 const made = spawnSync("ffmpeg", ["-y", "-v", "error", "-f", "lavfi", "-i", "sine=f=440:d=2", "-c:a", "libopus", clip]);
 if (made.status !== 0) throw new Error("ffmpeg could not make the test sound.");
@@ -91,7 +91,7 @@ try {
     if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
   });
   await signIn(page, user);
-  await page.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
+  await page.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
 
   await page.goto(`${APP}/tours/${tour.id}/preview`);
   await page.getByTestId("player").waitFor({ timeout: 10000 });

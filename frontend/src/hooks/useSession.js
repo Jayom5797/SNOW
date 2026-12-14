@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { backend } from "../lib/backend.js";
 
-const CHANGED = "codetrail:session-changed";
+const CHANGED = "snow:session-changed";
 
 // Every component that calls useSession keeps its own copy of the session. After
 // a sign-out or a profile edit, this tells the other copies to read it again.

@@ -227,7 +227,7 @@ try {
   check("Use this layout for every scene sets the tour's layout and clears the scenes' own", afterTour.presenter?.shape === "rectangle" && afterTour.scenes.every((item) => item.presenter === undefined));
 
   // The time limit -----------------------------------------------------------------------------------------
-  await page.evaluate(() => localStorage.setItem("codetrail.maxRecordMs", "1500"));
+  await page.evaluate(() => localStorage.setItem("snow.maxRecordMs", "1500"));
   await page.getByLabel("Audio only").check();
   await page.getByRole("button", { name: "Turn on microphone", exact: true }).click();
   await page.getByRole("button", { name: "Start recording" }).click();
@@ -236,7 +236,7 @@ try {
   await page.getByRole("button", { name: "Throw it away" }).click();
   await page.getByRole("button", { name: "Turn on microphone", exact: true }).waitFor();
   check("Throwing a take away returns to the start and keeps the saved recording", (await recordingRows()).length === 1 && (await page.getByTestId("existing-recording").count()) === 1);
-  await page.evaluate(() => localStorage.removeItem("codetrail.maxRecordMs"));
+  await page.evaluate(() => localStorage.removeItem("snow.maxRecordMs"));
 
   // Failure messages ----------------------------------------------------------------------------------------------
   const failing = await browser.newContext({ viewport: { width: 1280, height: 1000 }, permissions: ["microphone", "camera"], storageState: await context.storageState() });
@@ -262,7 +262,7 @@ try {
   watch(blockedPage);
   await blockedPage.goto(`${APP}/tours/${tour.id}/scenes/scene-1`);
   await blockedPage.getByRole("button", { name: "Turn on microphone", exact: true }).click();
-  await blockedPage.getByText(/CodeTrail can't use your microphone\. Allow it in the address bar/).waitFor();
+  await blockedPage.getByText(/SNOW can't use your microphone\. Allow it in the address bar/).waitFor();
   check("A blocked microphone is explained, with a way to try again", (await blockedPage.getByRole("button", { name: "Try again" }).count()) === 1);
   await blocked.close();
 

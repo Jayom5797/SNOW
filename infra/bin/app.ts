@@ -17,6 +17,7 @@ new WorkerStack(app, "SnowWorkerPreview", {
   alertEmail,
   disposable: true,
   allowedOrigins: ["https://preview-z73y--snow.amplify.app"],
+  siteUrl: "https://preview-z73y--snow.amplify.app",
 });
 
 // Production worker: writes to the backend that `main` deploys. Its bucket and logs are
@@ -29,5 +30,6 @@ new WorkerStack(app, "SnowWorkerProduction", {
   alertEmail,
   disposable: false,
   allowedOrigins: ["https://snow.amplify.app"],
+  siteUrl: "https://snow.amplify.app",
   terminationProtection: true,
 });

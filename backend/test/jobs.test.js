@@ -72,7 +72,20 @@ describe("POST /api/jobs run_agent", () => {
   it("lets a storyboard ask for 10 seconds (the request goes on to the database)", async () => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "A short video", seconds: 10 });
     expect(r.body.error ?? "").not.toMatch(/whole number of seconds/);
-  });  it.each(["", "   ", undefined, 7, "a".repeat(501)])("rejects the chat question %s", async (goal) => {
+  });  it.each([undefined, "", "not-a-uuid", 7, "../../x"])("rejects an export of the tour %s", async (tourId) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "export_video", tourId });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/Choose one of your tours/);
+  });
+  it("knows export_video as a kind of job (it goes on to look the tour up)", async () => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "export_video", tourId: "11111111-1111-4111-8111-111111111111" });
+    expect(r.body.error ?? "").not.toMatch(/isn.t supported/);
+  });
+  it("answers an export download for an address that is not an id with not found", async () => {
+    const r = await request(app).get("/api/exports/not-an-id/url").set(auth);
+    expect(r.status).toBe(404);
+  });
+  it.each(["", "   ", undefined, 7, "a".repeat(501)])("rejects the chat question %s", async (goal) => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "chat", repositoryId, goal });
     expect(r.status).toBe(400);
     expect(r.body.error).toMatch(/1 to 500/);

@@ -1,6 +1,6 @@
 import { backend } from "./backend.js";
 
-// Calls CodeTrail's own API (/api/...) as the signed-in user. The API checks the token
+// Calls SNOW's own API (/api/...) as the signed-in user. The API checks the token
 // by using it for its own database calls, so the browser's session is the only credential.
 // Always resolves: { ok, status, data } where data is the parsed JSON body or null.
 async function apiFetchOnce(path, { method = "GET", body } = {}) {

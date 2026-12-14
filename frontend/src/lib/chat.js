@@ -4,7 +4,7 @@ import { TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
 
 export const MAX_MESSAGES = 40;
 export const QUESTION_MAX = 500;
-const keyFor = (tourId) => `codetrail.chat.${tourId}`;
+const keyFor = (tourId) => `snow.chat.${tourId}`;
 
 /** The conversation of one tour, as remembered on this device: [{ id, role: "user" | "bot", text?, jobId? }]. */
 export function loadMessages(storage, tourId) {

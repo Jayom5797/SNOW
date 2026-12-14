@@ -51,7 +51,7 @@ const GROUPS = [
         question: "The page says sign-in isn't available.",
         answer: (
           <p>
-            That copy of CodeTrail isn't connected to its account service, so it has no working sign-in. Nothing is
+            That copy of SNOW isn't connected to its account service, so it has no working sign-in. Nothing is
             wrong with your account.
           </p>
         ),
@@ -92,7 +92,7 @@ const GROUPS = [
               The message under the import form says why. The common reasons are a private or misspelled repository, a
               repository over the limits (5,000 text files and 100 MB of text in total, with files over 1 MB skipped), or GitHub limiting requests.
             </p>
-            <p>CodeTrail imports public repositories only. After a rate limit, wait a few minutes and use "Try again".</p>
+            <p>SNOW imports public repositories only. After a rate limit, wait a few minutes and use "Try again".</p>
           </>
         ),
       },
@@ -122,7 +122,7 @@ const GROUPS = [
         ),
       },
       {
-        question: "Which languages does CodeTrail understand?",
+        question: "Which languages does SNOW understand?",
         answer: (
           <p>
             Python in depth, eleven more languages by their definitions (JavaScript, TypeScript, Java, Go, Rust, C, C++, C#, Ruby, PHP and Scala), and any other text file at a basic level. The{" "}

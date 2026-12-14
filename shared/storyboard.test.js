@@ -6,10 +6,10 @@ const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }]
 const board = (scenes, extra = {}) => ({ title: "How it works", scenes, ...extra });
 const good = () =>
   board([
-    { layout: "title", seconds: 3, lines: ["CodeTrail", "Walk through code, out loud"] },
+    { layout: "title", seconds: 3, lines: ["SNOW", "Walk through code, out loud"] },
     { layout: "statement", seconds: 5, lines: ["Reading code alone is slow", "New people open the repository", "Then ask someone"] },
     { layout: "diagram", seconds: 8, lines: ["Every box points at real lines"], diagram: DIAGRAM },
-    { layout: "end", seconds: 4, lines: ["CodeTrail", "Record once, share a link", "codetrail.amplify.app"] },
+    { layout: "end", seconds: 4, lines: ["SNOW", "Record once, share a link", "snow.amplify.app"] },
   ]);
 
 describe("checkStoryboard", () => {
@@ -49,9 +49,11 @@ describe("checkStoryboard", () => {
       expect(checkStoryboard(input).problems.join(" "), String(seconds)).toMatch(/seconds must be from 2 to 20/);
     }
   });
-  it("limits the total length", () => {
+  it("shortens scenes that add up to more than the limit, instead of sending the plan back", () => {
     const scenes = Array.from({ length: 10 }, (_, i) => ({ layout: "statement", seconds: 20, lines: [`Point ${i}`] }));
-    expect(checkStoryboard(board(scenes)).problems.join(" ")).toMatch(/add up to 200 seconds/);
+    const checked = checkStoryboard(board(scenes));
+    expect(checked.ok).toBe(true);
+    expect(checked.storyboard.scenes.reduce((sum, scene) => sum + scene.seconds, 0)).toBe(STORYBOARD_LIMITS.maxTotalSeconds);
   });
   it("counts lines per layout and their lengths", () => {
     const input = good();
@@ -143,7 +145,7 @@ describe("storyboardToScenes", () => {
     expect(scenes().map((scene) => scene.diagram_id)).toEqual([null, null, "11111111-1111-4111-8111-111111111111", null]);
   });
   it("names scenes after their headline or diagram", () => {
-    expect(scenes().map((scene) => scene.title)).toEqual(["CodeTrail", "Reading code alone is slow", "Flow", "CodeTrail"]);
+    expect(scenes().map((scene) => scene.title)).toEqual(["SNOW", "Reading code alone is slow", "Flow", "SNOW"]);
   });
   it("centers title and end text, left-aligns statements, and puts the caption in a pill", () => {
     const [title, statement, diagram, end] = scenes();
@@ -262,10 +264,26 @@ describe("a video of a set length", () => {
   it("accepts scenes that add up to the length", () => {
     expect(checkStoryboard(ten(3, 4, 3), { maxSeconds: 10 }).ok).toBe(true);
   });
-  it("refuses scenes that add up to more, and says the length", () => {
-    const checked = checkStoryboard(ten(4, 5, 4), { maxSeconds: 10 });
+  it("shortens the scenes with the most room when they add up to more, never below the shortest scene", () => {
+    const checked = checkStoryboard(ten(4, 8, 4), { maxSeconds: 10 });
+    expect(checked.ok).toBe(true);
+    const seconds = checked.storyboard.scenes.map((scene) => scene.seconds);
+    expect(seconds.reduce((sum, value) => sum + value, 0)).toBe(10);
+    expect(Math.min(...seconds)).toBeGreaterThanOrEqual(STORYBOARD_LIMITS.minSeconds);
+    expect(seconds[1]).toBeLessThan(8);
+  });
+  it("does not shorten a scene below what its own narration needs", () => {
+    const wordy = ten(4, 10, 4);
+    wordy.scenes[1].narration = Array.from({ length: 21 }, (_, i) => `w${i}`).join(" ");
+    const checked = checkStoryboard(wordy, { maxSeconds: 16 });
+    expect(checked.ok).toBe(true);
+    expect(checked.storyboard.scenes[1].seconds).toBeGreaterThanOrEqual(Math.ceil((21 - 6) / STORYBOARD_LIMITS.wordsPerSecond));
+  });
+  it("sends a plan back, saying to use fewer scenes, when even the shortest scenes do not fit", () => {
+    const crowded = { title: "Short", scenes: [scene("title", 2, ["Name"]), ...[1, 2, 3, 4].map((n) => scene("statement", 2, [`Idea ${n}`])), scene("end", 2, ["Name"])] };
+    const checked = checkStoryboard(crowded, { maxSeconds: 10 });
     expect(checked.ok).toBe(false);
-    expect(checked.problems.join(" ")).toMatch(/13 seconds\. Keep the whole video to 10 seconds or less/);
+    expect(checked.problems.join(" ")).toMatch(/12 seconds even at their shortest\. Keep the whole video to 10 seconds or less: use fewer scenes/);
   });
   it("refuses narration that is too long to say in the time, and says how many words fit", () => {
     const wordy = ten(3, 4, 3);

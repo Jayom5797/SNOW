@@ -13,6 +13,7 @@ import UndoRedo from "../components/tours/UndoRedo.jsx";
 import MoodGate from "../components/mood/MoodGate.jsx";
 import { returnFrom, returnLabel, stripReturn, withReturn } from "../lib/nav.js";
 import PlayAllModal from "../components/studio/PlayAllModal.jsx";
+import ExportDialog from "../components/studio/ExportDialog.jsx";
 import ChatPanel from "../components/chat/ChatPanel.jsx";
 import useDiagrams, { describeDiagram } from "../hooks/useDiagrams.js";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
@@ -28,9 +29,9 @@ import { moveClip } from "../lib/timeline.js";
 import { SceneWorkflow } from "./SceneEditorPage.jsx";
 import "../styles/studio.css";
 
-const TIMELINE_KEY = "codetrail.studio.timeline";
-const PANELS_KEY = "codetrail.studio.panel";
-const BOARD_KEY = "codetrail.studio.board";
+const TIMELINE_KEY = "snow.studio.timeline";
+const PANELS_KEY = "snow.studio.panel";
+const BOARD_KEY = "snow.studio.board";
 const MIN_TIMELINE = 190;
 // The timeline never takes more than 340 px or 40% of the window, so the stage above it always has room.
 const MAX_TIMELINE = 340;
@@ -236,6 +237,11 @@ function Studio({ tourId, sceneKey }) {
   const [playback, setPlayback] = useState({ sceneKey: null, ms: null, playing: false });
   const transport = useRef(null);
   const [playAll, setPlayAll] = useState(params.get("playall") === "1");
+  const [exportOpen, setExportOpen] = useState(params.get("export") === "1");
+  const closeExport = () => {
+    setExportOpen(false);
+    if (params.get("export")) setParams((current) => { const next = new URLSearchParams(current); next.delete("export"); return next; }, { replace: true });
+  };
   const [timelineHeight, setTimelineHeight] = useState(() => {
     const saved = Number(window.localStorage.getItem(TIMELINE_KEY));
     // A short window gets a shorter timeline, so the stage stays usable.
@@ -410,7 +416,7 @@ function Studio({ tourId, sceneKey }) {
           <Icon><path d="M15 5l-7 7 7 7" /></Icon>
         </Link>
         {cameFrom ? (<Link to={cameFrom} className="studio-btn studio-btn--small studio-top__return" data-testid="studio-return">{returnLabel(cameFrom)}</Link>) : null}
-        <Link to="/" className="studio-brand" aria-label="CodeTrail home">
+        <Link to="/" className="studio-brand" aria-label="SNOW home">
           <BrandMark />
         </Link>
         <form className="studio-title" onSubmit={saveName}>
@@ -440,6 +446,10 @@ function Studio({ tourId, sceneKey }) {
           <Icon><path d="M7 4.5v15l12-7.5z" /></Icon>
           <span>Preview</span>
         </Link>
+        <button type="button" className="studio-btn" onClick={() => setExportOpen(true)} data-testid="studio-export" aria-haspopup="dialog">
+          <Icon><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" /></Icon>
+          <span>Export</span>
+        </button>
         <button type="button" className="studio-btn studio-btn--primary" onClick={openPublish}>
           Publish
         </button>
@@ -458,6 +468,7 @@ function Studio({ tourId, sceneKey }) {
         </p>
       ) : null}
       {playAll ? <PlayAllModal tourId={tourId} onClose={() => setPlayAll(false)} /> : null}
+      {exportOpen ? <ExportDialog tourId={tourId} onClose={closeExport} /> : null}
       <SaveBanner save={draft.save} problems={draft.problems} onRetry={draft.retry} onReload={draft.reload} />
       <MoodGate
         context={{ canUndo: draft.canUndo, hasScene: (draft.content?.scenes ?? []).length > 0, sceneNeedsDiagram: Boolean(selected) && !selected.diagram_id, sceneNeedsRecording: Boolean(selected) && !selected.recording && !selected.duration_ms, nextStepsOpen: dockOpen && rightTab === "steps" && !inScene }}

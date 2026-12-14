@@ -84,7 +84,7 @@ try {
     if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
   });
   await signIn(page, user);
-  await page.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
+  await page.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
 
   // The player ------------------------------------------------------------------------------------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}/preview?chapters=1`);

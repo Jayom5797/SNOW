@@ -140,7 +140,7 @@ try {
   check("Preview switches back", (await monitor.count()) === 1);
 
   // A scene with nothing recorded opens on the canvas when no choice was made ---------------------------------------------------------------
-  await page.evaluate(() => window.localStorage.removeItem("codetrail.studio.monitor"));
+  await page.evaluate(() => window.localStorage.removeItem("snow.studio.monitor"));
   await page.reload();
   await monitor.waitFor();
   await page.locator(".studio-left .scene-row").nth(1).locator(".scene-row__number").click();

@@ -21,7 +21,7 @@ function mediapipeFiles() {
       if (!existsSync(target) || statSync(target).size !== statSync(`${from}${name}`).size) copyFileSync(`${from}${name}`, target);
     }
   };
-  return { name: "codetrail-mediapipe-files", buildStart: copy, configureServer: copy };
+  return { name: "snow-mediapipe-files", buildStart: copy, configureServer: copy };
 }
 
 export default defineConfig({

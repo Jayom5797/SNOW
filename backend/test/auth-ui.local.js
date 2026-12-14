@@ -19,7 +19,7 @@ try {
   wide.on("console", (message) => message.type() === "error" && !/Failed to load resource/.test(message.text()) && errors.push(message.text()));
   for (const path of ["/signin", "/signup"]) {
     await wide.goto(`${APP}${path}`);
-    await wide.getByRole("complementary", { name: "What CodeTrail does" }).waitFor();
+    await wide.getByRole("complementary", { name: "What SNOW does" }).waitFor();
     const visible = await wide.locator("[data-testid=auth-slide]:not([hidden])").count();
     check(`${path}: the picture panel shows one slide of three`, visible === 1 && (await wide.locator("[data-testid=auth-slide]").count()) === 3);
     const form = await wide.locator(".auth-card").boundingBox();
@@ -48,7 +48,7 @@ try {
   check("Form controls are at least 44px tall on a phone", small.length === 0, small.map((s) => `${s.name}:${s.h}`).join(", "));
   const unavailable = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   await unavailable.goto(`${APP}/forgot-password`);
-  await unavailable.getByRole("complementary", { name: "What CodeTrail does" }).waitFor();
+  await unavailable.getByRole("complementary", { name: "What SNOW does" }).waitFor();
   check("The other account pages share the layout", true);
   check("The browser console showed no errors", errors.length === 0, errors.slice(0, 2).join(" | "));
 } catch (error) {

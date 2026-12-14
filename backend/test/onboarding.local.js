@@ -146,10 +146,10 @@ try {
   await page.keyboard.press("Escape");
   await page.unroute("**/api/jobs");
   check("The request asks for 10 seconds, in storyboard mode, with that brief", sent?.seconds === 10 && sent?.mode === "storyboard" && sent?.goal === written, JSON.stringify({ ...sent, goal: sent?.goal?.slice(0, 20) }));
-  check("The plan's address is remembered only when the request worked", (await page.evaluate(() => window.localStorage.getItem("codetrail.first.run"))) === null);
+  check("The plan's address is remembered only when the request worked", (await page.evaluate(() => window.localStorage.getItem("snow.first.run"))) === null);
 
   // The plan and the finished video: pages that need a run are covered by make.local.js; here the stops that point at them ---------------------------
-  await page.evaluate(() => window.localStorage.setItem("codetrail.first.run", "11111111-2222-4333-8444-555555555555"));
+  await page.evaluate(() => window.localStorage.setItem("snow.first.run", "11111111-2222-4333-8444-555555555555"));
   await guide(page).getByTestId("guide-next").click();
   check("The plan stop belongs on a plan page", (await waitStop(page, "plan")) === "plan" && (await guide(page).getAttribute("data-mode")) === "wrong-page");
   check("Its link goes to the plan this walk started", (await guide(page).getByTestId("guide-go").getAttribute("href")) === "/make/11111111-2222-4333-8444-555555555555");
@@ -157,7 +157,7 @@ try {
   check("The ready stop is next", (await waitStop(page, "ready")) === "ready");
 
   // The studio -----------------------------------------------------------------------------------------------------------------------------
-  await page.evaluate((id) => window.localStorage.setItem("codetrail.first.tour", id), tour.id);
+  await page.evaluate((id) => window.localStorage.setItem("snow.first.tour", id), tour.id);
   await guide(page).getByTestId("guide-next").click();
   check("The editing stop belongs in the studio", (await waitStop(page, "edit")) === "edit" && (await guide(page).getAttribute("data-mode")) === "wrong-page");
   check("Its link opens the video this walk made", (await guide(page).getByTestId("guide-go").getAttribute("href")) === `/tours/${tour.id}`);
@@ -211,7 +211,7 @@ try {
   const toggle = page.getByTestId("counts-setting").getByRole("checkbox");
   check("The counts setting is off by default", !(await toggle.isChecked()));
   await toggle.check();
-  check("Turning it on is remembered on this device", (await page.evaluate(() => window.localStorage.getItem("codetrail.stuck"))) === "on");
+  check("Turning it on is remembered on this device", (await page.evaluate(() => window.localStorage.getItem("snow.stuck"))) === "on");
   await page.goto(`${APP}/dashboard`);
   await page.getByTestId("tour-start").click();
   await waitStop(page, "publish");
@@ -228,7 +228,7 @@ try {
   check("The database holds a total for that stop and day", (afterLeave?.["tour_leave:publish"] ?? 0) === (before?.["tour_leave:publish"] ?? 0) + 1);
 
   // Finishing ------------------------------------------------------------------------------------------------------------------------------
-  await page.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 7, offered: true })));
+  await page.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "active", index: 7, offered: true })));
   await page.goto(`${APP}/tours/${tour.id}`);
   await page.getByTestId("guide-card").waitFor({ timeout: 10000 });
   check("A guide set to the last stop shows Finish", (await guide(page).getByTestId("guide-next").innerText()) === "Finish");
@@ -241,7 +241,7 @@ try {
   check("Help offers the guide again", (await page.getByTestId("tour-start").innerText()) === "Run the guide again");
 
   // Places it must not appear ----------------------------------------------------------------------------------------------------------------
-  await page.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 0, offered: true })));
+  await page.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "active", index: 0, offered: true })));
   await page.goto(`${APP}/tours/${tour.id}/preview`);
   await page.waitForTimeout(800);
   check("It stays out of the owner's preview", (await guide(page).count()) === 0);
@@ -254,7 +254,7 @@ try {
   const small = await phone.newPage();
   small.on("pageerror", (error) => consoleErrors.push(error.message));
   await signIn(small, user);
-  await small.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 0, offered: true })));
+  await small.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "active", index: 0, offered: true })));
   await small.reload();
   await small.getByTestId("guide-card").waitFor({ timeout: 10000 });
   await small.waitForTimeout(500);
@@ -263,7 +263,7 @@ try {
   const buttons = await small.getByTestId("guide-card").getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
   check("Every button on the card is at least 44 px tall", buttons.length >= 3 && buttons.every((height) => height >= 43.5), buttons.join(","));
   check("The page does not scroll sideways", await small.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth));
-  await small.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "active", index: 5, offered: true })));
+  await small.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "active", index: 5, offered: true })));
   await small.goto(`${APP}/tours/${tour.id}`);
   await small.getByTestId("guide-card").waitFor({ timeout: 10000 });
   await small.waitForTimeout(3600);

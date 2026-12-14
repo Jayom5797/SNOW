@@ -1895,3 +1895,9 @@
 .make-steps [aria-disabled="true"] { opacity: 0.7; }
 .make-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-top: 16px; border-top: 1px solid var(--color-line); }
 .make-nav .auth-button { min-height: 44px; display: inline-flex; align-items: center; }
+/* The Export dialog's progress bar. */
+.export-progress { display: grid; gap: 8px; }
+.export-progress p { margin: 0; }
+.export-progress__bar { height: 10px; border-radius: 99px; background: #ffffff1f; overflow: hidden; }
+.export-progress__bar span { display: block; height: 100%; background: #ffb470; transition: width 0.4s ease; }
+@media (prefers-reduced-motion: reduce) { .export-progress__bar span { transition: none; } }

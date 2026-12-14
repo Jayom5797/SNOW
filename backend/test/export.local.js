@@ -26,7 +26,7 @@ const BACKEND = fileURLToPath(new URL("..", import.meta.url));
 const run = Date.now();
 const results = [];
 const users = [];
-const work = mkdtempSync(join(tmpdir(), "codetrail-export-test-"));
+const work = mkdtempSync(join(tmpdir(), "snow-export-test-"));
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
 function check(name, pass, detail = "") {

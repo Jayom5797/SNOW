@@ -5,7 +5,7 @@ import { MAX_RECORD_MS, deviceErrorMessage, initialRecorderState, pickMime, reco
 // A test can shorten the limit (never lengthen it) to check that the recorder stops by itself.
 function limitMs() {
   try {
-    const shorter = Number(window.localStorage.getItem("codetrail.maxRecordMs"));
+    const shorter = Number(window.localStorage.getItem("snow.maxRecordMs"));
     return Number.isFinite(shorter) && shorter >= 500 && shorter < MAX_RECORD_MS ? shorter : MAX_RECORD_MS;
   } catch {
     return MAX_RECORD_MS;

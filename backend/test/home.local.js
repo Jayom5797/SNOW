@@ -56,7 +56,7 @@ try {
   const user = await makeUser("a");
   const stranger = await makeUser("b");
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
-  await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {

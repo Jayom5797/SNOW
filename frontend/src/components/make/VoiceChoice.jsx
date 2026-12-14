@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { AI_VOICES, DEFAULT_VOICE, MAX_SCRIPT_CHARS } from "../../../../shared/voices.js";
 import { attachVoiceToDraft, makeVoice } from "../../lib/voice.js";
 import Orb from "../ui/Orb.jsx";
-const CHOICE_KEY = "codetrail.make.voice";
-const VOICE_KEY = "codetrail.voice";
+const CHOICE_KEY = "snow.make.voice";
+const VOICE_KEY = "snow.voice";
 /**
  * Who reads the video: the creator, in their own voice (record each scene), or an AI voice that reads each scene's script.
  * With the AI voice the scenes are voiced one after the other, each put on its scene as soon as it is ready, and a scene that

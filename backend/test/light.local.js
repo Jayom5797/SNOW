@@ -27,7 +27,7 @@ const run = Date.now();
 const results = [];
 const users = [];
 const consoleErrors = [];
-const work = mkdtempSync(join(tmpdir(), "codetrail-light-"));
+const work = mkdtempSync(join(tmpdir(), "snow-light-"));
 const storageRoot = resolve(import.meta.dirname, "../../.local-storage");
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 
@@ -88,7 +88,7 @@ try {
   const recordingBefore = JSON.stringify(await recordingRow());
 
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
-  await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "preview"));
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "preview"));
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {

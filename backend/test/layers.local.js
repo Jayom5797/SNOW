@@ -85,7 +85,7 @@ try {
   const layersInDb = async () => (must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === "scene-1").layers ?? []);
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 }, permissions: ["microphone", "camera"] });
-  await context.addInitScript(() => window.localStorage.setItem("codetrail.studio.monitor", "edit"));
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
@@ -245,11 +245,11 @@ try {
   check("The title is centered and large", closing.layers[0].align === "center" && closing.layers[0].size === "large");
   check("The first layer is selected, ready to type over", (await page.getByRole("textbox", { name: "Text", exact: true }).inputValue()) === "Project name");
   check("The stage draws the text centered", (await stage.locator(".layer[data-kind=text]").first().getAttribute("data-align")) === "center");
-  await page.getByRole("textbox", { name: "Text", exact: true }).fill("CodeTrail");
+  await page.getByRole("textbox", { name: "Text", exact: true }).fill("SNOW");
   await page.getByLabel("Text alignment").selectOption("right");
   await waitSaved(page);
   const edited2 = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === "scene-3").layers[0];
-  check("A template's text can be changed like any other layer", edited2.text === "CodeTrail" && edited2.align === "right");
+  check("A template's text can be changed like any other layer", edited2.text === "SNOW" && edited2.align === "right");
   await page.getByLabel("Text alignment").selectOption("left");
   await waitSaved(page);
   const leftAgain = must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes.find((item) => item.key === "scene-3").layers[0];

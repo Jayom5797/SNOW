@@ -99,7 +99,7 @@ try {
   check("Settings explains it, says it stays on the device, and starts unchecked", /on this device only/.test(await setting.innerText()) && /never reads what you type/.test(await setting.innerText()) && !(await setting.getByRole("checkbox").isChecked()));
   check("It names the EU limit", /European Union/.test(await setting.innerText()));
   await setting.getByRole("checkbox").check();
-  check("Turning it on is remembered on this device", (await page.evaluate(() => window.localStorage.getItem("codetrail.mood"))) === "on");
+  check("Turning it on is remembered on this device", (await page.evaluate(() => window.localStorage.getItem("snow.mood"))) === "on");
 
   // Frustration: pressing a button that is switched off, again and again ---------------------------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}`);
@@ -137,12 +137,12 @@ try {
   }
   check("The reader sent nothing out of the page", outside.length === 0, outside.slice(0, 3).join(" | "));
   const stored = await page.evaluate(() => Object.keys(window.localStorage).filter((key) => /mood/i.test(key)));
-  check("It kept nothing between visits except the person's own setting", stored.join(",") === "codetrail.mood", stored.join(","));
+  check("It kept nothing between visits except the person's own setting", stored.join(",") === "snow.mood", stored.join(","));
 
   // Off again: it goes away -------------------------------------------------------------------------------------------------------------------
   await page.goto(`${APP}/settings`);
   await page.getByTestId("mood-setting").getByRole("checkbox").uncheck();
-  check("Turning it off is remembered", (await page.evaluate(() => window.localStorage.getItem("codetrail.mood"))) === "off");
+  check("Turning it off is remembered", (await page.evaluate(() => window.localStorage.getItem("snow.mood"))) === "off");
   check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));
 } catch (error) {
   console.error(error);

@@ -147,7 +147,7 @@ try {
 
   // The author ----------------------------------------------------------------------------------------------------------------------------------------------
   const authorContext = await browser.newContext({ viewport: { width: 1366, height: 900 } });
-  await authorContext.addInitScript(() => window.localStorage.setItem("codetrail.studio.panel.dock", "open"));
+  await authorContext.addInitScript(() => window.localStorage.setItem("snow.studio.panel.dock", "open"));
   const author = await authorContext.newPage();
   author.on("pageerror", (error) => consoleErrors.push(error.message));
   await signIn(author, owner);

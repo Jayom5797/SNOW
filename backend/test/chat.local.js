@@ -75,7 +75,7 @@ try {
   const ref = (path, start, end) => ({ path, start_line: start, end_line: end });
   async function seedAnswer(question, script) {
     const job = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status: "succeeded", input: { agent: "tour_builder", mode: "chat", goal: question }, finished_at: new Date().toISOString() }).select("id").single(), "job");
-    const agentRun = must(await service.from("agent_runs").insert({ owner_id: user.id, job_id: job.id, agent: "tour_builder", repository_id: repo.id, snapshot_id: snap.id, goal: question, model: "us.anthropic.claude-haiku-4-5-20251001-v1:0", limits: {}, status: "succeeded", stop_reason: "finished", step_count: 4, input_tokens: 5000, output_tokens: 700, cost_estimate: 0.005, summary: "Here is how an upload reaches the cleaner.", finished_at: new Date().toISOString() }).select("id").single(), "run");
+    const agentRun = must(await service.from("agent_runs").insert({ owner_id: user.id, job_id: job.id, agent: "tour_builder", repository_id: repo.id, snapshot_id: snap.id, goal: question, model: "us.amazon.nova-pro-v1:0", limits: {}, status: "succeeded", stop_reason: "finished", step_count: 4, input_tokens: 5000, output_tokens: 700, cost_estimate: 0.005, summary: "Here is how an upload reaches the cleaner.", finished_at: new Date().toISOString() }).select("id").single(), "run");
     const proposal = { name: "Upload to cleaner", ...(script ? { script } : {}), nodes: [{ id: "upload", label: "Upload endpoint", references: [ref("app/main.py", 3, 5)] }, { id: "cleaner", label: "Cleaner", references: [ref("app/main.py", 7, 9)] }], edges: [{ from: "upload", to: "cleaner", label: "rows" }] };
     const suggestion = must(await service.from("agent_suggestions").insert({ run_id: agentRun.id, owner_id: user.id, target: "diagram", title: proposal.name, proposal }).select("id").single(), "suggestion");
     return { job, suggestion };
@@ -85,8 +85,8 @@ try {
   const two = await seedAnswer("And the second upload?", SCRIPT);
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
   await context.addInitScript(({ tourId, first, second }) => {
-    if (!window.localStorage.getItem(`codetrail.chat.${tourId}`)) {
-      window.localStorage.setItem(`codetrail.chat.${tourId}`, JSON.stringify([{ id: "u1", role: "user", text: "How does an upload get cleaned?" }, { id: "b1", role: "bot", jobId: first }, { id: "u2", role: "user", text: "And the second upload?" }, { id: "b2", role: "bot", jobId: second }]));
+    if (!window.localStorage.getItem(`snow.chat.${tourId}`)) {
+      window.localStorage.setItem(`snow.chat.${tourId}`, JSON.stringify([{ id: "u1", role: "user", text: "How does an upload get cleaned?" }, { id: "b1", role: "bot", jobId: first }, { id: "u2", role: "user", text: "And the second upload?" }, { id: "b2", role: "bot", jobId: second }]));
     }
   }, { tourId: tour.id, first: one.job.id, second: two.job.id });
   const page = await context.newPage();
@@ -151,8 +151,8 @@ try {
   check("The box is free again afterwards", await input.isEnabled());
 
   // Add as a new scene, and a stranger sees nothing ---------------------------------------------------------------------------------------------------
-  await page.evaluate(({ tourId }) => window.localStorage.removeItem(`codetrail.chat.${tourId}`), { tourId: tour.id });
-  await context.addInitScript(({ tourId, jobId }) => window.localStorage.setItem(`codetrail.chat.${tourId}`, JSON.stringify([{ id: "u9", role: "user", text: "q" }, { id: "b9", role: "bot", jobId }])), { tourId: tour.id, jobId: (await seedAnswer("A third question", SCRIPT)).job.id });
+  await page.evaluate(({ tourId }) => window.localStorage.removeItem(`snow.chat.${tourId}`), { tourId: tour.id });
+  await context.addInitScript(({ tourId, jobId }) => window.localStorage.setItem(`snow.chat.${tourId}`, JSON.stringify([{ id: "u9", role: "user", text: "q" }, { id: "b9", role: "bot", jobId }])), { tourId: tour.id, jobId: (await seedAnswer("A third question", SCRIPT)).job.id });
   await page.goto(`${APP}/tours/${tour.id}?scene=scene-1`);
   await page.getByTestId("studio-stage").waitFor();
   await page.getByRole("tab", { name: "Chat" }).click();

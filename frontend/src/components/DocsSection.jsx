@@ -16,7 +16,7 @@ export default function DocsSection() {
       <div className="docs__inner">
         <aside className="docs__index">
           <h2 id="docs-title">Docs</h2>
-          <p>How a CodeTrail tour is built, and which parts exist today.</p>
+          <p>How a SNOW tour is built, and which parts exist today.</p>
           <nav aria-label="Docs sections">
             <ol>
               {INDEX.map((entry) => (

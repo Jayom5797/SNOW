@@ -66,6 +66,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     storage,
     snapshotId: snapshot.id,
     mode: mode === "chat" ? "diagram" : mode,
+    repositoryName: `${repository.github_owner}/${repository.github_name}`,
     maxSeconds: mode === "storyboard" ? maxSeconds : null,
     // A short video still shows how the code fits together: one diagram scene, lit box by box.
     needDiagram: mode === "storyboard" && maxSeconds !== null,
@@ -137,7 +138,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     step_count: result.steps,
     input_tokens: result.inputTokens,
     output_tokens: result.outputTokens,
-    cost_estimate: estimateCost(modelId, result.inputTokens, result.outputTokens),
+    cost_estimate: estimateCost(modelId, result.inputTokens, result.outputTokens, { cacheRead: result.cacheReadTokens, cacheWrite: result.cacheWriteTokens }),
     summary: clip(result.text, 4000) || null,
     error: result.error ? clip(result.error, 500) : note,
     finished_at: new Date().toISOString(),

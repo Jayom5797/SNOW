@@ -98,7 +98,7 @@ try {
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/account-nav.png` });
   check("The dashboard leads with the next step: import a repository", (await page.locator(".home-next").getByRole("heading", { level: 2 }).innerText()) === "Import a repository");
   check("Email and Verified are on the profile page, not the dashboard", (await page.locator(".acct-facts").count()) === 0);
-  check("The page title names the page", (await page.title()) === "Dashboard | CodeTrail");
+  check("The page title names the page", (await page.title()) === "Dashboard | SNOW");
 
   // A real repository row appears in the list ---------------------------------------------------
   repoClient = createClient(url, KEY);

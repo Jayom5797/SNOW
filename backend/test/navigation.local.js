@@ -73,7 +73,7 @@ try {
     if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
   });
   await signIn(page, user);
-  await page.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
+  await page.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
   const studioScene = (key) => `${APP}/tours/${tour.id}?scene=${key}`;
 
   // From the diagram to the scenes that use it ----------------------------------------------------------------------------------------------
@@ -152,7 +152,7 @@ try {
   const small = await phone.newPage();
   small.on("pageerror", (error) => consoleErrors.push(error.message));
   await signIn(small, user);
-  await small.evaluate(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
+  await small.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
   await small.goto(`${APP}/diagrams/${made.id}?from=${enc(`/tours/${tour.id}?scene=one`)}`);
   await small.getByTestId("trail-back").waitFor({ timeout: 10000 });
   const height = (await small.getByTestId("trail-back").boundingBox()).height;

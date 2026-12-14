@@ -32,7 +32,7 @@ export default function Header() {
             className="pointer-events-none absolute -z-10 opacity-0 transition-opacity duration-500 ease-out in-data-scrolled:opacity-100 bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--color-ink)_78%,transparent),color-mix(in_srgb,var(--color-ink)_40%,transparent)_60%,transparent)] backdrop-blur-md [mask-image:radial-gradient(closest-side,black_40%,transparent)] -inset-x-14 -inset-y-7"
           />
           <BrandMark />
-          CodeTrail
+          SNOW
         </Link>
 
         <nav className="header-nav relative flex items-center gap-1 text-sm" aria-label="Primary">
@@ -44,7 +44,7 @@ export default function Header() {
           </Link>
           <AccountButton />
           <a
-            href="https://github.com/Utsav-Singh-35/CodeTrail"
+            href="https://github.com/Utsav-Singh-35/SNOW"
             target="_blank"
             rel="noreferrer"
             className="btn-sm button-cream header-github ml-2 whitespace-nowrap"

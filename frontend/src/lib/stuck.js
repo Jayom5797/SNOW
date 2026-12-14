@@ -5,7 +5,7 @@
 // counter per day, kind and name (see migration 20261213200000). The mood reading licence allows only totals that identify
 // no one, which is why this goes through its own plain request and not through the signed-in client.
 
-export const SETTING_KEY = "codetrail.stuck";
+export const SETTING_KEY = "snow.stuck";
 
 const url = import.meta.env.AMPLIFY_BACKEND_URL;
 const publishableKey = import.meta.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY;

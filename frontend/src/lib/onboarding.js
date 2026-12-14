@@ -2,7 +2,7 @@
 // Everything here is plain data and pure functions, so the rules are tested without a browser. The component that draws the ring
 // and the card is components/onboarding/TourGuide.jsx. Progress is kept on this device only, under one key.
 
-export const STORAGE_KEY = "codetrail.onboarding";
+export const STORAGE_KEY = "snow.onboarding";
 
 // The walk is a first video made start to end: about 10 seconds, from a repository to a link that can be shared. Each stop is
 // a real step on a real page, in the order a new person does them. Nothing is simulated: the video it makes is theirs.
@@ -10,8 +10,8 @@ export const FIRST_VIDEO = {
   seconds: 10,
   brief: "A 10 second video that says what this project does and who it is for. Three short scenes: the name, the main idea, and where to find it.",
 };
-export const FIRST_RUN_KEY = "codetrail.first.run"; // the plan the walk started (a job id)
-export const FIRST_TOUR_KEY = "codetrail.first.tour"; // the tour made from the newest plan (a tour id)
+export const FIRST_RUN_KEY = "snow.first.run"; // the plan the walk started (a job id)
+export const FIRST_TOUR_KEY = "snow.first.tour"; // the tour made from the newest plan (a tour id)
 
 const IN_STUDIO = (pathname) => /^\/tours\/[^/]+/.test(pathname);
 const ON_PLAN = (pathname) => /^\/make\/[^/]+$/.test(pathname);

@@ -85,7 +85,7 @@ try {
   cleanup.push(join(STORAGE, "snapshots", snap.id));
   async function seedRun(proposal) {
     const job = must(await service.from("jobs").insert({ owner_id: user.id, type: "run_agent", status: "succeeded", input: { agent: "tour_builder", mode: "storyboard" }, finished_at: new Date().toISOString() }).select("id").single(), "job");
-    const agentRun = must(await service.from("agent_runs").insert({ owner_id: user.id, job_id: job.id, agent: "tour_builder", repository_id: repo.id, snapshot_id: snap.id, goal: "A demo with the logo", model: "us.anthropic.claude-haiku-4-5-20251001-v1:0", limits: {}, status: "succeeded", stop_reason: "finished", step_count: 5, input_tokens: 9000, output_tokens: 1500, cost_estimate: 0.012, summary: "Done.", finished_at: new Date().toISOString() }).select("id").single(), "run");
+    const agentRun = must(await service.from("agent_runs").insert({ owner_id: user.id, job_id: job.id, agent: "tour_builder", repository_id: repo.id, snapshot_id: snap.id, goal: "A demo with the logo", model: "us.amazon.nova-pro-v1:0", limits: {}, status: "succeeded", stop_reason: "finished", step_count: 5, input_tokens: 9000, output_tokens: 1500, cost_estimate: 0.012, summary: "Done.", finished_at: new Date().toISOString() }).select("id").single(), "run");
     must(await service.from("agent_suggestions").insert({ run_id: agentRun.id, owner_id: user.id, target: "scene", title: proposal.title, proposal }).select("id").single(), "suggestion");
     return job;
   }

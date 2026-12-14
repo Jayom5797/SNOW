@@ -1,4 +1,4 @@
-// Turns Amazon Transcribe's items into what CodeTrail stores: every word with its time, and
+// Turns Amazon Transcribe's items into what SNOW stores: every word with its time, and
 // readable segments (about a sentence each) that the creator can correct.
 //
 // An item is { Content, StartTime?, EndTime? } with times in seconds. Punctuation items have no

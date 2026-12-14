@@ -8,7 +8,7 @@ describe("API", () => {
 
     expect(response.body).toMatchObject({
       status: "ok",
-      service: "codetrail-api",
+      service: "snow-api",
       version: "0.1.0",
     });
     expect(response.body).toHaveProperty("timestamp");

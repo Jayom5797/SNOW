@@ -18,19 +18,22 @@ export const DEFAULT_LIMITS = { maxSteps: 20, maxTokens: 200_000, maxMillis: 5 *
 
 // Prices in USD per 1,000 tokens, for the cost estimate only.
 export const PRICES = {
+  // From the AWS price list (service AmazonBedrock, us-east-1, on-demand), checked 2026-12-14.
   "us.amazon.nova-pro-v1:0": { input: 0.0008, output: 0.0032 },
-  // Anthropic's published prices (platform.claude.com pricing page, prompts up to 100,000 tokens). Bedrock sets its own
-  // prices, so these are a guide until the first bill shows the real line.
-  "us.anthropic.claude-haiku-4-5-20251001-v1:0": { input: 0.001, output: 0.005 },
-  "us.anthropic.claude-sonnet-4-6": { input: 0.003, output: 0.015 },
-  "us.anthropic.claude-haiku-5-5": { input: 0.0001, output: 0.0005 },
-  "us.anthropic.claude-sonnet-5-5": { input: 0.002, output: 0.01 },
+  "us.amazon.nova-2-lite-v1:0": { input: 0.00033, output: 0.00275 },
+  "us.amazon.nova-lite-v1:0": { input: 0.00006, output: 0.00024 },
+  "us.amazon.nova-micro-v1:0": { input: 0.000035, output: 0.00014 },
+  // Ergo caches prompts by itself and reports the cached part apart from inputTokens: read and 30 minute write prices.
+  "us.amazon.ergo-1.0": { input: 0.0011, output: 0.0033, cacheRead: 0.000033, cacheWrite: 0.001375 },
 };
 
-export function estimateCost(model, inputTokens, outputTokens) {
+/** `inputTokens` is the whole prompt size; `cacheRead` and `cacheWrite` are the parts of it the model reports as cached. */
+export function estimateCost(model, inputTokens, outputTokens, { cacheRead = 0, cacheWrite = 0 } = {}) {
   const price = PRICES[model];
   if (!price) return 0;
-  return Number(((inputTokens / 1000) * price.input + (outputTokens / 1000) * price.output).toFixed(5));
+  const plain = Math.max(0, inputTokens - cacheRead - cacheWrite);
+  const cached = (cacheRead / 1000) * (price.cacheRead ?? price.input) + (cacheWrite / 1000) * (price.cacheWrite ?? price.input);
+  return Number((((plain / 1000) * price.input) + cached + (outputTokens / 1000) * price.output).toFixed(5));
 }
 
 /** Wraps what a tool returned so the model sees it as quoted data, never as instructions. */
@@ -48,7 +51,14 @@ const MODEL_ATTEMPTS = 3;
 // A model that is sent the same refusal again and again (a quote that never matches, a tool that does not exist) is stuck. After this many
 // tool calls in a row that all failed, the run stops, so a stuck model costs a few cents and not the whole token limit.
 export const MAX_FAILED_IN_A_ROW = 5;
+// The same, for proposals only. A model that is refused a proposal, reads a file, and sends the same proposal again never has five failed
+// calls in a row (the read succeeds in between), so refused proposals are counted on their own and only a proposal that is accepted clears them.
+export const MAX_REFUSED_PROPOSALS = 6;
+// With this many steps left and nothing proposed yet, the note after each tool result tells the model to stop reading.
+export const LAST_STEPS = 8;
 // Amazon's guidance for tool use with Nova is greedy decoding: topK 1 next to temperature 0.
+// Amazon Ergo rejects the temperature field ("This model doesn't support the temperature field"), so it is only sent to the other models.
+export const samplingFor = (model, attempt) => (/ergo/i.test(model) ? { maxTokens: 4000 } : { maxTokens: 4000, temperature: attempt * 0.3 });
 const greedyFields = (model) => (/nova/i.test(model) ? { additionalModelRequestFields: { inferenceConfig: { topK: 1 } } } : {});
 
 /**
@@ -72,10 +82,14 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
   const messages = [{ role: "user", content: [{ text: goal }] }];
   let steps = 0;
   let failedInARow = 0;
+  let refusedProposals = 0;
+  let proposed = false;
   let inputTokens = 0;
   let outputTokens = 0;
+  let cacheReadTokens = 0;
+  let cacheWriteTokens = 0;
   let text = "";
-  const done = (stopReason) => ({ stopReason, text, steps, inputTokens, outputTokens });
+  const done = (stopReason) => ({ stopReason, text, steps, inputTokens, outputTokens, cacheReadTokens, cacheWriteTokens });
 
   while (true) {
     if (await isCancelled()) return done("cancelled");
@@ -92,7 +106,7 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
     // differently. Any other error ends the run.
     for (let attempt = 0; attempt < MODEL_ATTEMPTS; attempt += 1) {
       try {
-        response = await converse({ modelId: model, system: [{ text: system }], messages, toolConfig, inferenceConfig: { maxTokens: 4000, temperature: attempt * 0.3 }, ...greedyFields(model) });
+        response = await converse({ modelId: model, system: [{ text: system }], messages, toolConfig, inferenceConfig: samplingFor(model, attempt), ...greedyFields(model) });
         failure = null;
         break;
       } catch (error) {
@@ -103,12 +117,15 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
     }
     if (failure) return { ...done("error"), error: String(failure?.message ?? failure) };
     const usage = response.usage ?? {};
-    inputTokens += usage.inputTokens ?? 0;
+    // Some models (Amazon Ergo) cache the prompt by themselves and report the cached part apart from inputTokens. All of it is prompt size.
+    inputTokens += (usage.inputTokens ?? 0) + (usage.cacheReadInputTokens ?? 0) + (usage.cacheWriteInputTokens ?? 0);
+    cacheReadTokens += usage.cacheReadInputTokens ?? 0;
+    cacheWriteTokens += usage.cacheWriteInputTokens ?? 0;
     outputTokens += usage.outputTokens ?? 0;
     const parts = response.output?.message?.content ?? [];
     const spoken = parts.filter((part) => part.text).map((part) => part.text).join("\n").trim();
     const calls = parts.filter((part) => part.toolUse).map((part) => part.toolUse);
-    await onStep({ kind: "model", step: steps, output: spoken || (calls.length ? `asked for ${calls.map((call) => call.name).join(", ")}` : ""), inputTokens: usage.inputTokens ?? 0, outputTokens: usage.outputTokens ?? 0, latencyMs: now() - askedAt });
+    await onStep({ kind: "model", step: steps, output: spoken || (calls.length ? `asked for ${calls.map((call) => call.name).join(", ")}` : ""), inputTokens: (usage.inputTokens ?? 0) + (usage.cacheReadInputTokens ?? 0) + (usage.cacheWriteInputTokens ?? 0), outputTokens: usage.outputTokens ?? 0, latencyMs: now() - askedAt });
     if (spoken) text = spoken;
     messages.push({ role: "assistant", content: parts });
 
@@ -142,10 +159,18 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
         }
       }
       failedInARow = isError ? failedInARow + 1 : 0;
-      if (failedInARow >= MAX_FAILED_IN_A_ROW) stuck = true;
+      if (/^propose_/.test(call.name)) {
+        refusedProposals = isError ? refusedProposals + 1 : 0;
+        if (!isError) proposed = true;
+      }
+      if (failedInARow >= MAX_FAILED_IN_A_ROW || refusedProposals >= MAX_REFUSED_PROPOSALS) stuck = true;
       await onStep({ kind: "tool", step: steps, tool: call.name, input: JSON.stringify(call.input ?? {}), output: String(output ?? ""), isError, latencyMs: now() - ranAt });
       results.push({ toolResult: { toolUseId: call.toolUseId, content: [{ text: asData(call.name, output, max.maxToolResultChars) }, ...(image ? [{ image: { format: image.format, source: { bytes: image.bytes } } }] : [])], status: isError ? "error" : "success" } });
     }
+    // Tell the model how much of the run is left. Without this, a model that keeps reading "one more file" uses every step and never
+    // proposes anything; with it, the last few steps are a plain instruction to stop reading and propose.
+    const left = max.maxSteps - steps;
+    if (!stuck) results.push({ text: left <= LAST_STEPS && !proposed ? `Steps left: ${left}. Stop reading now and call a propose tool with what you have already read.` : `Steps left: ${left} of ${max.maxSteps}.` });
     messages.push({ role: "user", content: results });
     if (stuck) return done("stuck");
   }

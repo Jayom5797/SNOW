@@ -101,7 +101,7 @@ try {
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 1000 } });
   // The tests below follow the careful path (review the plan, voice by hand); the one-go flow is tested near the end.
-  await context.addInitScript(() => { if (!window.localStorage.getItem("codetrail.make.auto")) window.localStorage.setItem("codetrail.make.auto", "off"); });
+  await context.addInitScript(() => { if (!window.localStorage.getItem("snow.make.auto")) window.localStorage.setItem("snow.make.auto", "off"); });
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
@@ -206,7 +206,7 @@ try {
   check("It says no scene has your voice yet", (await summaryIs(page, "No scene has your voice yet.")));
   check("An unrecorded scene shows its card length", /Not recorded, 5 s card/.test(await page.locator(".make-scenes li").nth(1).innerText()));
   check("The current step is the voice", (await page.locator('.make-steps li[data-state="current"]').innerText()).includes("Voice"));
-  check("Accepted plan is remembered in this browser", (await page.evaluate((id) => window.localStorage.getItem(`codetrail.make.tour.${id}`), main.job.id)) === tourId);
+  check("Accepted plan is remembered in this browser", (await page.evaluate((id) => window.localStorage.getItem(`snow.make.tour.${id}`), main.job.id)) === tourId);
 
   check("With the tour made, every step is a link and the voice step is the one shown", (await page.getByTestId("step-link-plan").count()) === 1 && (await page.getByTestId("step-link-share").count()) === 1 && (await page.getByTestId("step-link-voice").getAttribute("aria-current")) === "step");
   await page.getByTestId("step-link-share").click();
@@ -254,13 +254,14 @@ try {
   const share = page.getByTestId("make-share");
   check("Preview, edit and publish links go to the tour", (await share.getByRole("link", { name: "Preview the tour" }).getAttribute("href")).startsWith(`/tours/${tourId}/preview?from=`) && (await share.getByRole("link", { name: "Edit it in the studio" }).getAttribute("href")).startsWith(`/tours/${tourId}?from=`) && (await share.getByRole("link", { name: "Publish a link" }).getAttribute("href")).startsWith(`/tours/${tourId}?panel=publish&from=`));
   check("It explains how to get a video file", /export-tour/.test(await share.innerText()));
+  check("Export as MP4 opens the export window in the studio", (await share.getByTestId("make-export").getAttribute("href")).startsWith(`/tours/${tourId}?export=1&from=`) && /Export as MP4/.test(await share.getByTestId("make-export").innerText()));
   await share.getByRole("link", { name: "Publish a link" }).click();
   await page.getByRole("tab", { name: /Publish/ }).waitFor({ timeout: 20000 });
   check("Publish a link opens the studio on the publish panel", (await page.getByRole("tab", { name: /Publish/ }).getAttribute("aria-selected")) === "true");
 
   // A browser that forgot ------------------------------------------------------------------------------------------------------------
   await page.goto(`${APP}/make/${main.job.id}`);
-  await page.evaluate((id) => window.localStorage.removeItem(`codetrail.make.tour.${id}`), main.job.id);
+  await page.evaluate((id) => window.localStorage.removeItem(`snow.make.tour.${id}`), main.job.id);
   await page.goto(`${APP}/make/${main.job.id}?step=voice`);
   await page.getByTestId("make-voice").waitFor({ timeout: 20000 });
   check("With nothing remembered, the tour is found again from its title", (await summaryIs(page, "All 4 scenes have your voice.")));
@@ -289,7 +290,7 @@ try {
   check("The choice is remembered", await page.getByTestId("voice-choice").getByRole("radio", { name: /An AI voice/ }).isChecked());
   await page.getByTestId("voice-choice").getByRole("radio", { name: /My own voice/ }).check();
   // Make the whole video for me: the plan becomes a tour and an AI voice reads it, with no step in between ---------------------------------------
-  await page.evaluate(() => window.localStorage.setItem("codetrail.make.auto", "on"));
+  await page.evaluate(() => window.localStorage.setItem("snow.make.auto", "on"));
   await page.goto(`${APP}/make`);
   await page.getByTestId("make-form").waitFor();
   check("The brief page offers to make the whole video, on by default, and says it is labelled AI", (await page.getByTestId("make-auto").getByRole("checkbox").isChecked()) && /made by AI/.test(await page.getByTestId("make-auto").innerText()) && (await page.getByRole("button", { name: "Make my video" }).count()) === 1);

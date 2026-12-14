@@ -10,7 +10,7 @@ export default function Footer() {
         <div className="site-footer__brand">
           <Link to="/" className="site-footer__logo">
             <BrandMark />
-            <span>CodeTrail</span>
+            <span>SNOW</span>
           </Link>
           <p>Spoken code walkthroughs, connected to the code.</p>
         </div>
@@ -34,7 +34,7 @@ export default function Footer() {
       </div>
 
       <div className="site-footer__bottom">
-        <span>© {year} CodeTrail</span>
+        <span>© {year} SNOW</span>
         <span>Built by Utsav Singh</span>
       </div>
     </footer>

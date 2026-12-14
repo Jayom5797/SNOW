@@ -1,14 +1,17 @@
 // End-to-end browser test of repository import against a DEPLOYED preview site.
 //   node test/import.preview.js <site-url> <backend-url>
 // Example:
-//   node test/import.preview.js https://preview-4jiy--codetrail.amplify.app https://utsav-go74--codetrail.backend.amplify.app
+//   node test/import.preview.js https://preview-z73y--snow.amplify.app https://utsav-3vam--snow.backend.amplify.app
 //
 // It creates one temporary verified user with your AWS login (AWS_PROFILE, default
 // codenarrate), drives your installed Chrome through the real pages, imports the public
 // demo repository, browses it, tries two failing imports, and deletes the user. Files the
 // import wrote to the bucket stay there (a few KB).
 import { makePng } from "./png.js";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
@@ -16,7 +19,7 @@ import { fromIni } from "@aws-sdk/credential-providers";
 
 const [site, backendUrl] = process.argv.slice(2);
 if (!site?.startsWith("https://") || !backendUrl?.startsWith("https://")) throw new Error("Usage: node test/import.preview.js <https site url> <https backend url>");
-if (new URL(site).hostname === "codetrail.amplify.app" && process.env.ALLOW_PRODUCTION !== "1") {
+if (new URL(site).hostname === "snow.amplify.app" && process.env.ALLOW_PRODUCTION !== "1") {
   throw new Error("Refusing to run against production. Set ALLOW_PRODUCTION=1 to create and delete one temporary user there.");
 }
 process.env.AWS_REGION ??= "us-east-1";
@@ -158,7 +161,7 @@ try {
 
   // A repository that does not exist.
   await page.getByRole("button", { name: "Import another" }).click();
-  await page.getByLabel("GitHub repository address").fill("https://github.com/Utsav-Singh-35/this-repository-does-not-exist-codetrail");
+  await page.getByLabel("GitHub repository address").fill("https://github.com/Utsav-Singh-35/this-repository-does-not-exist-snow");
   await page.getByRole("button", { name: "Import repository" }).click();
   const failure = page.getByRole("alert").filter({ hasText: /couldn't find that repository/ });
   await failure.waitFor({ timeout: 120000 });
@@ -325,6 +328,26 @@ try {
   await page.getByRole("button", { name: "Delete this note" }).click();
   await page.waitForFunction(() => ![...document.querySelectorAll("[data-testid=note]")].some((item) => /End-to-end note/.test(item.textContent)), null, { timeout: 15000 });
   check("Deleting the note removes it", true);
+  // Export as MP4 through the real exporter Lambda: the published version is drawn on the server and the file is downloaded and probed.
+  await page.getByTestId("studio-export").click();
+  await page.getByTestId("export-start").waitFor({ timeout: 30000 });
+  check("The studio's Export window offers the published version", (await page.getByTestId("export-start").innerText()) === "Export MP4");
+  const exportStarted = Date.now();
+  await page.getByTestId("export-start").click();
+  await page.waitForFunction(() => document.querySelector("[data-testid=export-done], [data-testid=export-failed]"), null, { timeout: 600000 });
+  const exportSeconds = ((Date.now() - exportStarted) / 1000).toFixed(0);
+  const exportFailed = (await page.getByTestId("export-failed").count()) ? await page.getByTestId("export-failed").innerText() : "";
+  check("The exporter Lambda makes the video", (await page.getByTestId("export-done").count()) === 1, exportFailed || `${exportSeconds} s`);
+  if ((await page.getByTestId("export-done").count()) === 1) {
+    const [download] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), page.getByTestId("export-download").click()]);
+    const file = join(tmpdir(), `snow-e2e-${Date.now()}.mp4`);
+    await download.saveAs(file);
+    const probe = JSON.parse(spawnSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,codec_type,width,height:format=duration", "-of", "json", file], { encoding: "utf8" }).stdout || "{}");
+    const video = (probe.streams ?? []).find((stream) => stream.codec_type === "video");
+    const audio = (probe.streams ?? []).find((stream) => stream.codec_type === "audio");
+    check("The download is an H.264 video at 1280 by 720 with an AAC sound track", video?.codec_name === "h264" && video?.width === 1280 && video?.height === 720 && audio?.codec_name === "aac", `${video?.codec_name} ${video?.width}x${video?.height} ${audio?.codec_name}, ${Number(probe.format?.duration ?? 0).toFixed(1)} s, ${statSync(file).size} bytes`);
+  }
+  await page.keyboard.press("Escape");
   await page.getByRole("tab", { name: "Publish", exact: true }).click();  await page.getByRole("button", { name: "Stop sharing" }).click();
   await page.getByRole("button", { name: "Make it private" }).click();
   await page.getByTestId("publish-private").waitFor({ timeout: 20000 });

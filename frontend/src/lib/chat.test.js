@@ -24,9 +24,9 @@ describe("what the chat remembers", () => {
     saveMessages(storage, "t", [{ id: "a", role: "user", text: "hi" }]);
     clearMessages(storage, "t");
     expect(loadMessages(storage, "t")).toEqual([]);
-    storage.setItem("codetrail.chat.t", "{not json");
+    storage.setItem("snow.chat.t", "{not json");
     expect(loadMessages(storage, "t")).toEqual([]);
-    storage.setItem("codetrail.chat.t", JSON.stringify([{ id: "a", role: "admin" }, null, { id: "b", role: "bot" }]));
+    storage.setItem("snow.chat.t", JSON.stringify([{ id: "a", role: "admin" }, null, { id: "b", role: "bot" }]));
     expect(loadMessages(storage, "t").map((item) => item.id)).toEqual(["b"]);
   });
 });

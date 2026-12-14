@@ -15,10 +15,9 @@ if (!repoDir) throw new Error("Pass the demo repository directory.");
 const RUNS = Number(runsArg);
 
 const MODELS = [
-  // Prices are USD per 1,000 tokens. Nova Pro is from the AWS Price List API (us-east-1).
-  // Claude Haiku 4.5 is NOT in the price list; 0.001 / 0.005 is the rate I recall from its launch and is unverified. Sonnet 5.5 is not available to this account and Sonnet 4.6 needs the Anthropic use-case form.
+  // Prices are USD per 1,000 tokens, from the AWS Price List API (service AmazonBedrock, us-east-1, on demand). Amazon models only.
   { name: "Nova Pro", id: "us.amazon.nova-pro-v1:0", inPrice: 0.0008, outPrice: 0.0032, priceVerified: true },
-  { name: "Claude Haiku 4.5", id: "us.anthropic.claude-haiku-4-5-20251001-v1:0", inPrice: 0.001, outPrice: 0.005, priceVerified: false },
+  { name: "Nova 2 Lite", id: "us.amazon.nova-2-lite-v1:0", inPrice: 0.00033, outPrice: 0.00275, priceVerified: true },
 ];
 
 const LIMITS = { calls: 14, inputTokens: 120_000, outputTokens: 8_000 };

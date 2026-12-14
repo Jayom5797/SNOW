@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { AI_VOICES, DEFAULT_VOICE, MAX_SCRIPT_CHARS } from "../../../../shared/voices.js";
 import { makeVoice, withMadeVoice } from "../../lib/voice.js";
 import Orb from "../ui/Orb.jsx";
-const KEY = "codetrail.voice";
+const KEY = "snow.voice";
 const rememberedVoice = () => {
   const saved = window.localStorage.getItem(KEY);
   return AI_VOICES.some((item) => item.id === saved) ? saved : DEFAULT_VOICE;
