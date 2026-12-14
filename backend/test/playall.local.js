@@ -53,11 +53,6 @@ async function totals() {
   return Object.fromEntries(result.data.map((row) => [`${row.kind}:${row.key}`, row.n]));
 }
 
-import { spawnSync } from "node:child_process";
-import { mkdtempSync, statSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-const work = mkdtempSync(join(tmpdir(), "codetrail-playall-"));
 async function draftOf(tourId) {
   return must(await service.from("tour_drafts").select("content").eq("tour_id", tourId).single(), "draft").content;
 }
@@ -131,38 +126,7 @@ try {
   check("It plays on through the scenes as one video", (await label()) !== early, `${early} then ${await label()}`);
   await page.waitForTimeout(3500);
   check("It stops at the end", (await page.getByTestId("play-all").getByRole("button", { name: /^Pause/ }).count()) === 0);
-  check("Export MP4 is offered under it", (await page.getByTestId("export-mp4").count()) === 1);
-
-  // Export ---------------------------------------------------------------------------------------------------------------------------------------
-  const supported = await page.evaluate(() => Boolean(navigator.mediaDevices?.getDisplayMedia) && typeof MediaRecorder !== "undefined" && ["video/mp4;codecs=\"avc1.640028,mp4a.40.2\"", "video/mp4"].some((type) => MediaRecorder.isTypeSupported(type)));
-  if (!supported) {
-    check("A browser that cannot record an MP4 is told so and the button is off", await page.getByTestId("export-mp4").isDisabled() && /MP4|Chrome/.test(await page.getByTestId("export-status").innerText()));
-  } else {
-    const download = page.waitForEvent("download", { timeout: 60000 }).catch(() => null);
-    await page.getByTestId("export-mp4").click();
-    await page.waitForFunction(() => ["recording", "error", "done"].includes(document.querySelector('[data-testid="export-panel"]')?.getAttribute("data-phase")), null, { timeout: 20000 }).catch(() => {});
-    const phase = await page.getByTestId("export-panel").getAttribute("data-phase");
-    if (phase === "error") {
-      const message = await page.getByTestId("export-status").innerText();
-      console.log(`NOTE  The headless browser could not share its tab (${message}), so the file itself is not checked here.`);
-      check("A refused recording says why and leaves the video as it was", message.length > 10);
-    } else {
-      check("Export records while it plays", phase === "recording" || phase === "done");
-      const file = await download;
-      check("It finishes by itself and saves a file", Boolean(file));
-      if (file) {
-        const path = join(work, "out.mp4");
-        await file.saveAs(path);
-        check("The file is named after the video, as an MP4", file.suggestedFilename() === "play-all-tour.mp4", file.suggestedFilename());
-        const probe = spawnSync("ffprobe", ["-v", "error", "-show_entries", "stream=codec_name,codec_type,width,height:format=duration,format_name", "-of", "json", path], { encoding: "utf8" });
-        const info = JSON.parse(probe.stdout || "{}");
-        const length = Number(info.format?.duration ?? 0);
-        check("It is one real MP4 with H.264 video", /mp4/.test(info.format?.format_name ?? "") && (info.streams ?? []).some((s) => s.codec_type === "video" && s.codec_name === "h264"), JSON.stringify(info.streams));
-        check("It is one video of about 6 seconds, not three separate ones", length > 5 && length < 11, `${length.toFixed(2)} s`);
-        check("It is not empty", statSync(path).size > 20000, `${statSync(path).size} bytes`);
-      }
-    }
-  }
+  check("The old recording based export is gone from this window", (await page.getByTestId("export-mp4").count()) === 0 && (await page.getByTestId("export-panel").count()) === 0);
   await page.keyboard.press("Escape");
   check("Escape closes the window and the studio is as it was", (await page.getByTestId("play-all").count()) === 0 && (await monitor.count()) === 1);
   check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));

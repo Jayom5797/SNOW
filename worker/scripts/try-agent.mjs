@@ -47,7 +47,7 @@ try {
   console.log("import", imported.status);
   const row = must(await client.from("jobs").select("result").eq("id", imp.id).single(), "read import");
   const repo = must(await client.from("snapshots").select("repository_id").eq("id", row.result.snapshot_id).single(), "read snapshot");
-  const job = must(await client.from("jobs").insert({ owner_id: userId, type: "run_agent", input: { agent: "tour_builder", repository_id: repo.repository_id, goal, ...(process.env.MODE === "storyboard" ? { mode: "storyboard" } : {}) } }).select("id").single(), "create agent job");
+  const job = must(await client.from("jobs").insert({ owner_id: userId, type: "run_agent", input: { agent: "tour_builder", repository_id: repo.repository_id, goal, ...(process.env.MODE === "storyboard" ? { mode: "storyboard" } : {}), ...(Number(process.env.VIDEO_SECONDS) ? { seconds: Number(process.env.VIDEO_SECONDS) } : {}) } }).select("id").single(), "create agent job");
   const started = Date.now();
   const outcome = await processJob({ client, storage, jobId: job.id, bedrock: watched(createBedrock({ region: process.env.AWS_REGION })) });
   console.log("outcome", outcome.status, "in", ((Date.now() - started) / 1000).toFixed(1), "seconds");

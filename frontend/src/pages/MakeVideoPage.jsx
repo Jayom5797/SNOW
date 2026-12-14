@@ -466,8 +466,8 @@ function RunFlow({ jobId }) {
           <Link to={toStudio(`/tours/${tourId}/preview`)} className="auth-button auth-button--ghost">
             Preview the tour
           </Link>
-          <Link to={toStudio(`/tours/${tourId}?playall=1`)} className="auth-button auth-button--ghost" data-testid="make-export">
-            Play all and export an MP4
+          <Link to={toStudio(`/tours/${tourId}?export=1`)} className="auth-button auth-button--ghost" data-testid="make-export">
+            Export as MP4
           </Link>
           <Link to={toStudio(`/tours/${tourId}`)} className="auth-button auth-button--ghost">
             Edit it in the studio
@@ -477,7 +477,7 @@ function RunFlow({ jobId }) {
           </Link>
         </p>
         <p className="acct-note">
-          Export MP4 plays the whole video once in a window and saves it as one file (Chrome or Edge on a computer). For a frame exact file with music and a blend between scenes, publish the tour, then run <code>npm run export-tour -w backend -- &lt;the link&gt; --out video.mp4</code> on your own computer. It needs Chrome and ffmpeg. Add <code>--transition fade</code> for a short blend between scenes, and <code>--music song.mp3</code> (a file you have the right to use) to put music under the voice.
+          Export as MP4 draws the video on our server, frame by frame, with its voice, and gives you one file to download. It shares the tour by link first, because the file is drawn from the published page. Music and a choice of blend between scenes are options of the command line tool: publish the tour, then run <code>npm run export-tour -w backend -- &lt;the link&gt; --out video.mp4</code> on your own computer (it needs Chrome and ffmpeg), with <code>--transition fade</code> and <code>--music song.mp3</code> (a file you have the right to use).
         </p>
       </section>
     </>

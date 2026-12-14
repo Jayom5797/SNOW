@@ -3,9 +3,10 @@
 // code: the creator decides later. Nothing here can publish, edit a tour, or touch another
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
+import { buildOverview } from "./overview.js";
 import { LAYOUTS, LOOKS, STORYBOARD_LIMITS, checkNarration, checkStoryboard } from "../../../shared/storyboard.js";
 
-export const LIMITS = { maxListed: 300, maxLines: 150, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
+export const LIMITS = { maxListed: 300, maxLines: 150, minLines: 60, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
 
 /** The picture type a file really is, from its first bytes (the model API takes png, jpeg, gif and webp). */
 export function imageFormatOf(buffer) {
@@ -95,7 +96,7 @@ const safeWord = (text) => String(text ?? "").replace(/[^A-Za-z0-9_.-]/g, "").sl
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false }) {
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null }) {
   const fileRows = must(await client.from("snapshot_files").select("path,language,support_level,line_count,size_bytes").eq("snapshot_id", snapshotId).order("path").limit(5000), "load files");
   const files = new Map(fileRows.map((row) => [row.path, row]));
   const texts = new Map();
@@ -122,7 +123,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
     },
     {
       name: "read_file_range",
-      description: `Read lines of one file, with line numbers. At most ${LIMITS.maxLines} lines per call.`,
+      description: `Read lines of one file, with line numbers. A call returns ${LIMITS.minLines} to ${LIMITS.maxLines} lines starting at start_line (a shorter request is widened to ${LIMITS.minLines}), so ask for the part you need once and do not read a file in small slices.`,
       schema: obj({ path: { type: "string" }, start_line: { type: "integer" }, end_line: { type: "integer" } }, ["path"]),
       run: async ({ path, start_line = 1, end_line }) => {
         const row = files.get(path);
@@ -130,7 +131,8 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         if (row.language === "image") throw new Error(`"${path}" is an image.`);
         const lines = await loadLines(path);
         const start = Math.max(1, Number.parseInt(start_line, 10) || 1);
-        const end = Math.min(lines.length, Number.parseInt(end_line, 10) || start + LIMITS.maxLines - 1, start + LIMITS.maxLines - 1);
+        const asked = Number.parseInt(end_line, 10) || start + LIMITS.maxLines - 1;
+        const end = Math.min(lines.length, Math.max(asked, start + LIMITS.minLines - 1), start + LIMITS.maxLines - 1);
         if (start > lines.length) throw new Error(`"${path}" has only ${lines.length} lines.`);
         return `${path} lines ${start} to ${end} of ${lines.length}\n${lines.slice(start - 1, end).map((text, i) => `${start + i}: ${text}`).join("\n")}`;
       },
@@ -274,6 +276,20 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       },
     };
     tools.splice(tools.findIndex((tool) => tool.name === "propose_diagram"), 1, storyboardTool);
+  }
+  // A map of the repository: folders, the start of the README, the biggest files and what they define. It is a tool, not part of the first
+  // message, so repository text still only ever arrives as a tool result. It is last in the list so the other tools keep their order.
+  if (repositoryName) {
+    let overview = null;
+    tools.push({
+      name: "get_overview",
+      description: "A map of the repository: its folders by size, the start of the README, and the biggest code files with the main things defined in each. Call this first, once.",
+      schema: obj({}),
+      run: async () => {
+        overview ??= (await buildOverview({ client, storage, snapshotId, repositoryName })) || "No overview could be built. Use list_files.";
+        return overview;
+      },
+    });
   }
   return { tools, files };
 }
