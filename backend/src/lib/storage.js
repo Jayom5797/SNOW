@@ -53,9 +53,15 @@ export async function presignPut(key, contentType, size) {
   const command = new PutObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key, ContentType: contentType, ContentLength: size });
   return getSignedUrl(client(), command, { expiresIn: UPLOAD_URL_SECONDS, signableHeaders: new Set(["content-type", "content-length"]) });
 }
-export async function presignGet(key) {
+export async function presignGet(key, { downloadName = null, contentType = null } = {}) {
   assertSafeKey(key);
-  return getSignedUrl(client(), new GetObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key }), { expiresIn: DOWNLOAD_URL_SECONDS });
+  // With a name, the address makes the browser save the file under that name instead of playing it.
+  const safeName = downloadName ? downloadName.replace(/[^A-Za-z0-9._ -]/g, "_").slice(0, 100) : null;
+  return getSignedUrl(
+    client(),
+    new GetObjectCommand({ Bucket: process.env.BUCKET_NAME, Key: key, ...(safeName ? { ResponseContentDisposition: `attachment; filename="${safeName}"` } : {}), ...(contentType ? { ResponseContentType: contentType } : {}) }),
+    { expiresIn: DOWNLOAD_URL_SECONDS },
+  );
 }
 /** The size of a stored object in bytes, or null if there is none. */
 export async function objectSize(key) {

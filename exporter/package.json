@@ -1,0 +1,20 @@
+{
+  "name": "@codetrail/exporter",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Turns a published CodeTrail video into an MP4 in the cloud: a browser draws each frame, ffmpeg joins them. Not an npm workspace; built into a container image for Lambda.",
+  "dependencies": {
+    "@aws-amplifygen3/backend-client-js": "^1.0.0",
+    "@aws-sdk/client-s3": "^3.1186.0",
+    "@aws-sdk/credential-providers": "^3.1186.0",
+    "@sparticuz/chromium": "^158.0.1",
+    "playwright-core": "^1.65.2"
+  },
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  },
+  "scripts": {
+    "test": "vitest run"
+  }
+}

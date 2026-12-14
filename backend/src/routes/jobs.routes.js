@@ -1,8 +1,9 @@
 import { Router } from "express";
 import { parseRepositoryUrl } from "../lib/github-url.js";
 import { MAX_SCRIPT_CHARS, isVoice } from "../lib/voices.js";
+import { runExportLocally } from "../lib/local-export.js";
 import { runJobLocally } from "../lib/local-worker.js";
-import { putObject, usesS3 } from "../lib/storage.js";
+import { localPathFor, presignGet, putObject, usesS3 } from "../lib/storage.js";
 import { requireUser, sendDataError } from "../middleware/auth.middleware.js";
 
 export const jobsRouter = Router();
@@ -20,6 +21,7 @@ jobsRouter.post("/jobs", requireUser, async (request, response) => {
   if (type === "transcribe_scene") return startTranscription(request, response);
   if (type === "run_agent") return startAgent(request, response);
   if (type === "synthesize_scene") return startVoice(request, response);
+  if (type === "export_video") return startExport(request, response);
   if (type !== "import_repo") {
     response.status(400).json({ error: "That kind of job isn't supported." });
     return;
@@ -288,3 +290,119 @@ async function startVoice(request, response) {
   }
   response.status(202).json({ id: jobId });
 }
+
+// ---- Exporting a published video as an MP4 ----------------------------------------------------------------------------------------------
+// The exporter opens the tour's public page like a visitor and draws it frame by frame, so only a tour that is shared by link (unlisted or
+// public) and has a published version can be exported. The job row names the tour, its link name and the version; the exporter reads
+// nothing else from the request.
+const MAX_ACTIVE_EXPORTS = 1;
+const MAX_EXPORTS_PER_DAY = 10;
+async function startExport(request, response) {
+  const { tourId } = request.body ?? {};
+  if (typeof tourId !== "string" || !UUID.test(tourId)) {
+    response.status(400).json({ error: "Choose one of your tours." });
+    return;
+  }
+  const db = request.db;
+  const tour = await db.from("tours").select("id,slug,visibility").eq("id", tourId).maybeSingle();
+  if (tour.error) return sendDataError(response, tour.error);
+  if (!tour.data) {
+    response.status(404).json({ error: "That tour wasn't found." });
+    return;
+  }
+  const latest = await db.from("tour_versions").select("version").eq("tour_id", tourId).order("version", { ascending: false }).limit(1).maybeSingle();
+  if (latest.error) return sendDataError(response, latest.error);
+  if (!latest.data) {
+    response.status(409).json({ error: "Publish this video first. Only a published version can be exported." });
+    return;
+  }
+  if (tour.data.visibility === "private") {
+    response.status(409).json({ error: "This video is not shared by link right now, so it can't be drawn. Publish it again, then export." });
+    return;
+  }
+  const active = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "export_video")
+    .in("status", ["queued", "running"])
+    .gte("created_at", new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString());
+  if (active.error) return sendDataError(response, active.error);
+  if ((active.count ?? 0) >= MAX_ACTIVE_EXPORTS) {
+    response.status(429).json({ error: "A video is already being made. Wait for it to finish." });
+    return;
+  }
+  const today = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "export_video")
+    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  if (today.error) return sendDataError(response, today.error);
+  if ((today.count ?? 0) >= MAX_EXPORTS_PER_DAY) {
+    response.status(429).json({ error: `You've exported ${MAX_EXPORTS_PER_DAY} videos today, which is the daily limit. Try again tomorrow.` });
+    return;
+  }
+  const created = await db.from("jobs").insert({ type: "export_video", input: { tour_id: tourId, slug: tour.data.slug, version: latest.data.version } }).select("id").single();
+  if (created.error) return sendDataError(response, created.error);
+  const jobId = created.data.id;
+  try {
+    if (usesS3()) await putObject(`export-jobs/${jobId}.json`, JSON.stringify({ jobId }));
+    else runExportLocally(jobId);
+  } catch (error) {
+    console.error("Could not start the exporter:", error);
+    await db.from("jobs").update({ status: "cancelled" }).eq("id", jobId);
+    response.status(502).json({ error: "The video couldn't be started. Try again in a moment." });
+    return;
+  }
+  response.status(202).json({ id: jobId, version: latest.data.version });
+}
+
+// Where to download a finished video from: a signed address that saves the file under the tour's name, or, in development, this API.
+async function findExport(request, response) {
+  if (!UUID.test(request.params.id)) {
+    response.status(404).json({ error: "That video wasn't found." });
+    return null;
+  }
+  const job = await request.db.from("jobs").select("id,type,status,result").eq("id", request.params.id).maybeSingle();
+  if (job.error) {
+    sendDataError(response, job.error);
+    return null;
+  }
+  if (!job.data || job.data.type !== "export_video") {
+    response.status(404).json({ error: "That video wasn't found." });
+    return null;
+  }
+  if (job.data.status !== "succeeded" || typeof job.data.result?.key !== "string" || !job.data.result.key.startsWith(`exports/`)) {
+    response.status(409).json({ error: "That video isn't finished yet." });
+    return null;
+  }
+  return job.data;
+}
+async function fileNameFor(request, job) {
+  const tour = await request.db.from("tours").select("title").eq("id", job.result.tour_id).maybeSingle();
+  const base = String(tour.data?.title ?? "video").normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 60);
+  return `${base || "codetrail-video"}.mp4`;
+}
+jobsRouter.get("/exports/:id/url", requireUser, async (request, response) => {
+  const job = await findExport(request, response);
+  if (!job) return;
+  const name = await fileNameFor(request, job);
+  if (usesS3()) {
+    response.json({ url: await presignGet(job.result.key, { downloadName: name, contentType: "video/mp4" }), name, size_bytes: job.result.size_bytes ?? null, direct: true });
+    return;
+  }
+  response.json({ url: `/api/exports/${job.id}/media`, name, size_bytes: job.result.size_bytes ?? null, direct: false });
+});
+// Development only: serves the stored file.
+jobsRouter.get("/exports/:id/media", requireUser, async (request, response) => {
+  if (usesS3()) {
+    response.status(404).json({ error: "Not found." });
+    return;
+  }
+  const job = await findExport(request, response);
+  if (!job) return;
+  const name = await fileNameFor(request, job);
+  response.set({ "Content-Type": "video/mp4", "Content-Disposition": `attachment; filename="${name}"`, "X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store" });
+  response.sendFile(localPathFor(job.result.key), { dotfiles: "allow" }, (error) => {
+    if (error && !response.headersSent) response.status(404).json({ error: "That video wasn't found." });
+  });
+});

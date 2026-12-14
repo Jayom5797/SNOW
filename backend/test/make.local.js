@@ -254,6 +254,7 @@ try {
   const share = page.getByTestId("make-share");
   check("Preview, edit and publish links go to the tour", (await share.getByRole("link", { name: "Preview the tour" }).getAttribute("href")).startsWith(`/tours/${tourId}/preview?from=`) && (await share.getByRole("link", { name: "Edit it in the studio" }).getAttribute("href")).startsWith(`/tours/${tourId}?from=`) && (await share.getByRole("link", { name: "Publish a link" }).getAttribute("href")).startsWith(`/tours/${tourId}?panel=publish&from=`));
   check("It explains how to get a video file", /export-tour/.test(await share.innerText()));
+  check("Export as MP4 opens the export window in the studio", (await share.getByTestId("make-export").getAttribute("href")).startsWith(`/tours/${tourId}?export=1&from=`) && /Export as MP4/.test(await share.getByTestId("make-export").innerText()));
   await share.getByRole("link", { name: "Publish a link" }).click();
   await page.getByRole("tab", { name: /Publish/ }).waitFor({ timeout: 20000 });
   check("Publish a link opens the studio on the publish panel", (await page.getByRole("tab", { name: /Publish/ }).getAttribute("aria-selected")) === "true");

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { DEFAULT_LIMITS, MAX_FAILED_IN_A_ROW, asData, estimateCost, runAgentLoop } from "../src/agent/loop.js";
+import { DEFAULT_LIMITS, LAST_STEPS, samplingFor, MAX_FAILED_IN_A_ROW, MAX_REFUSED_PROPOSALS, asData, estimateCost, runAgentLoop } from "../src/agent/loop.js";
 
 const say = (text, usage = { inputTokens: 100, outputTokens: 20 }, stopReason = "end_turn") => ({ output: { message: { role: "assistant", content: [{ text }] } }, stopReason, usage });
 const ask = (...calls) => ({ output: { message: { role: "assistant", content: calls.map(([name, input], i) => ({ toolUse: { toolUseId: `t${i}`, name, input } })) } }, stopReason: "tool_use", usage: { inputTokens: 100, outputTokens: 20 } });
@@ -133,7 +133,42 @@ describe("runAgentLoop", () => {
     expect(result.stopReason).toBe("finished");
   });
 
-  it("stops at the token limit, adding input and output over the whole run", async () => {
+  it("stops a model that reads a file between every refused proposal, which the in-a-row rule alone never catches", async () => {
+    const refused = { ...echo, name: "propose_thing", run: () => { throw new Error("The quote is not in those lines."); } };
+    const turns = Array.from({ length: 10 }, () => [ask(["echo", {}]), ask(["propose_thing", {}])]).flat();
+    const { converse, requests } = scripted(turns);
+    const result = await runAgentLoop(base({ converse, tools: [echo, refused], limits: { maxSteps: 30 } }));
+    expect(result.stopReason).toBe("stuck");
+    expect(requests).toHaveLength(MAX_REFUSED_PROPOSALS * 2);
+  });
+  it("does not stop a model whose refused proposals are cleared by one that is accepted", async () => {
+    let tries = 0;
+    const picky = { ...echo, name: "propose_thing", run: () => { tries += 1; if (tries % 3 !== 0) throw new Error("no"); return "saved"; } };
+    const turns = Array.from({ length: 9 }, () => [ask(["echo", {}]), ask(["propose_thing", {}])]).flat();
+    const { converse } = scripted([...turns, say("done")]);
+    const result = await runAgentLoop(base({ converse, tools: [echo, picky], limits: { maxSteps: 40 } }));
+    expect(result.stopReason).toBe("finished");
+  });  it("tells the model how many steps are left after every tool result", async () => {
+    const { converse, requests } = scripted([ask(["echo", {}]), say("done")]);
+    await runAgentLoop(base({ converse, limits: { maxSteps: 30 } }));
+    const note = requests[1].messages.at(-1).content.find((item) => item.text)?.text;
+    expect(note).toBe("Steps left: 29 of 30.");
+  });
+  it("tells the model to stop reading and propose when few steps are left and nothing was proposed", async () => {
+    const turns = Array.from({ length: 12 }, () => ask(["echo", {}]));
+    const { converse, requests } = scripted([...turns, say("done")]);
+    await runAgentLoop(base({ converse, limits: { maxSteps: 12 + LAST_STEPS - 1 } }));
+    const notes = requests.slice(1).map((request) => request.messages.at(-1).content.find((item) => item.text)?.text ?? "");
+    expect(notes[0]).toMatch(/^Steps left: \d+ of \d+\.$/);
+    expect(notes.at(-1)).toMatch(/Stop reading now and call a propose tool/);
+  });
+  it("stops nagging once a proposal has been accepted", async () => {
+    const accepted = { ...echo, name: "propose_thing", run: () => "saved" };
+    const { converse, requests } = scripted([ask(["propose_thing", {}]), ask(["echo", {}]), say("done")]);
+    await runAgentLoop(base({ converse, tools: [echo, accepted], limits: { maxSteps: LAST_STEPS } }));
+    const notes = requests.slice(1).map((request) => request.messages.at(-1).content.find((item) => item.text)?.text ?? "");
+    expect(notes.every((note) => !/Stop reading/.test(note))).toBe(true);
+  });  it("stops at the token limit, adding input and output over the whole run", async () => {
     const big = (usage) => ({ ...ask(["echo", {}]), usage });
     const { converse } = scripted([big({ inputTokens: 600, outputTokens: 100 }), big({ inputTokens: 700, outputTokens: 100 }), say("never")]);
     const result = await runAgentLoop(base({ converse, limits: { maxTokens: 1500 } }));
@@ -178,14 +213,33 @@ describe("runAgentLoop", () => {
     const { converse, requests } = scripted([ask(["echo", { text: "a" }], ["echo", { text: "b" }]), say("ok")]);
     await runAgentLoop(base({ converse }));
     const results = requests[1].messages.at(-1).content;
-    expect(results.map((item) => item.toolResult.toolUseId)).toEqual(["t0", "t1"]);
+    expect(results.filter((item) => item.toolResult).map((item) => item.toolResult.toolUseId)).toEqual(["t0", "t1"]);
   });
 });
 
-describe("estimateCost", () => {
+describe("models that are not sent a temperature", () => {
+  it("leaves temperature out for Amazon Ergo, which refuses it, and sends it to the others", () => {
+    expect(samplingFor("us.amazon.ergo-1.0", 1)).toEqual({ maxTokens: 4000 });
+    expect(samplingFor("us.amazon.nova-2-lite-v1:0", 1)).toEqual({ maxTokens: 4000, temperature: 0.3 });
+  });
+  it("counts the cached part of the prompt that Ergo reports apart, toward the size of the run", async () => {
+    const cached = { ...say("done"), usage: { inputTokens: 4, outputTokens: 10, cacheReadInputTokens: 3000, cacheWriteInputTokens: 70 } };
+    const { converse, requests } = scripted([cached]);
+    const result = await runAgentLoop(base({ converse, model: "us.amazon.ergo-1.0" }));
+    expect(requests[0].inferenceConfig).toEqual({ maxTokens: 4000 });
+    expect(result).toMatchObject({ inputTokens: 3074, outputTokens: 10, cacheReadTokens: 3000, cacheWriteTokens: 70 });
+  });
+});describe("estimateCost", () => {
   it("prices Nova Pro by the thousand tokens, and answers 0 for a model with no known price", () => {
     expect(estimateCost("us.amazon.nova-pro-v1:0", 10_000, 1_000)).toBeCloseTo(0.0112, 5);
     expect(estimateCost("some.other-model", 10_000, 1_000)).toBe(0);
+  });
+  it("prices Nova 2 Lite from the AWS price list", () => {
+    expect(estimateCost("us.amazon.nova-2-lite-v1:0", 10_000, 1_000)).toBeCloseTo(0.0033 + 0.00275, 5);
+  });
+  it("prices Ergo with its cache read and write prices, and the rest of the prompt at the plain price", () => {
+    // 4 plain input, 3000 cache read, 70 cache write, 10 output
+    expect(estimateCost("us.amazon.ergo-1.0", 3074, 10, { cacheRead: 3000, cacheWrite: 70 })).toBeCloseTo(0.000004 * 1.1 + 3 * 0.000033 + 0.07 * 0.001375 + 0.01 * 0.0033, 4);
   });
   it("has the limits the design promises", () => {
     expect(DEFAULT_LIMITS).toMatchObject({ maxSteps: 20, maxTokens: 200_000, maxMillis: 300_000 });

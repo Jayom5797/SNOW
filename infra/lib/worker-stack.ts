@@ -1,7 +1,8 @@
 import * as path from "node:path";
-import { CfnOutput, Duration, RemovalPolicy, Stack, type StackProps, Tags } from "aws-cdk-lib";
+import { CfnOutput, Duration, RemovalPolicy, Size, Stack, type StackProps, Tags } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
@@ -25,6 +26,8 @@ export interface WorkerStackProps extends StackProps {
   disposable: boolean;
   /** Sites whose pages upload and play recordings straight from this bucket (browser CORS). */
   allowedOrigins: string[];
+  /** This environment's own site. The video exporter opens its public tour pages (/t/<link>) here to draw them. */
+  siteUrl: string;
 }
 
 // Long-running work for CodeTrail: imports, analysis, transcription and agent runs.
@@ -50,6 +53,9 @@ export class WorkerStack extends Stack {
         // Job and result files are only needed while a job runs and while the page reads it.
         { id: "expire-job-files", prefix: "jobs/", expiration: Duration.days(7) },
         { id: "expire-result-files", prefix: "results/", expiration: Duration.days(30) },
+        // A made video is a download, not an archive: the page says it is kept for 7 days. Export job files are only a trigger.
+        { id: "expire-exported-videos", prefix: "exports/", expiration: Duration.days(7) },
+        { id: "expire-export-job-files", prefix: "export-jobs/", expiration: Duration.days(7) },
         // Preview holds test imports only. Production keeps imported code for as long as the owner does.
         ...(props.disposable ? [{ id: "expire-preview-snapshots", prefix: "snapshots/", expiration: Duration.days(30) }] : []),
         { id: "abort-stale-uploads", abortIncompleteMultipartUploadAfter: Duration.days(1) },
@@ -129,6 +135,45 @@ export class WorkerStack extends Stack {
       suffix: ".json",
     });
 
+    // The video exporter: a container image with Chromium and ffmpeg (../../exporter). It opens this environment's public tour page, takes
+    // one screenshot per frame at exact times, and joins them with the narration into one MP4 (exports/<owner>/<id>.mp4). It is a
+    // separate function from the worker: it needs 10 times the memory, a different image, and a retry would redraw the whole video.
+    // x86_64 because Chromium for Lambda and the static ffmpeg are built for it, and so the image builds natively on a Windows machine.
+    const exporter = new lambda.DockerImageFunction(this, "Exporter", {
+      code: lambda.DockerImageCode.fromImageAsset(path.join(import.meta.dirname, "../../exporter"), { platform: ecrAssets.Platform.LINUX_AMD64 }),
+      architecture: lambda.Architecture.X86_64,
+      memorySize: 6144,
+      ephemeralStorageSize: Size.gibibytes(4),
+      timeout: Duration.minutes(15),
+      logGroup: new logs.LogGroup(this, "ExporterLogs", {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: props.disposable ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
+      }),
+      environment: {
+        BACKEND_URL: props.backendUrl,
+        BUCKET_NAME: bucket.bucketName,
+        ENVIRONMENT_NAME: props.environmentName,
+        SITE_URL: props.siteUrl,
+        EXPORT_WORKERS: "2",
+      },
+      retryAttempts: 0,
+      onFailure: new destinations.SnsDestination(alerts),
+    });
+    bucket.grantReadWrite(exporter);
+    exporter.addToRolePolicy(new iam.PolicyStatement({ actions: ["amplifygen3:Connect"], resources: [props.backendBranchArn] }));
+    bucket.addEventNotification(s3.EventType.OBJECT_CREATED, new s3n.LambdaDestination(exporter), {
+      prefix: "export-jobs/",
+      suffix: ".json",
+    });
+    const exportErrors = new cloudwatch.Alarm(this, "ExporterErrorsAlarm", {
+      alarmDescription: "The CodeTrail video exporter threw an error or ran out of time.",
+      metric: exporter.metricErrors({ period: Duration.minutes(5), statistic: "Sum" }),
+      threshold: 1,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    exportErrors.addAlarmAction(new cwActions.SnsAction(alerts));
     const errors = new cloudwatch.Alarm(this, "WorkerErrorsAlarm", {
       alarmDescription: "The CodeTrail worker threw an error.",
       metric: worker.metricErrors({ period: Duration.minutes(5), statistic: "Sum" }),
@@ -151,6 +196,7 @@ export class WorkerStack extends Stack {
 
     new CfnOutput(this, "BucketName", { value: bucket.bucketName });
     new CfnOutput(this, "WorkerFunctionName", { value: worker.functionName });
+    new CfnOutput(this, "ExporterFunctionName", { value: exporter.functionName });
     new CfnOutput(this, "AlertsTopicArn", { value: alerts.topicArn });
   }
 }

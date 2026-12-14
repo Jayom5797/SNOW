@@ -17,6 +17,7 @@ new WorkerStack(app, "CodeTrailWorkerPreview", {
   alertEmail,
   disposable: true,
   allowedOrigins: ["https://preview-4jiy--codetrail.amplify.app"],
+  siteUrl: "https://preview-4jiy--codetrail.amplify.app",
 });
 
 // Production worker: writes to the backend that `main` deploys. Its bucket and logs are
@@ -29,5 +30,6 @@ new WorkerStack(app, "CodeTrailWorkerProduction", {
   alertEmail,
   disposable: false,
   allowedOrigins: ["https://codetrail.amplify.app"],
+  siteUrl: "https://codetrail.amplify.app",
   terminationProtection: true,
 });
