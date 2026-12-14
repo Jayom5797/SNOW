@@ -78,7 +78,7 @@ try {
   await page.getByTestId("export-start").waitFor();
   check("The window says the video has to be published first and why", /not been published yet/.test(await page.getByTestId("export-why").innerText()));
   check("The main button says Publish and export", (await page.getByTestId("export-start").innerText()) === "Publish and export");
-  check("The window says how it is made and what it costs the creator in time", /1280 by 720/.test(await dialog.innerText()) && /few minutes/.test(await dialog.innerText()));
+  check("The window says how it is made and what it costs the creator in time", /1280 by 720/.test(await dialog.innerText()) && /took about 40 seconds/.test(await dialog.innerText()));
   await page.keyboard.press("Escape");
   await dialog.waitFor({ state: "detached" });
   check("Escape closes the window and nothing was published", must(await service.from("tour_versions").select("id").eq("tour_id", tour.id), "versions").length === 0);

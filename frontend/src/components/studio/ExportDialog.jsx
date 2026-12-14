@@ -75,7 +75,7 @@ export default function ExportDialog({ tourId, onClose }) {
           </p>
           {plan?.needsPublish ? <p className="dialog__note" data-testid="export-why">{WHY[plan.reason]}</p> : null}
           <p>
-            The video is drawn on our server, one frame at a time, at 1280 by 720 with its voice, and saved as one MP4 file. It takes a few minutes. You can close this window and come back: the video keeps being made.
+            The video is drawn on our server, one frame at a time, at 1280 by 720 with its voice, and saved as one MP4 file. A 5 second video took about 40 seconds in our test, and longer videos take longer. You can close this window and come back: the video keeps being made.
           </p>
         </>
       ) : null}
