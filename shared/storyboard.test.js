@@ -321,3 +321,15 @@ describe("a video of a set length", () => {
     expect(checkStoryboard(without, { maxSeconds: 10 }).ok).toBe(true);
   });
 });
+describe("title problems say what is wrong", () => {
+  it("says a missing title is missing, and where to put it", () => {
+    const input = good();
+    delete input.title;
+    expect(checkStoryboard(input).problems.join(" ")).toMatch(/title is missing.*top level.*next to "scenes"/);
+  });
+  it("says how long a title that is too long is", () => {
+    const input = good();
+    input.title = "x".repeat(130);
+    expect(checkStoryboard(input).problems.join(" ")).toMatch(/title must be 1 to 120 characters, it is 130/);
+  });
+});

@@ -69,7 +69,8 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
   const problems = [];
   const L = STORYBOARD_LIMITS;
   const title = clean(input?.title);
-  if (!title || title.length > L.titleLength) problems.push(`title must be 1 to ${L.titleLength} characters.`);
+  if (!title) problems.push(`title is missing. Send a "title" field at the top level of the storyboard, next to "scenes": the name of the whole video, 1 to ${L.titleLength} characters.`);
+  else if (title.length > L.titleLength) problems.push(`title must be 1 to ${L.titleLength} characters, it is ${title.length}.`);
   if (DASHES.test(title)) problems.push("title: do not use dashes as punctuation. Use a comma or a full stop.");
   const look = input?.look === undefined ? DEFAULT_LOOK : input.look;
   if (!LOOKS.includes(look)) problems.push(`look must be one of ${LOOKS.join(", ")}.`);

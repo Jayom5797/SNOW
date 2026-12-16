@@ -93,6 +93,30 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const safeWord = (text) => String(text ?? "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 80);
 
 /**
+ * What to tell the model when it names a file that is not there: the files that really sit in that folder (or the nearest folder
+ * that has any), and files elsewhere with the same name. A model that has guessed "src/server/raid.ts" needs the real names in front
+ * of it, not only the advice to list files, or it guesses again until the run is stopped as stuck.
+ */
+export function suggestPaths(path, allPaths, { max = 15 } = {}) {
+  const wanted = String(path ?? "");
+  const parts = wanted.split("/");
+  const name = parts.pop() ?? "";
+  const sameName = name ? allPaths.filter((p) => p.split("/").pop() === name).slice(0, 5) : [];
+  let folder = parts.join("/");
+  let inFolder = [];
+  while (true) {
+    const prefix = folder ? `${folder}/` : "";
+    // Direct children only: a folder with a thousand files below it is not a useful answer.
+    inFolder = allPaths.filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes("/"));
+    if (inFolder.length > 0 || !folder) break;
+    folder = folder.split("/").slice(0, -1).join("/");
+  }
+  const lines = [];
+  if (sameName.length) lines.push(`A file with that name is at: ${sameName.join(", ")}.`);
+  if (inFolder.length) lines.push(`Files in ${folder || "the top folder"}: ${inFolder.slice(0, max).join(", ")}${inFolder.length > max ? `, and ${inFolder.length - max} more` : ""}.`);
+  return lines.join(" ");
+}
+/**
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
@@ -127,7 +151,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       schema: obj({ path: { type: "string" }, start_line: { type: "integer" }, end_line: { type: "integer" } }, ["path"]),
       run: async ({ path, start_line = 1, end_line }) => {
         const row = files.get(path);
-        if (!row) throw new Error(`There is no file "${path}". Use list_files.`);
+        if (!row) throw new Error(`There is no file "${path}". ${suggestPaths(path, [...files.keys()])} Use list_files for more.`.replace(/\s+/g, " "));
         if (row.language === "image") throw new Error(`"${path}" is an image.`);
         const lines = await loadLines(path);
         const start = Math.max(1, Number.parseInt(start_line, 10) || 1);

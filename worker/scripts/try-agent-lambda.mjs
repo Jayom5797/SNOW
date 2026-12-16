@@ -41,8 +41,11 @@ try {
   const run = must(await client.from("agent_runs").select("*").eq("job_id", agent.id).maybeSingle(), "read run");
   if (!run) throw new Error(`no run row. Job: ${JSON.stringify(agent.row)}`);
   console.log("run", JSON.stringify({ status: run.status, model: run.model, stop_reason: run.stop_reason, steps: run.step_count, in: run.input_tokens, out: run.output_tokens, cost: run.cost_estimate, error: run.error }));
-  const steps = must(await client.from("agent_steps").select("step_no,kind,tool,output,is_error").eq("run_id", run.id).order("step_no"), "steps");
-  for (const step of steps) console.log(`  ${step.step_no} ${step.kind}${step.tool ? ` ${step.tool}` : ""}${step.is_error ? " ERROR" : ""} => ${String(step.output ?? "").slice(0, 100).replace(/\s+/g, " ")}`);
+  const steps = must(await client.from("agent_steps").select("step_no,kind,tool,input,output,is_error").eq("run_id", run.id).order("step_no"), "steps");
+  for (const step of steps) {
+  console.log(`  ${step.step_no} ${step.kind}${step.tool ? ` ${step.tool}` : ""}${step.is_error ? " ERROR" : ""} => ${String(step.output ?? "").slice(0, Number(process.env.WIDTH ?? 100)).replace(/\s+/g, " ")}`);
+if (process.env.SHOW_INPUT && step.is_error) console.log(`      sent: ${JSON.stringify(step.input).slice(0, Number(process.env.SHOW_INPUT))}`);
+}
   const suggestions = must(await client.from("agent_suggestions").select("title,proposal").eq("run_id", run.id), "suggestions");
   for (const s of suggestions) {
     if (!s.proposal.scenes) {
