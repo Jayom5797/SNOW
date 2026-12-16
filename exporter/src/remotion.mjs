@@ -21,7 +21,8 @@ const EXPORT_SCALE = 2 / 3; // the video is laid out at 1920 x 1080 and drawn at
  * those ratios and have not been measured in the container.
  */
 export function renderLimit(fx = {}) {
-  const heavy = Boolean(fx.backdrop || fx.grain);
+  // The "depth" backdrop is plain shapes with no blur, so it does not slow the drawing the way the others do.
+  const heavy = Boolean((fx.backdrop && fx.backdrop !== "depth") || fx.grain);
   if (fx.motion_blur === "strong") return { ms: 10_000, because: "strong motion blur" };
   if (fx.motion_blur === "light") return heavy ? { ms: 18_000, because: "motion blur with a moving backdrop or film grain" } : { ms: 30_000, because: "motion blur" };
   if (heavy) return { ms: 45_000, because: "a moving backdrop or film grain" };

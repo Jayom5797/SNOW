@@ -1,4 +1,4 @@
-﻿import React from "react";
+import React from "react";
 import { AbsoluteFill } from "remotion";
 import type { TourFx } from "./types";
 import { COLORS, alpha } from "./theme";
@@ -56,6 +56,42 @@ function Grid({ t, width, height }: { t: number; width: number; height: number }
         </g>
       </svg>
       <AbsoluteFill style={{ background: `radial-gradient(50% 45% at 50% 40%, ${alpha(c.ember, 0.11)}, transparent 70%)` }} />
+    </AbsoluteFill>
+  );
+}
+
+// A quiet backdrop with depth: a far grid and a near grid drifting at different speeds, and two large glows that wander slowly. Plain
+// shapes only (no blur filter), so it costs almost nothing to draw: the exporter does not count it as a heavy effect.
+function Depth({ t, width, height }: { t: number; width: number; height: number }) {
+  const c = useColors();
+  const grid = (cell: number, speed: number, opacity: number, key: string) => {
+    const shift = (t * speed) % cell;
+    const lines: React.ReactNode[] = [];
+    for (let x = -cell; x <= width + cell; x += cell) lines.push(<line key={`${key}v${x}`} x1={x + shift} y1={0} x2={x + shift} y2={height} />);
+    for (let y = -cell; y <= height + cell; y += cell) lines.push(<line key={`${key}h${y}`} x1={0} y1={y + shift * 0.6} x2={width} y2={y + shift * 0.6} />);
+    return <g stroke={c.flame} strokeOpacity={opacity} strokeWidth={key === "far" ? 1 : 1.6}>{lines}</g>;
+  };
+  const a = { x: width * (0.28 + 0.06 * Math.sin(t * 0.21)), y: height * (0.34 + 0.05 * Math.cos(t * 0.17)) };
+  const b = { x: width * (0.74 + 0.05 * Math.cos(t * 0.19)), y: height * (0.66 + 0.06 * Math.sin(t * 0.23)) };
+  return (
+    <AbsoluteFill style={{ background: COLORS.ink }}>
+      <AbsoluteFill style={{ background: `radial-gradient(${width * 0.42}px ${height * 0.5}px at ${a.x}px ${a.y}px, ${alpha(c.ember, 0.2)}, transparent 70%)` }} />
+      <AbsoluteFill style={{ background: `radial-gradient(${width * 0.36}px ${height * 0.46}px at ${b.x}px ${b.y}px, ${alpha(c.flame, 0.13)}, transparent 70%)` }} />
+      <svg width={width} height={height} style={{ position: "absolute", inset: 0 }}>
+        <defs>
+          <radialGradient id="depth-fade" cx="50%" cy="48%" r="70%">
+            <stop offset="0%" stopColor="#fff" stopOpacity="0.85" />
+            <stop offset="100%" stopColor="#fff" stopOpacity="0.1" />
+          </radialGradient>
+          <mask id="depth-mask">
+            <rect width={width} height={height} fill="url(#depth-fade)" />
+          </mask>
+        </defs>
+        <g mask="url(#depth-mask)">
+          {grid(64, 5, 0.07, "far")}
+          {grid(192, 12, 0.14, "near")}
+        </g>
+      </svg>
     </AbsoluteFill>
   );
 }
@@ -224,6 +260,7 @@ export const Backdrop: React.FC<Props> = ({ kind, frame, fps, width, height }) =
   const t = frame / fps;
   if (kind === "grid") return <Grid t={t} width={width} height={height} />;
   if (kind === "particles") return <Particles t={t} width={width} height={height} />;
+  if (kind === "depth") return <Depth t={t} width={width} height={height} />;
   if (kind === "sea") return <Sea t={t} width={width} height={height} />;
   return <Aurora t={t} />;
 };

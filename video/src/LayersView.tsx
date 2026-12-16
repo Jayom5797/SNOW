@@ -28,6 +28,8 @@ function textStyle(layer: Layer, flame: string): React.CSSProperties {
   if (layer.style === "glass") return { ...base, display: "inline-block", fontWeight: 600, padding: "0.5em 1.3em", borderRadius: 99, background: "#050d14b3", border: `1px solid ${alpha(flame, 0.45)}`, boxShadow: `0 10px 30px #0008, 0 0 24px ${alpha(flame, 0.14)}`, backdropFilter: "blur(8px)" };
   // A small mono label in the accent colour, spaced out in capitals: the kind of tag on a monitor screen (MODULE: BRAIN_MRI).
   if (layer.style === "hud") return { ...base, fontFamily: MONO, fontWeight: 500, letterSpacing: "0.16em", textTransform: "uppercase", color: flame, lineHeight: 1.3, fontSize: layer.size === "large" ? "1.5cqw" : layer.size === "medium" ? "1.15cqw" : "0.9cqw" };
+  // A giant outlined number, very faint, for behind a scene's words (03): it gives a text scene something to stand in front of.
+  if (layer.style === "numeral") return { ...base, fontFamily: MONO, fontWeight: 700, fontSize: "26cqw", lineHeight: 0.85, letterSpacing: "-0.04em", color: "transparent", WebkitTextStroke: `0.18cqw ${alpha(flame, 0.2)}`, textShadow: "none" };
   if (layer.style === "card") return { ...base, padding: "0.8em 1em", borderRadius: "0.6em", background: "#1b1a18f0", border: "1px solid #ffffff2b", boxShadow: "0 8px 24px #0006" };
   if (layer.style === "pill") return { ...base, padding: "0.4em 1em", borderRadius: 99, background: "#fffffff2", color: "#141413" };
   return base;

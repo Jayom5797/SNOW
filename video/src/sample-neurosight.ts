@@ -128,7 +128,7 @@ export const NEUROSIGHT_TOUR: TourInput = {
   title: "NeuroSight",
   transition: settings.transition ?? { type: "cut", ms: 0 },
   captionStyle: settings.caption_style ?? "plain",
-  fx: { ...settings.fx, backdrop: "grid", glow: true },
+  fx: { ...settings.fx },
   pictures,
   scenes,
 };

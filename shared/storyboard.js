@@ -267,7 +267,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
     }    total += Number.isFinite(seconds) ? Math.round(seconds) : 0;
     scenes.push(made);
   });
-  if (needDiagram && diagrams === 0) problems.push("Make one of the middle scenes a diagram scene (layout diagram) with 3 or 4 boxes that have one or two word labels, each box with a real code reference. The video lights each box in turn, so put the boxes in the order the work happens. Shorten the other scenes to fit.");
+  if (needDiagram && diagrams === 0) problems.push("Make one of the middle scenes a diagram scene (layout diagram) with 3 or 4 boxes that have one or two word labels (a box for real code has a code reference; a box for an idea may have none). The video lights each box in turn, so put the boxes in the order the work happens. Shorten the other scenes to fit.");
   if (codeScenes > L.maxCodeScenes) problems.push(`Use at most ${L.maxCodeScenes} code scenes (you used ${codeScenes}).`);
   if (blocks > L.maxBlocks) problems.push(`Use at most ${L.maxBlocks} result, steps or stats scenes (you used ${blocks}).`);
   if (pictures > L.maxPictures) problems.push(`Use at most ${L.maxPictures} picture scenes (you used ${pictures}).`);
@@ -318,11 +318,12 @@ export function cameraFor(scene, look) {
 }
 /** What the whole tour gets from the look: how scenes give way to each other and how the captions are drawn. */
 export function tourSettingsFor(look) {
-  // The finishing effects chosen here are the ones that cost nothing extra to export (see exporter/src/remotion.mjs, renderLimit): a
-  // moving backdrop, grain and motion blur make a video slower to draw, so those are the creator's choice in the studio.
-  if (look === "calm") return { transition: { type: "fade", ms: 700 }, fx: { vignette: true, breathe: true, clean_boxes: true } };
-  if (look === "punchy") return { transition: { type: "slide", ms: 350 }, caption_style: "pop", fx: { vignette: true, glow: true, leaks: true, breathe: true, clean_boxes: true } };
-  return { fx: { vignette: true, glow: true, breathe: true, clean_boxes: true } };
+  // The finishing effects chosen here are the ones that cost almost nothing to export (see exporter/src/remotion.mjs, renderLimit): the
+  // monitor frame and the "depth" backdrop are plain shapes. The other moving backdrops, grain and motion blur make a video slower to
+  // draw, so those are the creator's choice in the studio.
+  if (look === "calm") return { transition: { type: "fade", ms: 700 }, fx: { vignette: true, breathe: true, clean_boxes: true, hud: true, backdrop: "depth" } };
+  if (look === "punchy") return { transition: { type: "slide", ms: 350 }, caption_style: "pop", fx: { vignette: true, glow: true, leaks: true, breathe: true, clean_boxes: true, hud: true, backdrop: "depth" } };
+  return { fx: { vignette: true, glow: true, breathe: true, clean_boxes: true, hud: true, backdrop: "depth" } };
 }
 const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
 // The thin rule under a headline: a shape in the accent colour, centred, 30% of the stage wide.
@@ -338,17 +339,17 @@ function lockup(headline, centre) {
   const ruleY = top + lines * lineHeight + 250;
   return { top, ruleY, nextY: ruleY + 350, size };
 }
-const rule = (y) => ({ kind: "shape", shape: "rect", fill: "flame", x: 3500, y, w: 3000, h: 100, opacity: 70 });
+const rule = (y, width = 3000) => ({ kind: "shape", shape: "rect", fill: "flame", x: width === 3000 ? 3500 : 800, y, w: width, h: 100, opacity: 70 });
 
 /**
  * The layers of one scene, placed by layout, with how they come in. Positions are tenths of a percent of the stage.
  * Lines come in one after another (each a little later than the one before), so a viewer reads them in order.
  * `assetFor(path)` gives the id of the picture made from a repository image; with none, a picture scene shows only its caption.
  */
-export function layersFor(scene, assetFor = () => null, look = DEFAULT_LOOK) {
-  return styled(plainLayersFor(scene, assetFor), look, scene);
+export function layersFor(scene, assetFor = () => null, look = DEFAULT_LOOK, index = 0) {
+  return styled(plainLayersFor(scene, assetFor, index), look, scene);
 }
-function plainLayersFor(scene, assetFor) {
+function plainLayersFor(scene, assetFor, index = 0) {
   const [first, ...rest] = scene.lines;
   const come = (layer, preset, at = 0, ms = 700, ease = "out") => ({ ...layer, ...(at > 0 ? { start_ms: at } : {}), animate: { in: preset, ms, ease } });
   const step = 650;
@@ -358,13 +359,13 @@ function plainLayersFor(scene, assetFor) {
     return [
       ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 2500, y: 500, w: 5000, fit_bottom: 7600 }, "zoom", 0, 900)] : []),
       come(text(first, "medium", "pill", 1500, 7900, 7000, { align: "center" }), "slide-up", 500),
-      ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 9200, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
+      ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 8800, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
     ];
   }
   // A title lockup, as in a hand-made intro: the headline in the display serif, a rule that draws itself under it, then the line
   // below that comes in last. The rule sits below where a two line headline ends.
   if (scene.layout === "title") {
-    const at = lockup(first, 3500);
+    const at = lockup(first, 4200);
     return [
       come(text(first, at.size, "display", 1000, at.top, 8000, { align: "center" }), "slide-up", 0, 1000),
       come(rule(at.ruleY), "wipe", 450, 900),
@@ -376,31 +377,42 @@ function plainLayersFor(scene, assetFor) {
   if (scene.layout === "result" || scene.layout === "steps" || scene.layout === "stats") {
     // A headline of more than about 34 characters wraps to a second line at this size; what is below it moves down to keep clear.
     const drop = first.length > 34 ? 900 : 0;
-    const headline = come(text(first, "large", "plain", 600, scene.layout === "stats" ? 1400 : 600, 8800), "slide-up", 0, 800);
-    const caption = rest.map((line, i) => come(text(line, "small", "plain", 600, 9000, 8800, { opacity: 80 }), "fade", 1500 + i * step));
+    const headline = come(text(first, "large", "plain", 600, scene.layout === "stats" ? 2500 : 600, 8800), "slide-up", 0, 800);
+    const caption = rest.map((line, i) => come(text(line, "small", "plain", 600, 8650, 8800, { opacity: 80 }), "fade", 1500 + i * step));
     if (scene.layout === "steps") {
       return [headline, come({ kind: "steps", x: 600, y: 2800 + drop, w: 8800, items: scene.steps, columns: Math.min(Math.max(scene.steps.length <= 3 ? scene.steps.length : 4, 2), 4) }, "fade", 500, 500), ...caption];
     }
-    if (scene.layout === "stats") return [headline, come({ kind: "stats", x: 600, y: 3600 + drop, w: 8800, items: scene.stats }, "fade", 500, 500), ...caption];
+    if (scene.layout === "stats") return [headline, come({ kind: "stats", x: 600, y: 4500 + drop, w: 8800, items: scene.stats }, "fade", 500, 500), ...caption];
     const asset = scene.picture ? assetFor(scene.picture.path) : null;
     const name = scene.picture?.path.split("/").pop() ?? "picture";
     const card = { kind: "result", ...scene.result };
     return [
       headline,
-      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 600, y: 2000 + drop, w: 3400, fit_bottom: 8700, ...(scene.picture.heat ? { heat: scene.picture.heat } : {}) }, "fade", 300, 700)] : []),
+      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 600, y: 2000 + drop, w: 3400, fit_bottom: 8350, ...(scene.picture.heat ? { heat: scene.picture.heat } : {}) }, "fade", 300, 700)] : []),
       come(asset ? { ...card, x: 4400, y: 2000 + drop, w: 5000 } : { ...card, x: 2000, y: 2300 + drop, w: 6000 }, "fade", 700, 500),
       ...caption,
     ];
   }
   if (scene.layout === "statement") {
-    return [come(text(first, "large", "plain", 800, 1900, 8400), "slide-up", 0, 800), ...rest.map((line, i) => come(text(line, "medium", "plain", 1000, 4300 + i * 1500, 8000), "slide-right", 800 + i * step))];
+    // Not a slide: a giant faint scene number stands behind the words, the headline reveals word by word, a rule draws itself under it,
+    // and each supporting line arrives with its own marker. Nothing here is decoration the viewer has to read around.
+    const wraps = first.length > 34 ? 900 : 0;
+    const headline = come(text(first, "large", "plain", 800, 1500, 8400), "slide-up", 0, 900);
+    headline.animate.text = "word";
+    const numeral = index ? [{ ...come(text(String(index).padStart(2, "0"), "large", "numeral", 6000, 3400, 3800, { align: "right" }), "slide-left", 0, 1400), behind: true }] : [];
+    const supporting = rest.flatMap((line, i) => {
+      const y = 3700 + wraps + i * 1500;
+      const at = 900 + i * step;
+      return [come(text(line, "medium", "plain", 1150, y, 7800), "slide-right", at), come({ kind: "shape", shape: "diamond", fill: "flame", x: 650, y: y + 230, w: 140, h: 250 }, "pop", at, 500, "back")];
+    });
+    return [...numeral, headline, come(rule(3100 + wraps, 1200), "wipe", 500, 900), ...supporting];
   }
-  if (scene.layout === "diagram") return [come(text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" }), "pop", 600, 600, "back")];
+  if (scene.layout === "diagram") return [come(text(first, "medium", "pill", 2000, 7900, 6000, { align: "center" }), "pop", 600, 600, "back")];
   // A code scene is its code: the lines on screen are the code itself, so there is nothing to lay over it.
   if (scene.layout === "code") return [];
   // end card: name, one sentence, where to go next
   const [tagline, link] = rest;
-  const at = lockup(first, 3000);
+  const at = lockup(first, 4000);
   return [
     come(text(first, at.size, "display", 1000, at.top, 8000, { align: "center" }), "pop", 0, 900, "back"),
     come(rule(at.ruleY), "wipe", 450, 900),
@@ -415,7 +427,7 @@ function plainLayersFor(scene, assetFor) {
  */
 export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}) {
   return storyboard.scenes.map((scene, index) => {
-    const layers = layersFor(scene, (path) => assetIds[path] ?? null, storyboard.look ?? DEFAULT_LOOK).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
+    const layers = layersFor(scene, (path) => assetIds[path] ?? null, storyboard.look ?? DEFAULT_LOOK, index + 1).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
     const camera = cameraFor(scene, storyboard.look ?? DEFAULT_LOOK);
     const label = scene.layout === "diagram" ? scene.diagram?.name || scene.lines[0] : scene.lines[0];
     return {

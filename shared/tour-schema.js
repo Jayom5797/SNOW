@@ -269,12 +269,14 @@ export const CAMERA_LIMITS = { min: 3, max: 40, defaultAmount: 12 };
  *   leaks         a light streak sweeping across at each change of scene
  *   breathe       a very slow push-in on scenes with no camera move of their own
  *   clean_boxes   diagram boxes show only their name, not the code they point at (for a video that is not a code walkthrough)
+ *   hud           a monitor frame over every scene: the video's name top left, the scene count top right, a progress line along the bottom
+ *   backdrop depth is a quiet backdrop of a faint grid and two slow glows, cheap to draw (no blur), for videos that are not set in one place
  *   motion_blur   blur on moving things, as a camera shutter would (slows the export)
  *   accent        the colours of highlights, code and shapes (cyan when missing): lantern amber, ghost green, or blood red
  */
-export const FX_BACKDROPS = ["aurora", "grid", "particles", "sea"];
+export const FX_BACKDROPS = ["aurora", "grid", "particles", "sea", "depth"];
 export const FX_ACCENTS = ["lantern", "ghost", "blood"];
-export const FX_FLAGS = ["vignette", "grain", "glow", "leaks", "breathe", "clean_boxes"];
+export const FX_FLAGS = ["vignette", "grain", "glow", "leaks", "breathe", "clean_boxes", "hud"];
 export const FX_BLUR = ["light", "strong"];
 function checkFx(value, path, errors) {
   if (!isObject(value)) return errors.push({ path, message: "The effects must be an object." });
@@ -286,7 +288,7 @@ function checkFx(value, path, errors) {
 }
 export const CAPTION_STYLES = ["plain", "pop", "karaoke", "bold"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
-export const LAYER_TEXT_STYLES = ["plain", "card", "pill", "display", "glass", "hud"];
+export const LAYER_TEXT_STYLES = ["plain", "card", "pill", "display", "glass", "hud", "numeral"];
 export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
 const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms", "behind", "animate"];
 

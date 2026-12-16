@@ -95,7 +95,7 @@ export type InputScene = {
 export type VideoTransition = { type: "cut" | "fade" | "slide" | "zoom" | "wipe" | "flip" | "cube" | "iris" | "clock" | "push" | "blur"; ms: number };
 /** Finishing and motion settings for the whole video (shared/tour-schema.js, `fx`). Every one is optional and off when missing. */
 export type TourFx = {
-  backdrop?: "aurora" | "grid" | "particles" | "sea";
+  backdrop?: "aurora" | "grid" | "particles" | "sea" | "depth";
   vignette?: boolean;
   grain?: boolean;
   glow?: boolean;
@@ -103,6 +103,8 @@ export type TourFx = {
   breathe?: boolean;
   /** Diagram boxes show only their name, not the code they point at. */
   clean_boxes?: boolean;
+  /** A monitor frame over every scene: the name, the scene count and a progress line. */
+  hud?: boolean;
   motion_blur?: "light" | "strong";
   accent?: "cyan" | "lantern" | "ghost" | "blood";
 };

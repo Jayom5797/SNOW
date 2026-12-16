@@ -18,3 +18,11 @@ describe("renderLimit", () => {
     expect(renderLimit({ motion_blur: "strong" }).ms).toBe(10_000);
   });
 });
+
+describe("the depth backdrop", () => {
+  it("is not a heavy effect, so a plan video keeps the long limit", () => {
+    expect(renderLimit({ backdrop: "depth", hud: true })).toEqual({ ms: 120_000, because: null });
+    expect(renderLimit({ backdrop: "aurora" }).ms).toBe(45_000);
+    expect(renderLimit({ backdrop: "depth", grain: true }).ms).toBe(45_000);
+  });
+});

@@ -26,7 +26,7 @@ export type MediaUrls = { voice: Record<string, string>; pictures: Record<string
 const TRANSITIONS = ["cut", "fade", "slide", "zoom", "wipe", "flip", "cube", "iris", "clock", "push", "blur"];
 const BACKDROPS = ["aurora", "grid", "particles", "sea"];
 const ACCENTS = ["lantern", "ghost", "blood"];
-const FLAGS = ["vignette", "grain", "glow", "leaks", "breathe", "clean_boxes"] as const;
+const FLAGS = ["vignette", "grain", "glow", "leaks", "breathe", "clean_boxes", "hud"] as const;
 const BLURS = ["light", "strong"];
 
 /** The effects a tour asks for, keeping only names and values this video knows. */

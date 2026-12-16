@@ -27,7 +27,7 @@ const MIN_QUOTE = 4;
  * Checks a diagram proposal against the imported code. Returns the cleaned proposal or a list of
  * problems the agent can read and fix. `lineCount(path)` and `lines(path)` describe the snapshot.
  */
-export function validateDiagramProposal(input, { hasFile, linesOf }) {
+export function validateDiagramProposal(input, { hasFile, linesOf, referencesOptional = false }) {
   const problems = [];
   const name = typeof input?.name === "string" ? input.name.trim() : "";
   if (!name || name.length > 120) problems.push("name must be 1 to 120 characters.");
@@ -45,7 +45,9 @@ export function validateDiagramProposal(input, { hasFile, linesOf }) {
     const label = typeof node?.label === "string" ? node.label.trim() : "";
     if (!label || label.length > 80) problems.push(`${where}: label must be 1 to 80 characters.`);
     const references = Array.isArray(node?.references) ? node.references : [];
-    if (references.length < 1 || references.length > LIMITS.maxNodeReferences) problems.push(`${where}: give 1 to ${LIMITS.maxNodeReferences} references, each with a path, line range and an exact quote.`);
+    // A code tour needs every box to point at code. A box in a video may be an idea (a model, a stage) that has no line of its own; any
+    // reference it does give is still checked below.
+    if ((references.length < 1 && !referencesOptional) || references.length > LIMITS.maxNodeReferences) problems.push(`${where}: give 1 to ${LIMITS.maxNodeReferences} references, each with a path, line range and an exact quote.`);
     const cleanRefs = [];
     references.slice(0, LIMITS.maxNodeReferences).forEach((reference, refIndex) => {
       const at = `${where}, reference ${refIndex + 1}`;
@@ -73,7 +75,10 @@ export function validateDiagramProposal(input, { hasFile, linesOf }) {
   edges.slice(0, 40).forEach((edge, index) => {
     const from = edge?.from;
     const to = edge?.to;
-    if (!ids.has(from) || !ids.has(to)) return problems.push(`edge ${index + 1}: from "${from}" and to "${to}" must both be node ids you listed.`);
+    if (!ids.has(from) || !ids.has(to)) {
+      const missing = [from, to].filter((id) => !ids.has(id)).map((id) => `"${id}"`).join(" and ");
+      return problems.push(`edge ${index + 1}: ${missing} ${missing.includes(" and ") ? "are" : "is"} not a node you listed. Add a node with that id to "nodes"${referencesOptional ? " (a box for an idea or a model may have no references)" : ""}, or remove the edge.`);
+    }
     if (from === to) return problems.push(`edge ${index + 1}: a node can't connect to itself.`);
     if (cleanEdges.some((other) => other.from === from && other.to === to)) return problems.push(`edge ${index + 1}: ${from} to ${to} is listed twice.`);
     const label = typeof edge.label === "string" ? edge.label.trim().slice(0, 80) : "";
@@ -271,7 +276,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         `"result" (a headline, and a card with the outcome of one case: "result": {heading, badge?, rows: 1 to ${LAYER_CARD_LIMITS.maxRows} of {label, value, text}, note?} where text is the figure as written, like "96.75%", and value is the same number as the bar length 0 to 100; with an optional "picture": {"path", "heat": {x, y, r}} from list_images, where heat marks, in percent of the picture, the spot to light up as an ILLUSTRATION that the video labels as such; use it for a prediction, a score, a before and after), ` +
         `"steps" (a headline and "steps": ${LAYER_CARD_LIMITS.minSteps} to ${LAYER_CARD_LIMITS.maxSteps} of {label, detail?}, shown as numbered cards, for a pipeline or a list of stages), "stats" (a headline and "stats": 1 to ${LAYER_CARD_LIMITS.maxStats} of {value, label}, big figures that count up; use only figures you read); at most ${STORYBOARD_LIMITS.maxBlocks} result, steps and stats scenes in all, and they are the best way to show real numbers. ` +
         `EVERY number you put on screen or in the narration must appear in a file you read (read the README and any results file first). A number that is not in what you read is sent back. Do not round, convert or invent. ` +
-        `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}), "code" (real lines of a code file shown on screen, with one caption line and "code": 1 to ${STORYBOARD_LIMITS.maxCodeSteps} steps of {path, from, to, label?}: the lines in focus, at most ${STORYBOARD_LIMITS.maxCodeFocusLines}, read first with read_file_range; the video moves from one step to the next while the narration goes on; at most ${STORYBOARD_LIMITS.maxCodeScenes}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
+        `"diagram" (one caption line and a diagram like propose_diagram: nodes with id and label, edges between the ids you listed; a node for real code has references with an exact quote, a node for an idea named in the brief may have none; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}), "code" (real lines of a code file shown on screen, with one caption line and "code": 1 to ${STORYBOARD_LIMITS.maxCodeSteps} steps of {path, from, to, label?}: the lines in focus, at most ${STORYBOARD_LIMITS.maxCodeFocusLines}, read first with read_file_range; the video moves from one step to the next while the narration goes on; at most ${STORYBOARD_LIMITS.maxCodeScenes}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
         `Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}: "calm" for a thoughtful walk through (slow fades, gentle drift on pictures), "lively" for a normal explainer, "punchy" for a fast, energetic pitch (quick entrances, camera push, slide between scenes). Match it to the brief; if the brief says nothing, use "lively". ` +
         `Each scene also has a "narration": what the presenter says aloud over that scene, 1 to 3 plain sentences (at most ${STORYBOARD_LIMITS.narration} characters and about three words for every second the scene lasts). ` +
         "A proposal with a mistake is returned to you with what to fix.",
@@ -336,7 +341,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
             continue;
           }
           for (const node of Array.isArray(scene.diagram?.nodes) ? scene.diagram.nodes : []) for (const reference of Array.isArray(node?.references) ? node.references : []) if (typeof reference?.path === "string" && files.has(reference.path) && files.get(reference.path).language !== "image") await loadLines(reference.path);
-          const checked = validateDiagramProposal(scene.diagram, { hasFile: (path) => files.has(path) && files.get(path).language !== "image", linesOf: (path) => texts.get(path) ?? [] });
+          const checked = validateDiagramProposal(scene.diagram, { hasFile: (path) => files.has(path) && files.get(path).language !== "image", linesOf: (path) => texts.get(path) ?? [], referencesOptional: true });
           if (checked.ok) scenes.push({ ...scene, diagram: checked.proposal });
           else problems.push(...checked.problems.map((problem) => `scene ${index + 1} diagram: ${problem}`));
         }

@@ -31,7 +31,7 @@ export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures,
         {scene.code ? (
           <CodeView steps={scene.code} ms={ms} durationMs={scene.durationMs} width={width} height={height} />
         ) : scene.diagram ? (
-          <DiagramView diagram={scene.diagram} highlights={scene.highlights} ms={ms} width={width} height={Math.round(height * (captionBelow ? 0.8 : 1))} glow={fx.glow} clean={fx.clean_boxes} />
+          <DiagramView diagram={scene.diagram} highlights={scene.highlights} ms={ms} width={width} height={Math.round(height * (captionBelow ? 0.76 : 1))} glow={fx.glow} clean={fx.clean_boxes} />
         ) : null}
         <LayersView layers={scene.layers} where="front" ms={ms} durationMs={scene.durationMs} pictures={pictures} />
       </Moving>

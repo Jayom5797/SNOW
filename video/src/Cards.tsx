@@ -23,6 +23,15 @@ export function countUp(text: string, p: number): string {
   return `${match[1]}${(Number(match[2]) * p).toFixed(decimals)}${match[3]}`;
 }
 
+/**
+ * The largest font size (in cqw) at which `text` fits `room` cqw wide, never above `max`. A bold figure is about 0.62 of its font size
+ * wide per character, so the size is worked out from what is written, not fixed: a four figure row and a one figure card both fit.
+ */
+export function fitSize(text: string, room: number, max: number, min = 1.6): number {
+  const size = room / (Math.max(text.length, 1) * 0.62);
+  return Math.round(Math.min(max, Math.max(min, size)) * 100) / 100;
+}
+
 type Common = { layer: Layer; ms: number; c: Palette };
 
 const panel = (c: Palette): React.CSSProperties => ({
@@ -39,7 +48,7 @@ export const ResultCard: React.FC<Common> = ({ layer, ms, c }) => {
   return (
     <div style={{ ...panel(c), padding: "2cqw 2.2cqw", fontFamily: FONT, color: c.text, boxSizing: "border-box" }}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "1.2cqw", opacity: head, transform: `translateY(${(1 - head) * 0.8}cqw)` }}>
-        <div style={{ fontSize: "3.8cqw", fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.05 }}>{layer.heading}</div>
+        <div style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: `${fitSize(layer.heading ?? "", Math.max((layer.w ?? 5000) / 100 - 4.4 - (layer.badge ? layer.badge.length * 0.9 + 3 : 0), 8), 3.8, 2.2)}cqw`, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.05 }}>{layer.heading}</div>
         {layer.badge ? (
           <div style={{ fontFamily: MONO, fontSize: "1cqw", letterSpacing: "0.14em", textTransform: "uppercase", color: c.flame, border: `1px solid ${alpha(c.flame, 0.5)}`, borderRadius: 99, padding: "0.4cqw 1.1cqw", whiteSpace: "nowrap", background: alpha(c.flame, 0.08) }}>{layer.badge}</div>
         ) : null}
@@ -55,12 +64,12 @@ export const ResultCard: React.FC<Common> = ({ layer, ms, c }) => {
               {big ? (
                 <>
                   <div style={{ fontFamily: MONO, fontSize: "1.15cqw", letterSpacing: "0.12em", textTransform: "uppercase", color: c.muted }}>{row.label}</div>
-                  <div style={{ margin: "0.3cqw 0 0.9cqw", fontSize: "7cqw", fontWeight: 700, letterSpacing: "-0.035em", lineHeight: 1, color: c.flame, textShadow: `0 0 2.6cqw ${alpha(c.flame, 0.45)}`, fontVariantNumeric: "tabular-nums" }}>{countUp(row.text, fill)}</div>
+                  <div style={{ margin: "0.3cqw 0 0.9cqw", fontSize: `${fitSize(row.text, Math.max((layer.w ?? 5000) / 100 - 4.4, 8), 7)}cqw`, whiteSpace: "nowrap", fontWeight: 700, letterSpacing: "-0.035em", lineHeight: 1, color: c.flame, textShadow: `0 0 2.6cqw ${alpha(c.flame, 0.45)}`, fontVariantNumeric: "tabular-nums" }}>{countUp(row.text, fill)}</div>
                 </>
               ) : (
                 <div style={{ display: "flex", justifyContent: "space-between", fontFamily: MONO, fontSize: "1.3cqw", letterSpacing: "0.02em", marginBottom: "0.5cqw" }}>
-                  <span style={{ color: c.muted }}>{row.label}</span>
-                  <span style={{ color: c.flame }}>{countUp(row.text, fill)}</span>
+                  <span style={{ color: c.muted, minWidth: 0, overflowWrap: "anywhere" }}>{row.label}</span>
+                  <span style={{ color: c.flame, whiteSpace: "nowrap", paddingLeft: "1cqw" }}>{countUp(row.text, fill)}</span>
                 </div>
               )}
               <div style={{ height: big ? "0.9cqw" : "0.75cqw", borderRadius: 99, background: alpha(c.text, 0.09), overflow: "hidden" }}>
@@ -88,8 +97,8 @@ export const StepCards: React.FC<Common> = ({ layer, ms, c }) => {
         return (
           <div key={i} style={{ ...panel(c), padding: "1.4cqw 1.5cqw", minHeight: "9cqw", boxSizing: "border-box", opacity: appear, transform: `translateY(${(1 - appear) * 1.8}cqw)`, borderColor: alpha(c.flame, 0.26 + pulse * 0.6), boxShadow: `0 1.6cqw 4cqw #000a, 0 0 ${1 + pulse * 3}cqw ${alpha(c.flame, 0.1 + pulse * 0.35)}, inset 0 0 0 1px #ffffff0d` }}>
             <div style={{ fontFamily: MONO, fontSize: "0.95cqw", letterSpacing: "0.18em", color: c.flame, opacity: 0.85 }}>STEP {String(i + 1).padStart(2, "0")}</div>
-            <div style={{ marginTop: "0.5cqw", fontSize: "1.9cqw", fontWeight: 650, lineHeight: 1.15 }}>{item.label}</div>
-            {item.detail ? <div style={{ marginTop: "0.45cqw", fontSize: "1.3cqw", lineHeight: 1.3, color: c.muted }}>{item.detail}</div> : null}
+            <div style={{ marginTop: "0.5cqw", fontSize: "1.9cqw", fontWeight: 650, lineHeight: 1.15, overflowWrap: "anywhere" }}>{item.label}</div>
+            {item.detail ? <div style={{ marginTop: "0.45cqw", fontSize: "1.3cqw", lineHeight: 1.3, color: c.muted, overflowWrap: "anywhere" }}>{item.detail}</div> : null}
           </div>
         );
       })}
@@ -100,6 +109,11 @@ export const StepCards: React.FC<Common> = ({ layer, ms, c }) => {
 /** A row of big figures that count up, each with a label under it. */
 export const StatsRow: React.FC<Common> = ({ layer, ms, c }) => {
   const items = layer.items ?? [];
+  // Every figure in the row gets the same size, the largest at which the longest of them fits its box (the row is `w` cqw wide, with a
+  // gap between boxes and padding inside them), so the numbers line up and none of them runs out of its box.
+  const gap = 2.2;
+  const inner = Math.max(((layer.w ?? 8800) / 100 - gap * (items.length - 1)) / Math.max(items.length, 1) - 2.8, 4);
+  const size = Math.min(...items.map((item) => fitSize(item.value ?? "", inner, 6)), 6);
   return (
     <div style={{ display: "flex", justifyContent: "center", gap: "2.2cqw", fontFamily: FONT }}>
       {items.map((item, i) => {
@@ -108,8 +122,8 @@ export const StatsRow: React.FC<Common> = ({ layer, ms, c }) => {
         const count = progress(ms, start + 100, 1100);
         return (
           <div key={i} style={{ ...panel(c), flex: "1 1 0", minWidth: 0, padding: "1.6cqw 1.4cqw", textAlign: "center", boxSizing: "border-box", opacity: appear, transform: `translateY(${(1 - appear) * 1.8}cqw)` }}>
-            <div style={{ fontSize: "6cqw", fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1, color: c.flame, textShadow: `0 0 2.4cqw ${alpha(c.flame, 0.45)}`, fontVariantNumeric: "tabular-nums" }}>{countUp(item.value ?? "", count)}</div>
-            <div style={{ marginTop: "0.7cqw", fontFamily: MONO, fontSize: "1.2cqw", letterSpacing: "0.12em", textTransform: "uppercase", color: c.muted }}>{item.label}</div>
+            <div style={{ fontSize: `${size}cqw`, whiteSpace: "nowrap", fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1, color: c.flame, textShadow: `0 0 2.4cqw ${alpha(c.flame, 0.45)}`, fontVariantNumeric: "tabular-nums" }}>{countUp(item.value ?? "", count)}</div>
+            <div style={{ marginTop: "0.7cqw", fontFamily: MONO, fontSize: "1.2cqw", letterSpacing: "0.12em", textTransform: "uppercase", color: c.muted, overflowWrap: "anywhere" }}>{item.label}</div>
           </div>
         );
       })}

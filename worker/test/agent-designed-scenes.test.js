@@ -106,3 +106,26 @@ describe("pictures and quoted words in a designed scene", () => {
     await expect(tool("propose_storyboard").run(plan({ layout: "statement", seconds: 3, lines: ["Why"] }, { layout: "end", seconds: 3, lines: ["Fast \u2014 and safe"] }))).rejects.toThrow(/do not use dashes/);
   });
 });
+
+describe("diagrams in a plan", () => {
+  const diagramScene = (nodes, edges) => ({ layout: "diagram", seconds: 8, lines: ["Architecture"], diagram: { name: "Architecture", nodes, edges } });
+  const refs = [{ path: "src/code.py", start_line: 1, end_line: 1, quote: "print('hi')" }];
+  it("lets a box for an idea have no code reference", async () => {
+    const { tool, proposals } = await make();
+    await tool("propose_storyboard").run(plan(diagramScene([{ id: "eff", label: "EfficientNet" }, { id: "res", label: "ResNet" }, { id: "lr", label: "Logistic regression", references: refs }], [{ from: "eff", to: "lr" }, { from: "res", to: "lr" }])));
+    expect(proposals[0].proposal.scenes[1].diagram.nodes.map((node) => node.id)).toEqual(["eff", "res", "lr"]);
+  });
+  it("still checks a reference that is given, and refuses a wrong quote", async () => {
+    const { tool } = await make();
+    const wrong = [{ path: "src/code.py", start_line: 1, end_line: 1, quote: "this line is not in the file" }];
+    await expect(tool("propose_storyboard").run(plan(diagramScene([{ id: "a", label: "A", references: wrong }, { id: "b", label: "B" }], [{ from: "a", to: "b" }])))).rejects.toThrow(/the quote is not in lines/);
+  });
+  it("says how to fix an edge that uses a box that was never listed", async () => {
+    const { tool } = await make();
+    await expect(tool("propose_storyboard").run(plan(diagramScene([{ id: "lr", label: "Logistic regression" }, { id: "x", label: "X" }], [{ from: "eff", to: "lr" }])))).rejects.toThrow(/"eff" is not a node you listed\. Add a node with that id to "nodes"/);
+  });
+  it("still needs at least two boxes", async () => {
+    const { tool } = await make();
+    await expect(tool("propose_storyboard").run(plan(diagramScene([{ id: "only", label: "Only" }], [])))).rejects.toThrow(/2 to 12 nodes/);
+  });
+});

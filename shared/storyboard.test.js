@@ -150,7 +150,8 @@ describe("storyboardToScenes", () => {
   it("centers title and end text, left-aligns statements, and puts the caption in a pill", () => {
     const [title, statement, diagram, end] = scenes();
     expect(title.layers.filter((layer) => layer.kind === "text").every((layer) => layer.align === "center")).toBe(true);
-    expect(statement.layers.every((layer) => layer.align === undefined)).toBe(true);
+    // The words are left-aligned; only the giant number behind them sits on the right.
+    expect(statement.layers.filter((layer) => layer.kind === "text" && layer.style !== "numeral").every((layer) => layer.align === undefined)).toBe(true);
     expect(diagram.layers[0]).toMatchObject({ style: "pill", align: "center" });
     expect(end.layers.filter((layer) => layer.kind === "text").map((layer) => layer.style)).toEqual(["display", "plain", "pill"]);
   });
@@ -231,12 +232,14 @@ describe("the look of the whole video", () => {
     const tour = asTour("lively");
     expect(tour.scenes.every((scene) => scene.camera === undefined)).toBe(true);
     expect(tour.transition).toBeUndefined();
-    expect(tourSettingsFor("lively")).toEqual({ fx: { vignette: true, glow: true, breathe: true, clean_boxes: true } });
+    expect(tourSettingsFor("lively")).toEqual({ fx: { vignette: true, glow: true, breathe: true, clean_boxes: true, hud: true, backdrop: "depth" } });
   });
-  it("every look sets only effects that cost nothing extra to export", () => {
+  it("every look sets only effects that cost almost nothing to export", () => {
     for (const look of LOOKS) {
       const { fx } = tourSettingsFor(look);
-      expect(fx.backdrop).toBeUndefined();
+      // The monitor frame and the plain "depth" backdrop are cheap; the other backdrops, grain and blur are not.
+      expect(fx.hud).toBe(true);
+      expect(fx.backdrop).toBe("depth");
       expect(fx.grain).toBeUndefined();
       expect(fx.motion_blur).toBeUndefined();
     }
@@ -445,5 +448,43 @@ describe("words in quotation marks in the brief", () => {
     const layers = layersFor({ layout: "end", seconds: 3, lines: ["NeuroSight \u2014 Turning medical images into meaningful insights."] });
     expect(layers[0].size).toBe("medium");
     expect(layersFor({ layout: "end", seconds: 3, lines: ["NeuroSight"] })[0].size).toBe("large");
+  });
+});
+
+describe("text scenes are not slides", () => {
+  const statement = { layout: "statement", seconds: 6, lines: ["A classifier answers which class", "It cannot say when it is out of its depth", "NeuroSight also says how much to trust the answer"] };
+  const layers = (index) => layersFor(statement, () => null, "lively", index);
+  it("puts a giant faint scene number behind the words, only when the scene number is known", () => {
+    const behind = layers(3).filter((layer) => layer.behind);
+    expect(behind).toHaveLength(1);
+    expect(behind[0]).toMatchObject({ kind: "text", text: "03", style: "numeral", align: "right" });
+    expect(layers(0).some((layer) => layer.behind)).toBe(false);
+  });
+  it("reveals the headline word by word and draws a rule under it", () => {
+    const [, headline, rule] = layers(2);
+    expect(headline.animate).toMatchObject({ in: "slide-up", text: "word" });
+    expect(rule).toMatchObject({ kind: "shape", shape: "rect", animate: { in: "wipe" } });
+    expect(rule.y).toBeGreaterThan(headline.y);
+  });
+  it("gives each supporting line its own marker that arrives with it", () => {
+    const all = layers(2);
+    const lines = all.filter((layer) => layer.kind === "text" && layer.size === "medium");
+    const markers = all.filter((layer) => layer.shape === "diamond");
+    expect(lines).toHaveLength(2);
+    expect(markers).toHaveLength(2);
+    lines.forEach((line, i) => expect(markers[i].start_ms).toBe(line.start_ms));
+  });
+  it("makes tours the schema accepts, with the monitor frame and the depth backdrop in their settings", () => {
+    const board = { title: "N", scenes: [{ layout: "title", seconds: 3, lines: ["N"] }, statement, { layout: "end", seconds: 3, lines: ["N"] }] };
+    const checked = checkStoryboard(board);
+    const tour = { schema: 2, scenes: storyboardToScenes(checked.storyboard, [], {}), ...tourSettingsFor("lively") };
+    expect(validateTour(tour).errors).toEqual([]);
+    expect(tour.scenes[1].layers.some((layer) => layer.text === "02")).toBe(true);
+  });
+  it("keeps every layer of a statement inside the stage", () => {
+    for (const layer of layers(2)) {
+      expect(layer.x).toBeGreaterThanOrEqual(0);
+      expect(layer.x + layer.w).toBeLessThanOrEqual(10000);
+    }
   });
 });
