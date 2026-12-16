@@ -44,3 +44,4 @@ video/out/
 video/build/
 exporter/src/video-node.mjs
 video/public/ghostlight/
+video/public/neurosight/

@@ -49,7 +49,7 @@ export async function acceptStoryboard(run, proposal) {
   }
 
   // 2. The scenes, checked against the tour format before anything is saved (with stand-in ids for the pictures not made yet).
-  const paths = [...new Set(storyboard.scenes.filter((scene) => scene.layout === "picture").map((scene) => scene.picture.path))];
+  const paths = [...new Set(storyboard.scenes.filter((scene) => scene.picture).map((scene) => scene.picture.path))];
   const standIns = Object.fromEntries(paths.map((path, i) => [path, `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`]));
   const valid = validateTour({ schema: 2, scenes: withHighlights(storyboardToScenes(storyboard, diagramIds, standIns)), ...tourSettingsFor(storyboard.look) });
   if (!valid.ok) {
@@ -70,7 +70,7 @@ export async function acceptStoryboard(run, proposal) {
   const assetIds = {};
   const skipped = [];
   for (const path of paths) {
-    const index = storyboard.scenes.findIndex((scene) => scene.layout === "picture" && scene.picture.path === path);
+    const index = storyboard.scenes.findIndex((scene) => scene.picture?.path === path);
     const copied = await apiFetch("/api/recordings/from-snapshot", { method: "POST", body: { tourId, sceneKey: `scene-${index + 1}`, snapshotId: run.snapshot_id, path } });
     if (copied.ok) assetIds[path] = copied.data.id;
     else skipped.push(`${path.split("/").pop()}: ${copied.data?.error ?? "it could not be copied"}`);

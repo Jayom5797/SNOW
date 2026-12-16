@@ -91,7 +91,7 @@ export function withCaptionStyle(content, style) {
 export const FX_LABELS = {
   backdrop: { "": "Plain", aurora: "Aurora (slow colour clouds)", grid: "Grid (a moving grid)", particles: "Particles (drifting dots)", sea: "Night sea (moon, ghost ship, waves)" },
   accent: { "": "Cyan (the default)", lantern: "Lantern (amber and ghost green)", ghost: "Ghost green", blood: "Blood red" },
-  flags: { vignette: "Darker corners", grain: "Film grain", glow: "Glow on what is being discussed", leaks: "Light sweep between scenes", breathe: "Slow push-in on every scene" },
+  flags: { vignette: "Darker corners", grain: "Film grain", glow: "Glow on what is being discussed", leaks: "Light sweep between scenes", breathe: "Slow push-in on every scene", clean_boxes: "Diagram boxes show only their name" },
   motion_blur: { "": "Off", light: "Light (a little slower to export)", strong: "Strong (much slower to export)" },
 };
 

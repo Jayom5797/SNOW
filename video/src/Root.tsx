@@ -5,6 +5,7 @@ import { loadVideoFonts } from "./fonts";
 import { SAMPLE_FX_TOUR, SAMPLE_TOUR } from "./sample";
 import { GHOSTLIGHT_TOUR } from "./sample-ghostlight";
 import { PLANNED_TOUR } from "./sample-planned";
+import { NEUROSIGHT_TOUR } from "./sample-neurosight";
 import { videoFrames } from "./timing";
 import { TourComposition } from "./TourComposition";
 import { FPS, HEIGHT, WIDTH } from "./theme";
@@ -17,6 +18,7 @@ const sample = resolveVideo(SAMPLE_TOUR);
 const sampleFx = resolveVideo(SAMPLE_FX_TOUR);
 const ghostlight = resolveVideo(GHOSTLIGHT_TOUR);
 const planned = resolveVideo(PLANNED_TOUR);
+const neurosight = resolveVideo(NEUROSIGHT_TOUR);
 const Wrapper: React.FC<{ video: TourVideo }> = ({ video }) => <TourComposition video={video} />;
 
 export const Root: React.FC = () => (
@@ -59,6 +61,16 @@ export const Root: React.FC = () => (
     width={WIDTH}
     height={HEIGHT}
     defaultProps={{ video: planned }}
+    calculateMetadata={({ props }) => ({ durationInFrames: videoFrames(props.video), fps: props.video.fps, width: props.video.width, height: props.video.height })}
+  />
+  <Composition
+    id="NeuroSight"
+    component={Wrapper}
+    durationInFrames={videoFrames(neurosight)}
+    fps={FPS}
+    width={WIDTH}
+    height={HEIGHT}
+    defaultProps={{ video: neurosight }}
     calculateMetadata={({ props }) => ({ durationInFrames: videoFrames(props.video), fps: props.video.fps, width: props.video.width, height: props.video.height })}
   />
   </>

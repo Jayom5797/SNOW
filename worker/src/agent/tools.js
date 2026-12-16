@@ -4,7 +4,8 @@
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
 import { buildOverview } from "./overview.js";
-import { LAYOUTS, LOOKS, STORYBOARD_LIMITS, checkNarration, checkStoryboard } from "../../../shared/storyboard.js";
+import { LAYOUTS, LOOKS, STORYBOARD_LIMITS, checkNarration, checkStoryboard, missingNumbers, quotedStrings } from "../../../shared/storyboard.js";
+import { LAYER_CARD_LIMITS } from "../../../shared/tour-schema.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, minLines: 60, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
 
@@ -120,7 +121,14 @@ export function suggestPaths(path, allPaths, { max = 15 } = {}) {
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null }) {
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null, brief = "" }) {
+  // Everything the agent has read so far, as text. A figure on screen must occur in it (see the storyboard's `grounded` check), so a
+  // number the model made up is sent back instead of reaching a video. The agent's own proposals are not part of it.
+  let corpus = "";
+  const remember = (output) => {
+    const text = typeof output === "string" ? output : typeof output?.text === "string" ? output.text : "";
+    if (text && corpus.length < 4_000_000) corpus += `\n${text}`;
+  };
   const fileRows = must(await client.from("snapshot_files").select("path,language,support_level,line_count,size_bytes").eq("snapshot_id", snapshotId).order("path").limit(5000), "load files");
   const files = new Map(fileRows.map((row) => [row.path, row]));
   const texts = new Map();
@@ -260,6 +268,9 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       name: "propose_storyboard",
       description:
         `Propose ONE storyboard for a short video. ${STORYBOARD_LIMITS.minScenes} to ${STORYBOARD_LIMITS.maxScenes} scenes, ${Math.min(STORYBOARD_LIMITS.maxTotalSeconds, maxSeconds ?? STORYBOARD_LIMITS.maxTotalSeconds)} seconds in total at most. Each scene has a layout: "title" (first scene only: a headline and an optional line under it), "statement" (a headline and up to 3 short lines), ` +
+        `"result" (a headline, and a card with the outcome of one case: "result": {heading, badge?, rows: 1 to ${LAYER_CARD_LIMITS.maxRows} of {label, value, text}, note?} where text is the figure as written, like "96.75%", and value is the same number as the bar length 0 to 100; with an optional "picture": {"path", "heat": {x, y, r}} from list_images, where heat marks, in percent of the picture, the spot to light up as an ILLUSTRATION that the video labels as such; use it for a prediction, a score, a before and after), ` +
+        `"steps" (a headline and "steps": ${LAYER_CARD_LIMITS.minSteps} to ${LAYER_CARD_LIMITS.maxSteps} of {label, detail?}, shown as numbered cards, for a pipeline or a list of stages), "stats" (a headline and "stats": 1 to ${LAYER_CARD_LIMITS.maxStats} of {value, label}, big figures that count up; use only figures you read); at most ${STORYBOARD_LIMITS.maxBlocks} result, steps and stats scenes in all, and they are the best way to show real numbers. ` +
+        `EVERY number you put on screen or in the narration must appear in a file you read (read the README and any results file first). A number that is not in what you read is sent back. Do not round, convert or invent. ` +
         `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}), "code" (real lines of a code file shown on screen, with one caption line and "code": 1 to ${STORYBOARD_LIMITS.maxCodeSteps} steps of {path, from, to, label?}: the lines in focus, at most ${STORYBOARD_LIMITS.maxCodeFocusLines}, read first with read_file_range; the video moves from one step to the next while the narration goes on; at most ${STORYBOARD_LIMITS.maxCodeScenes}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
         `Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}: "calm" for a thoughtful walk through (slow fades, gentle drift on pictures), "lively" for a normal explainer, "punchy" for a fast, energetic pitch (quick entrances, camera push, slide between scenes). Match it to the brief; if the brief says nothing, use "lively". ` +
         `Each scene also has a "narration": what the presenter says aloud over that scene, 1 to 3 plain sentences (at most ${STORYBOARD_LIMITS.narration} characters and about three words for every second the scene lasts). ` +
@@ -268,20 +279,23 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         {
           title: { type: "string" },
           look: { type: "string", enum: LOOKS },
-          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, narration: { type: "string" }, diagram: diagramSchema, picture: obj({ path: { type: "string" } }, ["path"]), code: { type: "array", items: obj({ path: { type: "string" }, from: { type: "integer" }, to: { type: "integer" }, label: { type: "string" } }, ["path", "from", "to"]) } }, ["layout", "seconds", "lines"]) },
+          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, narration: { type: "string" }, diagram: diagramSchema, picture: obj({ path: { type: "string" }, heat: obj({ x: { type: "number" }, y: { type: "number" }, r: { type: "number" } }, ["x", "y", "r"]) }, ["path"]), result: obj({ heading: { type: "string" }, badge: { type: "string" }, note: { type: "string" }, rows: { type: "array", items: obj({ label: { type: "string" }, value: { type: "number" }, text: { type: "string" } }, ["label", "value", "text"]) } }, ["heading", "rows"]), steps: { type: "array", items: obj({ label: { type: "string" }, detail: { type: "string" } }, ["label"]) }, stats: { type: "array", items: obj({ value: { type: "string" }, label: { type: "string" } }, ["value", "label"]) }, code: { type: "array", items: obj({ path: { type: "string" }, from: { type: "integer" }, to: { type: "integer" }, label: { type: "string" } }, ["path", "from", "to"]) } }, ["layout", "seconds", "lines"]) },
         },
         ["title", "scenes"],
       ),
       run: async (input) => {
         if (stored >= 1) throw new Error("You have already proposed a storyboard. Finish with a short summary.");
-        const shape = checkStoryboard(input, { maxSeconds, needDiagram });
+        const shape = checkStoryboard(input, { maxSeconds, needDiagram, grounded: (text) => missingNumbers(text, corpus), verbatim: quotedStrings(brief) });
         if (!shape.ok) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
         const problems = [];
         const scenes = [];
         for (const [index, scene] of shape.storyboard.scenes.entries()) {
+          if (scene.picture && files.get(scene.picture.path)?.language !== "image") {
+            problems.push(`scene ${index + 1}: "${scene.picture.path}" is not a picture in this repository. Use list_images for the real paths.`);
+            continue;
+          }
           if (scene.layout === "picture") {
-            if (files.get(scene.picture.path)?.language !== "image") problems.push(`scene ${index + 1}: "${scene.picture.path}" is not a picture in this repository. Use list_images for the real paths.`);
-            else scenes.push(scene);
+            scenes.push(scene);
             continue;
           }
           if (scene.layout === "code") {
@@ -347,6 +361,16 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         return overview;
       },
     });
+  }
+  // Whatever a read tool returns is what the agent has read. The proposal tools are left out: their words are the agent's own.
+  for (const tool of tools) {
+    if (tool.name.startsWith("propose_")) continue;
+    const run = tool.run;
+    tool.run = async (input) => {
+      const output = await run(input);
+      remember(output);
+      return output;
+    };
   }
   return { tools, files };
 }

@@ -457,7 +457,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
       </div>
 
       {editing && (content || layer) ? (
-        <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : layer.kind === "shape" ? "Shape" : "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
+        <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : layer.kind === "shape" ? "Shape" : BLOCK_NAMES[layer.kind] ?? "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
           {layer || node || edge ? (
             <button type="button" className="stage-inspector__close" onClick={() => setSelected(null)} aria-label="Close the properties" title="Close (Escape)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -489,6 +489,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                     <input type="range" min="100" max="10000" step="100" value={layer.h} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { h: Number(event.target.value) }), `layer-h:${layer.key}`)} aria-label="Height" disabled={conflict} />
                   </label>
                 </>
+              ) : BLOCK_KINDS.includes(layer.kind) ? (
+                <p className="stage-field__note" data-testid="block-note">{BLOCK_NAMES[layer.kind]} is drawn in the video, with its own motion. Its words and figures come from the plan; to change them, make the plan again. You can still move it, resize it, time it, and delete it.</p>
               ) : (
                 <>
                   <label className="stage-field">
@@ -617,7 +619,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                 </button>
                 <span className="stage-field__note" data-testid="layer-position">{stacking.behind ? "Behind the diagram" : "In front of the diagram"}</span>
                 <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { onScene((current) => removeLayer(current, layer.key)); setSelected(null); }} disabled={conflict}>
-                  Delete {layer.kind === "image" ? "picture" : layer.kind === "shape" ? "shape" : "text"}
+                  Delete {layer.kind === "image" ? "picture" : layer.kind === "shape" ? "shape" : BLOCK_NAMES[layer.kind]?.toLowerCase() ?? "text"}
                 </button>
               </div>
             </>
@@ -903,6 +905,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   );
 }
 
+// The designed blocks a plan makes. They are drawn by the video and edited by making the plan again, not here.
+const BLOCK_KINDS = ["result", "steps", "stats"];
+const BLOCK_NAMES = { result: "Result card", steps: "Step cards", stats: "Figures" };
 export default function StageWorkspace(props) {
   if (!props.scene) {
     return (

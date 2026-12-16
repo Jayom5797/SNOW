@@ -67,6 +67,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     snapshotId: snapshot.id,
     mode: mode === "chat" ? "diagram" : mode,
     repositoryName: `${repository.github_owner}/${repository.github_name}`,
+    brief: goal,
     maxSeconds: mode === "storyboard" ? maxSeconds : null,
     // A short video still shows how the code fits together: one diagram scene, lit box by box.
     needDiagram: mode === "storyboard" && maxSeconds !== null,

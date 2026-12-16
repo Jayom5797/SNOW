@@ -12,9 +12,10 @@
 //
 // The model never chooses positions or sizes. It picks one of five layouts and writes the lines, and
 // `storyboardToScenes` puts them where a title, a statement, a caption or an end card belongs.
-import { TOUR_LIMITS } from "./tour-schema.js";
+import { HEAT_LIMITS, LAYER_CARD_LIMITS, TOUR_LIMITS } from "./tour-schema.js";
 
-export const LAYOUTS = ["title", "statement", "diagram", "picture", "code", "end"];
+// result: a picture with a result card beside it (bars and figures). steps: numbered step cards. stats: a row of big figures.
+export const LAYOUTS = ["title", "statement", "diagram", "picture", "code", "end", "result", "steps", "stats"];
 // How much the video moves. The model picks one word for the whole video; the code decides what that means (which entrances, how fast,
 // whether pictures drift, whether the camera creeps in, how scenes give way to each other, how captions look).
 export const LOOKS = ["calm", "lively", "punchy"];
@@ -36,7 +37,8 @@ export const STORYBOARD_LIMITS = {
   otherLine: 120,
   narration: 600,
   wordsPerSecond: 3,
-  lines: { title: [1, 2], statement: [1, 4], diagram: [1, 1], picture: [1, 2], code: [1, 1], end: [1, 3] },
+  lines: { title: [1, 2], statement: [1, 4], diagram: [1, 1], picture: [1, 2], code: [1, 1], end: [1, 3], result: [1, 2], steps: [1, 2], stats: [1, 2] },
+  maxBlocks: 4,
 };
 
 // A dash used as a pause is a mark of machine-written text, and our writing rules forbid it.
@@ -47,6 +49,15 @@ const FILE_PATH = /(?:^|\s)[\w.-]+(?:\/[\w.-]+)+\.[A-Za-z]{1,5}(?=$|[\s,.;:)])/;
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
 const clean = (value) => String(value ?? "").replace(CONTROL, "").replace(/\s+/g, " ").trim();
 
+/**
+ * The pieces of a brief that are in quotation marks and long enough to be a line the creator wants word for word ("End with: ...").
+ * Quotes with fewer than 12 characters are emphasis, not a line to keep.
+ */
+export function quotedStrings(brief) {
+  const found = [];
+  for (const match of String(brief ?? "").matchAll(/["\u201c]([^"\u201c\u201d]{12,200})["\u201d]/g)) found.push(clean(match[1]));
+  return [...new Set(found)];
+}
 /**
  * Checks words that are to be said aloud (a scene's narration, a chat answer's script). Returns the cleaned text and the problems found.
  * The same writing rules as the storyboard: no dashes as punctuation, no file path read aloud, a limit on length.
@@ -60,13 +71,53 @@ export function checkNarration(value, where = "the script") {
   return { text, problems };
 }
 
+// Numbers on screen must come from the repository. A figure the model made up is the worst mistake a video about results can make, so the
+// worker passes `grounded(text)`, which returns the numbers of the text that appear nowhere in what the agent has read. Tests and the browser
+// pass nothing and skip the check.
+const NUMBER = /\d+(?:[.,]\d+)*/g;
+export const numbersIn = (text) => String(text ?? "").match(NUMBER) ?? [];
+/** The multi-digit numbers of `text` that do not occur in `corpus` (as the same digits, with or without a thousands comma). */
+export function missingNumbers(text, corpus) {
+  const body = String(corpus ?? "");
+  const flat = body.replace(/(\d),(?=\d{3}\b)/g, "$1");
+  return numbersIn(text).filter((token) => token.replace(/\D/g, "").length > 1 && !body.includes(token) && !flat.includes(token.replace(/(\d),(?=\d{3}\b)/g, "$1")));
+}
+const safePath = (value) => {
+  const path = typeof value === "string" ? value.replace(CONTROL, "").trim() : "";
+  return path && path.length <= 1024 && !path.startsWith("/") && !path.split("/").some((part) => part === ".." || part === ".") ? path : "";
+};
+/** Checks one piece of on-screen text of a block. Returns the cleaned text. */
+function blockText(value, where, label, max, problems, { optional = false } = {}) {
+  const text = clean(value);
+  if (!text) {
+    if (!optional) problems.push(`${where}: ${label} is missing.`);
+    return "";
+  }
+  if (text.length > max) problems.push(`${where}: ${label} is at most ${max} characters (it has ${text.length}).`);
+  if (DASHES.test(text)) problems.push(`${where}: ${label} must not use dashes as punctuation. Use a comma or a full stop.`);
+  if (FILE_PATH.test(text)) problems.push(`${where}: ${label} must not be a file path.`);
+  return text;
+}
+function readHeat(raw, where, problems) {
+  if (raw === undefined || raw === null) return null;
+  const { x, y, r } = raw;
+  if (![x, y, r].every((n) => typeof n === "number" && Number.isFinite(n)) || x < 0 || x > 100 || y < 0 || y > 100 || r < HEAT_LIMITS.minRadius || r > HEAT_LIMITS.maxRadius) {
+    problems.push(`${where}: picture.heat is {x, y, r}: x and y from 0 to 100 (percent of the picture), r from ${HEAT_LIMITS.minRadius} to ${HEAT_LIMITS.maxRadius}.`);
+    return null;
+  }
+  return { x: Math.round(x * 10) / 10, y: Math.round(y * 10) / 10, r: Math.round(r * 10) / 10 };
+}
 /**
  * Checks the shape of a storyboard. Diagrams inside it are only checked for being there: the worker checks
  * their code references against the repository.
+ * @param {object} input
+ * @param {{maxSeconds?: number | null, needDiagram?: boolean, grounded?: ((text: string) => string[]) | null, verbatim?: string[]}} [options]
  * @returns {{ok: true, storyboard: object} | {ok: false, problems: string[]}}
  */
-export function checkStoryboard(input, { maxSeconds = null, needDiagram = false } = {}) {
+export function checkStoryboard(input, { maxSeconds = null, needDiagram = false, grounded = null, verbatim = [] } = {}) {
   const problems = [];
+  // Words the creator put in quotes in the brief are theirs, so they are kept exactly, dash and all. Only these exact lines are exempt.
+  const mine = new Set(verbatim.map(clean).filter(Boolean));
   const L = STORYBOARD_LIMITS;
   const title = clean(input?.title);
   if (!title) problems.push(`title is missing. Send a "title" field at the top level of the storyboard, next to "scenes": the name of the whole video, 1 to ${L.titleLength} characters.`);
@@ -81,6 +132,11 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
   let diagrams = 0;
   let pictures = 0;
   let codeScenes = 0;
+  let blocks = 0;
+  const unread = (text, at) => {
+    const missing = grounded ? grounded(text) : [];
+    if (missing.length) problems.push(`${at}: ${missing.map((n) => `"${n}"`).join(", ")} ${missing.length === 1 ? "is" : "are"} not in anything you have read. Use only figures from the repository (read the file that has them), or leave the number out.`);
+  };
   source.slice(0, L.maxScenes).forEach((scene, index) => {
     const where = `scene ${index + 1}`;
     const layout = scene?.layout;
@@ -95,10 +151,12 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
     lines.forEach((line, lineIndex) => {
       const limit = lineIndex === 0 ? L.firstLine : L.otherLine;
       if (line.length > limit) problems.push(`${where}, line ${lineIndex + 1}: at most ${limit} characters (it has ${line.length}). Shorten it.`);
-      if (DASHES.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not use dashes as punctuation. Use a comma or a full stop.`);
+      if (DASHES.test(line) && !mine.has(line)) problems.push(`${where}, line ${lineIndex + 1}: do not use dashes as punctuation. Use a comma or a full stop.`);
       if (FILE_PATH.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not put a file path on screen. Say what the code does in words. The diagram's references already point at the file.`);
     });
+    lines.forEach((line, lineIndex) => unread(line, `${where}, line ${lineIndex + 1}`));
     const narration = clean(scene?.narration);
+    unread(narration, `${where}, the narration`);
     if (narration.length > L.narration) problems.push(`${where}: the narration is at most ${L.narration} characters (it has ${narration.length}). Shorten it.`);
     if (DASHES.test(narration)) problems.push(`${where}: do not use dashes as punctuation in the narration. Use a comma or a full stop.`);
     if (FILE_PATH.test(narration)) problems.push(`${where}: do not read a file path aloud in the narration. Say what the code does in words.`);
@@ -124,8 +182,72 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
       if (!path || path.length > 1024 || path.startsWith("/") || path.split("/").some((part) => part === ".." || part === ".")) problems.push(`${where}: a picture scene needs picture.path, the path of an image from list_images.`);
       else made.picture = { path };
     }
-    if (layout === "code") {
-      codeScenes += 1;
+    if (layout === "result") {
+      blocks += 1;
+      const raw = scene?.result ?? {};
+      const C = LAYER_CARD_LIMITS;
+      const at = `${where}, result`;
+      const heading = blockText(raw.heading, at, "heading", C.heading, problems);
+      const badge = blockText(raw.badge, at, "badge", C.badge, problems, { optional: true });
+      const note = blockText(raw.note, at, "note", C.note, problems, { optional: true });
+      for (const text of [heading, badge, note]) unread(text, at);
+      const source_rows = Array.isArray(raw.rows) ? raw.rows : [];
+      if (source_rows.length < 1 || source_rows.length > C.maxRows) problems.push(`${at}: give 1 to ${C.maxRows} rows (you gave ${source_rows.length}). Each row is {label, value, text}: the label, the bar length 0 to 100, and the figure as text.`);
+      const rows = [];
+      source_rows.slice(0, C.maxRows).forEach((row, i) => {
+        const here = `${at} row ${i + 1}`;
+        const label = blockText(row?.label, here, "label", C.label, problems);
+        const text = blockText(row?.text, here, "text (the figure, like 96.75%)", C.figure, problems);
+        const value = Number(row?.value);
+        if (!Number.isFinite(value) || value < 0 || value > 100) problems.push(`${here}: value is the bar length, a number from 0 to 100.`);
+        else if (/%\s*$/.test(text) && Math.abs(parseFloat(text) - value) > 0.6) problems.push(`${here}: the bar value ${value} does not match the figure ${text}. Use the same number.`);
+        unread(text, here);
+        if (Number.isFinite(value)) rows.push({ label, value: Math.round(value * 100) / 100, text });
+      });
+      made.result = { heading, ...(badge ? { badge } : {}), rows, ...(note ? { note } : {}) };
+      if (scene?.picture !== undefined && scene?.picture !== null) {
+        const path = safePath(scene.picture?.path);
+        if (!path) problems.push(`${where}: picture.path must be the path of an image from list_images.`);
+        else {
+          pictures += 1;
+          const heat = readHeat(scene.picture.heat, where, problems);
+          made.picture = { path, ...(heat ? { heat } : {}) };
+        }
+      }
+    }
+    if (layout === "steps") {
+      blocks += 1;
+      const C = LAYER_CARD_LIMITS;
+      const source_items = Array.isArray(scene?.steps) ? scene.steps : [];
+      if (source_items.length < C.minSteps || source_items.length > C.maxSteps) problems.push(`${where}: give ${C.minSteps} to ${C.maxSteps} steps (you gave ${source_items.length}). Each step is {label, detail?}.`);
+      const items = [];
+      source_items.slice(0, C.maxSteps).forEach((item, i) => {
+        const here = `${where}, step ${i + 1}`;
+        const label = blockText(item?.label, here, "label", C.label, problems);
+        const detail = blockText(item?.detail, here, "detail", C.detail, problems, { optional: true });
+        unread(label, here);
+        unread(detail, here);
+        items.push({ label, ...(detail ? { detail } : {}) });
+      });
+      made.steps = items;
+    }
+    if (layout === "stats") {
+      blocks += 1;
+      const C = LAYER_CARD_LIMITS;
+      const source_items = Array.isArray(scene?.stats) ? scene.stats : [];
+      if (source_items.length < 1 || source_items.length > C.maxStats) problems.push(`${where}: give 1 to ${C.maxStats} stats (you gave ${source_items.length}). Each is {value, label}: the figure as text, and what it measures.`);
+      const items = [];
+      source_items.slice(0, C.maxStats).forEach((item, i) => {
+        const here = `${where}, stat ${i + 1}`;
+        const value = blockText(item?.value, here, "value (the figure, like 96.75%)", C.figure, problems);
+        const label = blockText(item?.label, here, "label", C.label, problems);
+        unread(value, here);
+        unread(label, here);
+        items.push({ value, label });
+      });
+      made.stats = items;
+    }
+    if (layout === "code") {      codeScenes += 1;
       const steps = Array.isArray(scene?.code) ? scene.code : [];
       if (steps.length < 1 || steps.length > L.maxCodeSteps) problems.push(`${where}: a code scene needs 1 to ${L.maxCodeSteps} code steps, each {path, from, to}.`);
       const made_steps = [];
@@ -147,6 +269,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
   });
   if (needDiagram && diagrams === 0) problems.push("Make one of the middle scenes a diagram scene (layout diagram) with 3 or 4 boxes that have one or two word labels, each box with a real code reference. The video lights each box in turn, so put the boxes in the order the work happens. Shorten the other scenes to fit.");
   if (codeScenes > L.maxCodeScenes) problems.push(`Use at most ${L.maxCodeScenes} code scenes (you used ${codeScenes}).`);
+  if (blocks > L.maxBlocks) problems.push(`Use at most ${L.maxBlocks} result, steps or stats scenes (you used ${blocks}).`);
   if (pictures > L.maxPictures) problems.push(`Use at most ${L.maxPictures} picture scenes (you used ${pictures}).`);
   if (diagrams > L.maxDiagrams) problems.push(`Use at most ${L.maxDiagrams} diagram scenes (you used ${diagrams}).`);
   const limit = Math.min(L.maxTotalSeconds, maxSeconds ?? L.maxTotalSeconds);
@@ -197,19 +320,23 @@ export function cameraFor(scene, look) {
 export function tourSettingsFor(look) {
   // The finishing effects chosen here are the ones that cost nothing extra to export (see exporter/src/remotion.mjs, renderLimit): a
   // moving backdrop, grain and motion blur make a video slower to draw, so those are the creator's choice in the studio.
-  if (look === "calm") return { transition: { type: "fade", ms: 700 }, fx: { vignette: true, breathe: true } };
-  if (look === "punchy") return { transition: { type: "slide", ms: 350 }, caption_style: "pop", fx: { vignette: true, glow: true, leaks: true, breathe: true } };
-  return { fx: { vignette: true, glow: true, breathe: true } };
+  if (look === "calm") return { transition: { type: "fade", ms: 700 }, fx: { vignette: true, breathe: true, clean_boxes: true } };
+  if (look === "punchy") return { transition: { type: "slide", ms: 350 }, caption_style: "pop", fx: { vignette: true, glow: true, leaks: true, breathe: true, clean_boxes: true } };
+  return { fx: { vignette: true, glow: true, breathe: true, clean_boxes: true } };
 }
 const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
 // The thin rule under a headline: a shape in the accent colour, centred, 30% of the stage wide.
 // Where a display headline, the rule under it and the line below it go. The headline is large capitals in a wide serif, about 15
 // characters to a line, so a long one wraps; the block is centred on the same spot whatever its length, and the rule follows its last line.
 function lockup(headline, centre) {
-  const lines = Math.min(4, Math.max(1, Math.ceil(headline.length / 15)));
-  const top = Math.round(centre - (lines * 900) / 2);
-  const ruleY = top + lines * 900 + 250;
-  return { top, ruleY, nextY: ruleY + 350 };
+  // A long headline (a whole closing line) is set smaller, so it takes two lines and not five.
+  const size = headline.length > 36 ? "medium" : "large";
+  const perLine = size === "large" ? 15 : 30;
+  const lineHeight = size === "large" ? 900 : 560;
+  const lines = Math.min(4, Math.max(1, Math.ceil(headline.length / perLine)));
+  const top = Math.round(centre - (lines * lineHeight) / 2);
+  const ruleY = top + lines * lineHeight + 250;
+  return { top, ruleY, nextY: ruleY + 350, size };
 }
 const rule = (y) => ({ kind: "shape", shape: "rect", fill: "flame", x: 3500, y, w: 3000, h: 100, opacity: 70 });
 
@@ -229,9 +356,9 @@ function plainLayersFor(scene, assetFor) {
     const asset = scene.picture ? assetFor(scene.picture.path) : null;
     const name = scene.picture?.path.split("/").pop() ?? "picture";
     return [
-      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 2500, y: 600, w: 5000 }, "zoom", 0, 900)] : []),
-      come(text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" }), "slide-up", 500),
-      ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 9000, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
+      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 2500, y: 500, w: 5000, fit_bottom: 7600 }, "zoom", 0, 900)] : []),
+      come(text(first, "medium", "pill", 1500, 7900, 7000, { align: "center" }), "slide-up", 500),
+      ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 9200, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
     ];
   }
   // A title lockup, as in a hand-made intro: the headline in the display serif, a rule that draws itself under it, then the line
@@ -239,13 +366,34 @@ function plainLayersFor(scene, assetFor) {
   if (scene.layout === "title") {
     const at = lockup(first, 3500);
     return [
-      come(text(first, "large", "display", 1000, at.top, 8000, { align: "center" }), "slide-up", 0, 1000),
+      come(text(first, at.size, "display", 1000, at.top, 8000, { align: "center" }), "slide-up", 0, 1000),
       come(rule(at.ruleY), "wipe", 450, 900),
       ...rest.map((line, i) => come(text(line, "medium", "plain", 1500, at.nextY, 7000, { align: "center", opacity: 80 }), "fade", 1000 + i * step, 800)),
     ];
   }
+  // The designed scenes read like a screen of a product: a headline at the top left, the block in the middle, a caption at the bottom.
+  // The blocks draw their own staggered entrance from the moment their layer starts, so the layer itself only fades in.
+  if (scene.layout === "result" || scene.layout === "steps" || scene.layout === "stats") {
+    // A headline of more than about 34 characters wraps to a second line at this size; what is below it moves down to keep clear.
+    const drop = first.length > 34 ? 900 : 0;
+    const headline = come(text(first, "large", "plain", 600, scene.layout === "stats" ? 1400 : 600, 8800), "slide-up", 0, 800);
+    const caption = rest.map((line, i) => come(text(line, "small", "plain", 600, 9000, 8800, { opacity: 80 }), "fade", 1500 + i * step));
+    if (scene.layout === "steps") {
+      return [headline, come({ kind: "steps", x: 600, y: 2800 + drop, w: 8800, items: scene.steps, columns: Math.min(Math.max(scene.steps.length <= 3 ? scene.steps.length : 4, 2), 4) }, "fade", 500, 500), ...caption];
+    }
+    if (scene.layout === "stats") return [headline, come({ kind: "stats", x: 600, y: 3600 + drop, w: 8800, items: scene.stats }, "fade", 500, 500), ...caption];
+    const asset = scene.picture ? assetFor(scene.picture.path) : null;
+    const name = scene.picture?.path.split("/").pop() ?? "picture";
+    const card = { kind: "result", ...scene.result };
+    return [
+      headline,
+      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 600, y: 2000 + drop, w: 3400, fit_bottom: 8700, ...(scene.picture.heat ? { heat: scene.picture.heat } : {}) }, "fade", 300, 700)] : []),
+      come(asset ? { ...card, x: 4400, y: 2000 + drop, w: 5000 } : { ...card, x: 2000, y: 2300 + drop, w: 6000 }, "fade", 700, 500),
+      ...caption,
+    ];
+  }
   if (scene.layout === "statement") {
-    return [come(text(first, "large", "plain", 800, 1200, 8400), "slide-up", 0, 800), ...rest.map((line, i) => come(text(line, "medium", "plain", 1000, 3600 + i * 1600, 8000), "slide-right", 800 + i * step))];
+    return [come(text(first, "large", "plain", 800, 1900, 8400), "slide-up", 0, 800), ...rest.map((line, i) => come(text(line, "medium", "plain", 1000, 4300 + i * 1500, 8000), "slide-right", 800 + i * step))];
   }
   if (scene.layout === "diagram") return [come(text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" }), "pop", 600, 600, "back")];
   // A code scene is its code: the lines on screen are the code itself, so there is nothing to lay over it.
@@ -254,7 +402,7 @@ function plainLayersFor(scene, assetFor) {
   const [tagline, link] = rest;
   const at = lockup(first, 3000);
   return [
-    come(text(first, "large", "display", 1000, at.top, 8000, { align: "center" }), "pop", 0, 900, "back"),
+    come(text(first, at.size, "display", 1000, at.top, 8000, { align: "center" }), "pop", 0, 900, "back"),
     come(rule(at.ruleY), "wipe", 450, 900),
     ...(tagline ? [come(text(tagline, "medium", "plain", 1500, at.nextY, 7000, { align: "center", opacity: 80 }), "fade", 900, 800)] : []),
     ...(link ? [come(text(link, "small", "pill", 3000, 7300, 4000, { align: "center" }), "slide-up", 1500)] : []),

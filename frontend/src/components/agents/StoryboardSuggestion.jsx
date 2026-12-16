@@ -9,7 +9,7 @@ import { proposalToDiagram } from "../../lib/proposal.js";
 import StageLayers from "../studio/StageLayers.jsx";
 import DiagramPreview from "../tours/DiagramPreview.jsx";
 
-const LAYOUT_NAME = { title: "Title", statement: "Statement", diagram: "Diagram", picture: "Picture", code: "Code", end: "End card" };
+const LAYOUT_NAME = { title: "Title", statement: "Statement", diagram: "Diagram", picture: "Picture", code: "Code", end: "End card", result: "Result", steps: "Steps", stats: "Figures" };
 const CodeSteps = lazy(() => import("../tours/CodeSteps.jsx"));
 const repoId = (path) => `repo:${path}`;
 
@@ -83,7 +83,7 @@ export default function StoryboardSuggestion({ suggestion, run, onDecide, onAcce
   const [message, setMessage] = useState("");
   const [tourId, setTourId] = useState(null);
   const [note, setNote] = useState("");
-  const pictureIds = useMemo(() => (checked.ok ? [...new Set(checked.storyboard.scenes.filter((scene) => scene.layout === "picture").map((scene) => repoId(scene.picture.path)))] : []), [checked]);
+  const pictureIds = useMemo(() => (checked.ok ? [...new Set(checked.storyboard.scenes.filter((scene) => scene.picture).map((scene) => repoId(scene.picture.path)))] : []), [checked]);
   const urls = useLayerImages(pictureIds, repoPicture(run?.snapshot_id));
   const pending = suggestion.status === "pending";
   const total = checked.ok ? checked.storyboard.scenes.reduce((sum, scene) => sum + scene.seconds, 0) : 0;

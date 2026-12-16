@@ -39,12 +39,12 @@ function wrap(text: string, maxChars: number): string[] {
 
 type Box = { node: DiagramNode; x: number; y: number; w: number; h: number; lines: string[]; code: string };
 
-function layout(diagram: Diagram): { boxes: Map<string, Box>; bounds: { x: number; y: number; w: number; h: number } } {
+function layout(diagram: Diagram, clean: boolean): { boxes: Map<string, Box>; bounds: { x: number; y: number; w: number; h: number } } {
   const boxes = new Map<string, Box>();
   for (const node of diagram.nodes) {
     const lines = wrap(node.label, Math.floor((MAX_W - 28) / CHAR_W)).slice(0, 3);
     const longest = Math.max(...lines.map((line) => line.length));
-    const code = refText(node);
+    const code = clean ? "" : refText(node);
     const w = Math.min(MAX_W, Math.max(MIN_W, Math.ceil(Math.max(longest * CHAR_W, code.length * 6.8) + 28)));
     const h = 17 + lines.length * LINE_H + (code ? 15 : 0);
     boxes.set(node.key, { node, x: node.x, y: node.y, w, h, lines, code });
@@ -83,11 +83,11 @@ const backOut = (t: number) => {
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 };
 
-type Props = { diagram: Diagram; highlights: Highlight[]; ms: number; width: number; height: number; zoom?: number; intro?: boolean; glow?: boolean };
+type Props = { diagram: Diagram; highlights: Highlight[]; ms: number; width: number; height: number; zoom?: number; intro?: boolean; glow?: boolean; clean?: boolean };
 
-export const DiagramView: React.FC<Props> = ({ diagram, highlights, ms, width, height, zoom = 1, intro = true, glow = false }) => {
+export const DiagramView: React.FC<Props> = ({ diagram, highlights, ms, width, height, zoom = 1, intro = true, glow = false, clean = false }) => {
   const c = useColors();
-  const { boxes, bounds } = useMemo(() => layout(diagram), [diagram]);
+  const { boxes, bounds } = useMemo(() => layout(diagram, clean), [diagram, clean]);
   // The order the boxes arrive in: left to right, then top to bottom.
   const delays = useMemo(() => new Map([...diagram.nodes].sort((a, b) => a.x - b.x || a.y - b.y).map((node, i) => [node.key, i * NODE_STAGGER_MS])), [diagram]);
   if (diagram.nodes.length === 0) return null;

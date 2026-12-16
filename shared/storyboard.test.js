@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOOKS, STORYBOARD_LIMITS, cameraFor, checkStoryboard, layersFor, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
+import { LOOKS, STORYBOARD_LIMITS, cameraFor, checkStoryboard, layersFor, missingNumbers, quotedStrings, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
 import { validateTour } from "./tour-schema.js";
 
 const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }], edges: [] };
@@ -168,6 +168,7 @@ describe("storyboardToScenes", () => {
   });
   it("keeps a statement's lines from overlapping", () => {
     const ys = layersFor({ layout: "statement", lines: ["a", "b", "c", "d"] }).map((layer) => layer.y);
+    expect(Math.max(...ys)).toBeLessThan(9200);
     expect(ys).toEqual([...ys].sort((p, q) => p - q));
     expect(new Set(ys).size).toBe(ys.length);
   });
@@ -230,7 +231,7 @@ describe("the look of the whole video", () => {
     const tour = asTour("lively");
     expect(tour.scenes.every((scene) => scene.camera === undefined)).toBe(true);
     expect(tour.transition).toBeUndefined();
-    expect(tourSettingsFor("lively")).toEqual({ fx: { vignette: true, glow: true, breathe: true } });
+    expect(tourSettingsFor("lively")).toEqual({ fx: { vignette: true, glow: true, breathe: true, clean_boxes: true } });
   });
   it("every look sets only effects that cost nothing extra to export", () => {
     for (const look of LOOKS) {
@@ -331,5 +332,118 @@ describe("title problems say what is wrong", () => {
     const input = good();
     input.title = "x".repeat(130);
     expect(checkStoryboard(input).problems.join(" ")).toMatch(/title must be 1 to 120 characters, it is 130/);
+  });
+});
+
+describe("designed scenes: result, steps and stats", () => {
+  const ENDS = { layout: "end", seconds: 3, lines: ["NeuroSight"] };
+  const START = { layout: "title", seconds: 3, lines: ["NeuroSight"] };
+  const result = { layout: "result", seconds: 5, lines: ["Brain MRI"], picture: { path: "data/samples/glioma.jpg", heat: { x: 52, y: 40, r: 20 } }, result: { heading: "Glioma", badge: "Confident", note: "Prediction set: Glioma only.", rows: [{ label: "Confidence", value: 99.08, text: "99.08%" }, { label: "Ensemble", value: 96.75, text: "96.75%" }] } };
+  const steps = { layout: "steps", seconds: 5, lines: ["Eight layers"], steps: [{ label: "Quality gate", detail: "Blur, contrast, size" }, { label: "Ensemble" }, { label: "Calibration" }] };
+  const stats = { layout: "stats", seconds: 4, lines: ["Measured"], stats: [{ value: "96.75%", label: "Brain accuracy" }, { value: "82.00%", label: "Chest accuracy" }] };
+  const plan = (...middle) => ({ title: "NeuroSight", scenes: [START, ...middle, ENDS] });
+  const problems = (input, options) => checkStoryboard(input, options).problems?.join(" | ") ?? "";
+  it("accepts the three layouts and keeps their content", () => {
+    const checked = checkStoryboard(plan(result, steps, stats));
+    expect(checked.ok).toBe(true);
+    const [, r, s, t] = checked.storyboard.scenes;
+    expect(r.result.rows).toHaveLength(2);
+    expect(r.picture).toEqual({ path: "data/samples/glioma.jpg", heat: { x: 52, y: 40, r: 20 } });
+    expect(s.steps.map((step) => step.label)).toEqual(["Quality gate", "Ensemble", "Calibration"]);
+    expect(t.stats[1]).toEqual({ value: "82.00%", label: "Chest accuracy" });
+  });
+  it("makes tour scenes the schema accepts", () => {
+    const checked = checkStoryboard(plan(result, steps, stats));
+    const scenes = storyboardToScenes(checked.storyboard, [], { "data/samples/glioma.jpg": "5b1f0d6e-0000-4000-8000-0000000000aa" });
+    expect(validateTour({ schema: 2, scenes }).errors).toEqual([]);
+    const kinds = scenes.map((scene) => scene.layers.map((layer) => layer.kind));
+    expect(kinds[1]).toEqual(expect.arrayContaining(["text", "image", "result"]));
+    expect(kinds[2]).toContain("steps");
+    expect(kinds[3]).toContain("stats");
+  });
+  it("puts a heat spot on the picture, and shows a result card alone when there is no picture", () => {
+    const withHeat = layersFor(checkStoryboard(plan(result)).storyboard.scenes[1], () => "5b1f0d6e-0000-4000-8000-0000000000aa");
+    expect(withHeat.find((layer) => layer.kind === "image").heat).toEqual({ x: 52, y: 40, r: 20 });
+    const alone = layersFor({ ...checkStoryboard(plan(result)).storyboard.scenes[1], picture: undefined }, () => null);
+    expect(alone.some((layer) => layer.kind === "image")).toBe(false);
+    expect(alone.find((layer) => layer.kind === "result").x).toBeLessThan(3000);
+  });
+  it("refuses a bar that does not match its figure", () => {
+    const bad = { ...result, result: { ...result.result, rows: [{ label: "Confidence", value: 40, text: "99.08%" }] } };
+    expect(problems(plan(bad))).toMatch(/bar value 40 does not match the figure 99.08%/);
+  });
+  it("refuses empty, too many and malformed blocks, and says what to send", () => {
+    expect(problems(plan({ ...result, result: { heading: "G", rows: [] } }))).toMatch(/give 1 to 6 rows/);
+    expect(problems(plan({ ...steps, steps: [{ label: "One" }] }))).toMatch(/give 2 to 8 steps/);
+    expect(problems(plan({ ...stats, stats: [] }))).toMatch(/give 1 to 4 stats/);
+    expect(problems(plan({ ...result, result: undefined }))).toMatch(/heading is missing/);
+    expect(problems(plan({ ...result, picture: { path: "../x.png" } }))).toMatch(/picture.path must be the path of an image/);
+    expect(problems(plan({ ...result, picture: { path: "a.png", heat: { x: 500, y: 1, r: 20 } } }))).toMatch(/picture.heat is/);
+  });
+  it("keeps the writing rules inside the blocks", () => {
+    const dashed = { ...stats, stats: [{ value: "1%", label: "Fast \u2014 and safe" }] };
+    expect(problems(plan(dashed))).toMatch(/must not use dashes/);
+    const path = { ...steps, steps: [{ label: "src/server/raids.ts" }, { label: "B" }] };
+    expect(problems(plan(path))).toMatch(/must not be a file path/);
+  });
+  it("allows at most four of these scenes", () => {
+    expect(problems(plan(steps, steps, steps, steps, steps))).toMatch(/at most 4 result, steps or stats scenes/);
+  });
+});
+
+describe("figures must come from what the agent read", () => {
+  const CORPUS = "The ensemble reaches 96.75% on brain MRI, and the novelty AUROC is 0.9538. 17 sources, 1,600 test images.";
+  const grounded = (text) => missingNumbers(text, CORPUS);
+  const stat = (value) => ({ title: "N", scenes: [{ layout: "title", seconds: 3, lines: ["N"] }, { layout: "stats", seconds: 4, lines: ["Measured"], stats: [{ value, label: "x" }] }, { layout: "end", seconds: 3, lines: ["N"] }] });
+  it("passes figures that appear in what was read, with or without a thousands comma", () => {
+    expect(missingNumbers("96.75% and 0.9538 and 17", CORPUS)).toEqual([]);
+    expect(missingNumbers("1600 images", CORPUS)).toEqual([]);
+  });
+  it("names the figures that are nowhere", () => {
+    expect(missingNumbers("98.2% accurate", CORPUS)).toEqual(["98.2"]);
+  });
+  it("ignores one-digit numbers such as a step count", () => {
+    expect(missingNumbers("8 layers, 3 tiers", CORPUS)).toEqual([]);
+  });
+  it("sends back a figure the model invented, and says which", () => {
+    const refused = checkStoryboard(stat("99.9%"), { grounded });
+    expect(refused.ok).toBe(false);
+    expect(refused.problems.join(" ")).toMatch(/"99.9" is not in anything you have read/);
+    expect(checkStoryboard(stat("96.75%"), { grounded }).ok).toBe(true);
+  });
+  it("checks the lines and the narration too", () => {
+    const input = stat("96.75%");
+    input.scenes[0].lines = ["Reaches 99.99% on every scan"];
+    expect(checkStoryboard(input, { grounded }).problems.join(" ")).toMatch(/scene 1, line 1: "99.99"/);
+    input.scenes[0].lines = ["N"];
+    input.scenes[0].narration = "It is right 87.5 percent of the time.";
+    expect(checkStoryboard(input, { grounded }).problems.join(" ")).toMatch(/the narration: "87.5"/);
+  });
+  it("skips the check when nothing is passed", () => {
+    expect(checkStoryboard(stat("99.9%")).ok).toBe(true);
+  });
+});
+
+describe("words in quotation marks in the brief", () => {
+  const brief = 'End with: "NeuroSight \u2014 Turning medical images into meaningful insights." Use the word "fast" once.';
+  const plan = (last) => ({ title: "N", scenes: [{ layout: "title", seconds: 3, lines: ["N"] }, { layout: "statement", seconds: 3, lines: ["Why"] }, { layout: "end", seconds: 3, lines: [last] }] });
+  it("finds the quoted line and ignores short emphasis", () => {
+    expect(quotedStrings(brief)).toEqual(["NeuroSight \u2014 Turning medical images into meaningful insights."]);
+  });
+  it("keeps that exact line with its dash, and still refuses a dash anywhere else", () => {
+    const line = "NeuroSight \u2014 Turning medical images into meaningful insights.";
+    expect(checkStoryboard(plan(line), { verbatim: quotedStrings(brief) }).ok).toBe(true);
+    expect(checkStoryboard(plan(line)).problems.join(" ")).toMatch(/do not use dashes/);
+    expect(checkStoryboard(plan("Fast \u2014 and safe"), { verbatim: quotedStrings(brief) }).problems.join(" ")).toMatch(/do not use dashes/);
+  });
+  it("moves the block down when the headline is long enough to wrap", () => {
+    const base = { layout: "steps", seconds: 4, lines: ["Short"], steps: [{ label: "A" }, { label: "B" }] };
+    const at = (lines) => layersFor({ ...base, lines }).find((layer) => layer.kind === "steps").y;
+    expect(at(["Eight layers make one answer accountable"])).toBeGreaterThan(at(["Short"]));
+  });
+  it("sets a long closing line smaller so it does not fill the frame", () => {
+    const layers = layersFor({ layout: "end", seconds: 3, lines: ["NeuroSight \u2014 Turning medical images into meaningful insights."] });
+    expect(layers[0].size).toBe("medium");
+    expect(layersFor({ layout: "end", seconds: 3, lines: ["NeuroSight"] })[0].size).toBe("large");
   });
 });

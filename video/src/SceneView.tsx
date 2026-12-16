@@ -17,6 +17,8 @@ type Props = { scene: VideoScene; ms: number; width: number; height: number; pic
 
 export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures, captionStyle, fx = {} }) => {
   // A scene with no camera move of its own can breathe: a very slow push-in, so nothing on screen is ever fully still.
+  // A caption laid along the bottom of the stage (a pill, a line) must not sit on the diagram: the diagram is fitted into the part above it.
+  const captionBelow = Boolean(scene.diagram) && scene.layers.some((layer) => layer.kind === "text" && !layer.behind && layer.y >= 7500);
   const camera = scene.camera ?? (fx.breathe && (scene.diagram || scene.code) ? { move: "push-in", amount: 4 } : null);
   const c = useColors();
   const look = cameraLook(camera, ms, 0, scene.durationMs);
@@ -29,7 +31,7 @@ export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures,
         {scene.code ? (
           <CodeView steps={scene.code} ms={ms} durationMs={scene.durationMs} width={width} height={height} />
         ) : scene.diagram ? (
-          <DiagramView diagram={scene.diagram} highlights={scene.highlights} ms={ms} width={width} height={height} glow={fx.glow} />
+          <DiagramView diagram={scene.diagram} highlights={scene.highlights} ms={ms} width={width} height={Math.round(height * (captionBelow ? 0.8 : 1))} glow={fx.glow} clean={fx.clean_boxes} />
         ) : null}
         <LayersView layers={scene.layers} where="front" ms={ms} durationMs={scene.durationMs} pictures={pictures} />
       </Moving>
