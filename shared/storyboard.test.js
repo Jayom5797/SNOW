@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOOKS, STORYBOARD_LIMITS, cameraFor, checkStoryboard, layersFor, missingNumbers, quotedStrings, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
+import { LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, cameraFor, checkOutline, checkScene, checkStoryboard, layersFor, missingNumbers, quotedStrings, sceneGoal, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
 import { validateTour } from "./tour-schema.js";
 
 const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }], edges: [] };
@@ -486,5 +486,93 @@ describe("text scenes are not slides", () => {
       expect(layer.x).toBeGreaterThanOrEqual(0);
       expect(layer.x + layer.w).toBeLessThanOrEqual(10000);
     }
+  });
+});
+
+describe("the outline", () => {
+  const outline = (scenes, extra = {}) => ({ title: "NeuroSight", look: "calm", scenes, ...extra });
+  const scene = (layout, extra = {}) => ({ layout, seconds: 5, purpose: "Say what this scene is for", ...extra });
+  const good = () => outline([scene("title"), scene("statement"), scene("diagram"), scene("result", { picture: { path: "data/glioma.jpg" }, hints: ["docs/results.md"] }), scene("end")]);
+  const problems = (input, options) => checkOutline(input, options).problems?.join(" | ") ?? "";
+  it("accepts a plain outline and keeps what the creator can see and change", () => {
+    const checked = checkOutline(good());
+    expect(checked.ok).toBe(true);
+    expect(checked.outline.scenes[3]).toEqual({ layout: "result", seconds: 5, purpose: "Say what this scene is for", picture: { path: "data/glioma.jpg" }, hints: ["docs/results.md"] });
+    expect(checked.outline.look).toBe("calm");
+  });
+  it("needs a title and three to ten scenes", () => {
+    expect(problems(outline([scene("title"), scene("end")]))).toMatch(/Give 3 to 10 scenes \(there are 2\)/);
+    expect(problems({ ...good(), title: "" })).toMatch(/title is missing/);
+  });
+  it("keeps the title scene first and the end scene last, and every purpose real", () => {
+    expect(problems(outline([scene("statement"), scene("title"), scene("end")]))).toMatch(/title scene can only be the first/);
+    expect(problems(outline([scene("title"), scene("end"), scene("statement")]))).toMatch(/end scene can only be the last/);
+    expect(problems(outline([scene("title"), scene("statement", { purpose: "short" }), scene("end")]))).toMatch(/scene 2: say in a sentence/);
+    expect(problems(outline([scene("title"), scene("statement", { purpose: "x".repeat(300) }), scene("end")]))).toMatch(/purpose is at most 220/);
+  });
+  it("checks seconds, the total, and the counts of each kind of scene", () => {
+    expect(problems(outline([scene("title"), scene("statement", { seconds: 90 }), scene("end")]))).toMatch(/seconds must be from 2 to 20/);
+    expect(problems(good(), { maxSeconds: 10 })).toMatch(/add up to 25 seconds. Keep the whole video to 10/);
+    const many = outline([scene("title"), ...Array.from({ length: 5 }, () => scene("steps")), scene("end")]);
+    expect(problems(many)).toMatch(/at most 4 result, steps or stats scenes/);
+    expect(problems(outline([scene("title"), ...Array.from({ length: 4 }, () => scene("diagram")), scene("end")]))).toMatch(/at most 3 diagram scenes/);
+  });
+  it("refuses an unsafe picture path and too many files to read first", () => {
+    expect(problems(outline([scene("title"), scene("picture", { picture: { path: "../secret.png" } }), scene("end")]))).toMatch(/picture.path must be the path of an image/);
+    expect(problems(outline([scene("title"), scene("code", { hints: ["a.py", "b.py", "c.py", "d.py"] }), scene("end")]))).toMatch(/at most 3 files to read first/);
+  });
+  it("accepts a change the creator makes, by running the same check again", () => {
+    const edited = good();
+    edited.scenes[1].purpose = "A new sentence about why this matters";
+    edited.scenes.splice(2, 1);
+    expect(checkOutline(edited).ok).toBe(true);
+    expect(checkOutline(edited).outline.scenes).toHaveLength(4);
+  });
+  it("has limits that match the plan's", () => {
+    expect(OUTLINE_LIMITS.minScenes).toBe(STORYBOARD_LIMITS.minScenes);
+    expect(OUTLINE_LIMITS.maxScenes).toBe(STORYBOARD_LIMITS.maxScenes);
+  });
+});
+
+describe("one scene on its own", () => {
+  const statement = { layout: "statement", seconds: 4, lines: ["A classifier answers which class", "It cannot say when it is unsure"] };
+  it("is checked with the plan's writing rules, without the rules about the whole video", () => {
+    expect(checkScene(statement).ok).toBe(true);
+    expect(checkScene({ layout: "title", seconds: 3, lines: ["NeuroSight"] }).ok).toBe(true);
+    expect(checkScene({ layout: "end", seconds: 3, lines: ["NeuroSight"] }).ok).toBe(true);
+  });
+  it("still refuses a dash, a made up figure and a bar that does not match", () => {
+    expect(checkScene({ ...statement, lines: ["Fast \u2014 and safe"] }).problems.join(" ")).toMatch(/do not use dashes/);
+    expect(checkScene({ layout: "stats", seconds: 4, lines: ["Measured"], stats: [{ value: "99.9%", label: "x" }] }, { grounded: () => ["99.9"] }).problems.join(" ")).toMatch(/"99.9" is not in anything you have read/);
+    const bar = { layout: "result", seconds: 4, lines: ["R"], result: { heading: "G", rows: [{ label: "c", value: 40, text: "99.08%" }] } };
+    expect(checkScene(bar).problems.join(" ")).toMatch(/does not match the figure/);
+  });
+  it("keeps a closing line the brief quoted, with its dash", () => {
+    const line = "NeuroSight \u2014 Turning medical images into meaningful insights.";
+    expect(checkScene({ layout: "end", seconds: 3, lines: [line] }, { verbatim: [line] }).ok).toBe(true);
+  });
+  it("is numbered by where it sits in the video when it becomes a tour scene", () => {
+    const checked = checkScene(statement).scene;
+    const [made] = storyboardToScenes({ look: "lively", scenes: [checked] }, [], {}, { offset: 3 });
+    expect(made.key).toBe("scene-4");
+    expect(made.layers.find((layer) => layer.style === "numeral").text).toBe("04");
+  });
+});
+
+describe("what a scene builder is told", () => {
+  const outline = { title: "NeuroSight", look: "lively", scenes: [{ layout: "title", seconds: 4, purpose: "Open with the name" }, { layout: "result", seconds: 6, purpose: "Show one prediction with its confidence", picture: { path: "data/glioma.jpg" }, hints: ["README.md"] }, { layout: "end", seconds: 4, purpose: "Close with the name" }] };
+  it("names the brief, lists every scene, and says which one to build", () => {
+    const goal = sceneGoal({ brief: "An explainer for NeuroSight.", outline, index: 1 });
+    expect(goal).toContain("An explainer for NeuroSight.");
+    expect(goal).toContain("1. title, about 4 s: Open with the name");
+    expect(goal).toContain("3. end, about 4 s: Close with the name");
+    expect(goal).toContain('Build scene 2 of 3 only: layout "result", about 6 seconds.');
+    expect(goal).toContain("Use the picture data/glioma.jpg.");
+    expect(goal).toContain("Files worth reading first: README.md.");
+  });
+  it("leaves out the picture and the files when the scene has none", () => {
+    const goal = sceneGoal({ brief: "b", outline, index: 0 });
+    expect(goal).not.toContain("Use the picture");
+    expect(goal).not.toContain("Files worth reading");
   });
 });

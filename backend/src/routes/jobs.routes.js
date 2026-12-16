@@ -136,6 +136,11 @@ async function startTranscription(request, response) {
 
 const MAX_ACTIVE_AGENT_RUNS = 1;
 const MAX_AGENT_RUNS_PER_DAY = 30;
+// A video made scene by scene starts one small run for each scene, several at a time, so those are counted on their own.
+const MAX_ACTIVE_SCENE_RUNS = 6;
+const MAX_SCENE_RUNS_PER_DAY = 80;
+const AGENT_MODES = ["storyboard", "chat", "outline", "scene"];
+const OUTLINE_BYTES = 24 * 1024;
 const AGENT_GOAL_MAX = 500;
 const STORYBOARD_GOAL_MAX = 800;
 const AGENTS = ["tour_builder"];
@@ -143,15 +148,16 @@ const AGENTS = ["tour_builder"];
 // Starts one agent run over one imported repository. The agent can only read the code and
 // propose; the worker takes the repository and goal from the job row.
 async function startAgent(request, response) {
-  const { agent, repositoryId, goal: rawGoal, mode, seconds } = request.body ?? {};
+  const { agent, repositoryId, goal: rawGoal, mode, seconds, outline, index } = request.body ?? {};
   const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
-  if (mode !== undefined && mode !== "storyboard" && mode !== "chat") {
+  if (mode !== undefined && !AGENT_MODES.includes(mode)) {
     response.status(400).json({ error: "That kind of agent run isn't supported." });
     return;
   }
-  const goalMax = mode === "storyboard" ? STORYBOARD_GOAL_MAX : AGENT_GOAL_MAX;
+  const video = mode === "storyboard" || mode === "outline" || mode === "scene";
+  const goalMax = video ? STORYBOARD_GOAL_MAX : AGENT_GOAL_MAX;
   // A storyboard may ask for a short video (the first-video walk asks for 10 seconds).
-  if (seconds !== undefined && (mode !== "storyboard" || !Number.isInteger(seconds) || seconds < 6 || seconds > 180)) {
+  if (seconds !== undefined && ((mode !== "storyboard" && mode !== "outline") || !Number.isInteger(seconds) || seconds < 6 || seconds > 180)) {
     response.status(400).json({ error: "The length of a video is a whole number of seconds from 6 to 180." });
     return;
   }
@@ -164,7 +170,22 @@ async function startAgent(request, response) {
     return;
   }
   if (!goal || goal.length > goalMax) {
-    response.status(400).json({ error: mode === "storyboard" ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.` });
+    response.status(400).json({ error: video ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.` });
+    return;
+  }
+  // A scene is built from the outline the creator confirmed. Only its shape is checked here; the worker checks every field again.
+  if (mode === "scene") {
+    const scenes = Array.isArray(outline?.scenes) ? outline.scenes : null;
+    if (!scenes || scenes.length < 3 || scenes.length > 10 || Buffer.byteLength(JSON.stringify(outline)) > OUTLINE_BYTES) {
+      response.status(400).json({ error: "The outline of the video is missing or not valid." });
+      return;
+    }
+    if (!Number.isInteger(index) || index < 0 || index >= scenes.length) {
+      response.status(400).json({ error: "Choose a scene that is in the outline." });
+      return;
+    }
+  } else if (outline !== undefined || index !== undefined) {
+    response.status(400).json({ error: "An outline is only sent to build a scene." });
     return;
   }
   const db = request.db;
@@ -180,28 +201,29 @@ async function startAgent(request, response) {
     response.status(409).json({ error: "That repository has no finished import yet." });
     return;
   }
-  const active = await db
+  // The day's agent runs, counted here: a run of the scene-by-scene builder starts one small run for every scene, several at a time, so
+  // those are counted on their own and do not use up the one-run-at-a-time rule of the others.
+  const recent = await db
     .from("jobs")
-    .select("id", { count: "exact", head: true })
+    .select("id,status,input,created_at")
     .eq("type", "run_agent")
-    .in("status", ["queued", "running"])
-    .gte("created_at", new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString());
-  if (active.error) return sendDataError(response, active.error);
-  if ((active.count ?? 0) >= MAX_ACTIVE_AGENT_RUNS) {
-    response.status(429).json({ error: "An agent run is already going. Wait for it to finish." });
+    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString())
+    .limit(500);
+  if (recent.error) return sendDataError(response, recent.error);
+  const isScene = mode === "scene";
+  const same = (recent.data ?? []).filter((row) => (row.input?.mode === "scene") === isScene);
+  const since = Date.now() - ACTIVE_WINDOW_MS;
+  const running = same.filter((row) => ["queued", "running"].includes(row.status) && new Date(row.created_at).getTime() >= since).length;
+  if (running >= (isScene ? MAX_ACTIVE_SCENE_RUNS : MAX_ACTIVE_AGENT_RUNS)) {
+    response.status(429).json({ error: isScene ? "Scenes are already being built. Wait for some to finish." : "An agent run is already going. Wait for it to finish." });
     return;
   }
-  const today = await db
-    .from("jobs")
-    .select("id", { count: "exact", head: true })
-    .eq("type", "run_agent")
-    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
-  if (today.error) return sendDataError(response, today.error);
-  if ((today.count ?? 0) >= MAX_AGENT_RUNS_PER_DAY) {
-    response.status(429).json({ error: `You've started ${MAX_AGENT_RUNS_PER_DAY} agent runs today, which is the daily limit. Try again tomorrow.` });
+  const dayLimit = isScene ? MAX_SCENE_RUNS_PER_DAY : MAX_AGENT_RUNS_PER_DAY;
+  if (same.length >= dayLimit) {
+    response.status(429).json({ error: `You've started ${dayLimit} ${isScene ? "scene builds" : "agent runs"} today, which is the daily limit. Try again tomorrow.` });
     return;
   }
-  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(mode === "storyboard" || mode === "chat" ? { mode } : {}), ...(seconds !== undefined ? { seconds } : {}) } }).select("id").single();
+  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(AGENT_MODES.includes(mode) ? { mode } : {}), ...(seconds !== undefined ? { seconds } : {}), ...(mode === "scene" ? { outline, index } : {}) } }).select("id").single();
   if (created.error) return sendDataError(response, created.error);
   const jobId = created.data.id;
   try {

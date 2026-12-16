@@ -3,6 +3,7 @@
 import { StrictMode, useEffect, useMemo, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "../src/styles/studio.css";
+import "../src/styles/living-ui.css";
 import "../src/styles/app.css";
 import RemotionStage from "../src/components/studio/RemotionStage.jsx";
 import { BlockFields, HeatFields } from "../src/components/studio/BlockFields.jsx";

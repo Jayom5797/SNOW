@@ -1922,3 +1922,29 @@ progress::-webkit-progress-bar { background: #ece4d426; border-radius: 99px; }
 progress::-webkit-progress-value { background: var(--color-flame); border-radius: 99px; transition: width 300ms ease; }
 progress::-moz-progress-bar { background: var(--color-flame); border-radius: 99px; }
 @media (prefers-reduced-motion: reduce) { progress::-webkit-progress-value { transition: none; } }
+/* Create a video: the outline editor and the build board (components/create). Controls are 44 px tall, and a row stacks on a phone. */
+.outline { display: grid; gap: 16px; }
+.outline__head { display: grid; gap: 12px; grid-template-columns: 2fr 1fr; }
+.outline__list, .build__list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.outline__scene, .build__scene { display: grid; grid-template-columns: 40px minmax(0, 1fr) auto; gap: 12px; align-items: start; padding: 12px; border: 1px solid var(--color-line, #ece4d433); border-radius: 10px; background: #1b1a18; }
+.outline__number { padding-top: 12px; font: 600 13px/1 ui-monospace, Menlo, Consolas, monospace; color: var(--color-flame, #80f4ff); }
+.outline__fields { display: grid; gap: 8px; min-width: 0; }
+.outline__line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.outline__seconds { width: 84px; }
+.outline__actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.outline select, .outline input, .outline textarea, .outline .auth-button, .build .auth-button { min-height: 44px; box-sizing: border-box; }
+.outline textarea { width: 100%; resize: vertical; }
+.outline__add { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.outline__problems { margin: 0; padding-left: 1.2em; }
+.build { display: grid; gap: 12px; }
+.build__body { display: grid; gap: 4px; min-width: 0; }
+.build__purpose { color: var(--color-muted, #b4aea3); overflow-wrap: anywhere; }
+.build__state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.build__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; }
+@media (max-width: 640px) {
+  .outline__head { grid-template-columns: 1fr; }
+  .outline__scene, .build__scene { grid-template-columns: 1fr; }
+  .outline__number { padding-top: 0; }
+  .outline__actions .auth-button { flex: 1 1 30%; }
+  .build__state { justify-content: flex-start; }
+}

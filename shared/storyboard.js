@@ -111,10 +111,10 @@ function readHeat(raw, where, problems) {
  * Checks the shape of a storyboard. Diagrams inside it are only checked for being there: the worker checks
  * their code references against the repository.
  * @param {object} input
- * @param {{maxSeconds?: number | null, needDiagram?: boolean, grounded?: ((text: string) => string[]) | null, verbatim?: string[]}} [options]
+ * @param {{maxSeconds?: number | null, needDiagram?: boolean, grounded?: ((text: string) => string[]) | null, verbatim?: string[], single?: boolean}} [options]
  * @returns {{ok: true, storyboard: object} | {ok: false, problems: string[]}}
  */
-export function checkStoryboard(input, { maxSeconds = null, needDiagram = false, grounded = null, verbatim = [] } = {}) {
+export function checkStoryboard(input, { maxSeconds = null, needDiagram = false, grounded = null, verbatim = [], single = false } = {}) {
   const problems = [];
   // Words the creator put in quotes in the brief are theirs, so they are kept exactly, dash and all. Only these exact lines are exempt.
   const mine = new Set(verbatim.map(clean).filter(Boolean));
@@ -126,7 +126,8 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
   const look = input?.look === undefined ? DEFAULT_LOOK : input.look;
   if (!LOOKS.includes(look)) problems.push(`look must be one of ${LOOKS.join(", ")}.`);
   const source = Array.isArray(input?.scenes) ? input.scenes : [];
-  if (source.length < L.minScenes || source.length > L.maxScenes) problems.push(`Give ${L.minScenes} to ${L.maxScenes} scenes (you gave ${source.length}).`);
+  // `single` checks ONE scene of a larger video on its own: the count, and which scene is first or last, are the outline's business.
+  if (!single && (source.length < L.minScenes || source.length > L.maxScenes)) problems.push(`Give ${L.minScenes} to ${L.maxScenes} scenes (you gave ${source.length}).`);
   const scenes = [];
   let total = 0;
   let diagrams = 0;
@@ -141,8 +142,8 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
     const where = `scene ${index + 1}`;
     const layout = scene?.layout;
     if (!LAYOUTS.includes(layout)) return problems.push(`${where}: layout must be one of ${LAYOUTS.join(", ")}.`);
-    if (layout === "title" && index !== 0) problems.push(`${where}: a title scene can only be the first scene.`);
-    if (layout === "end" && index !== source.length - 1) problems.push(`${where}: an end scene can only be the last scene.`);
+    if (!single && layout === "title" && index !== 0) problems.push(`${where}: a title scene can only be the first scene.`);
+    if (!single && layout === "end" && index !== source.length - 1) problems.push(`${where}: an end scene can only be the last scene.`);
     let seconds = Number(scene?.seconds);
     if (!Number.isFinite(seconds) || seconds < L.minSeconds || seconds > L.maxSeconds) problems.push(`${where}: seconds must be from ${L.minSeconds} to ${L.maxSeconds}.`);
     const lines = (Array.isArray(scene?.lines) ? scene.lines : []).map(clean).filter(Boolean);
@@ -425,14 +426,18 @@ function plainLayersFor(scene, assetFor, index = 0) {
  * `assetIds[path]` the picture made from the repository image at `path`.
  * Every scene gets a length of its own, so the tour plays by itself until the creator records over it.
  */
-export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}) {
-  return storyboard.scenes.map((scene, index) => {
-    const layers = layersFor(scene, (path) => assetIds[path] ?? null, storyboard.look ?? DEFAULT_LOOK, index + 1).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
+export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}, { offset = 0 } = {}) {
+  // `offset` is how many scenes come before these ones in the finished video, so scene 4 built on its own is still called scene 4 and
+  // gets the number 04 behind its words.
+  return storyboard.scenes.map((scene, position) => {
+    const index = position;
+    const number = position + 1 + offset;
+    const layers = layersFor(scene, (path) => assetIds[path] ?? null, storyboard.look ?? DEFAULT_LOOK, number).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
     const camera = cameraFor(scene, storyboard.look ?? DEFAULT_LOOK);
     const label = scene.layout === "diagram" ? scene.diagram?.name || scene.lines[0] : scene.lines[0];
     return {
-      key: `scene-${index + 1}`,
-      title: clean(label).slice(0, TOUR_LIMITS.titleLength) || `Scene ${index + 1}`,
+      key: `scene-${number}`,
+      title: clean(label).slice(0, TOUR_LIMITS.titleLength) || `Scene ${number}`,
       notes: (scene.narration ?? "").slice(0, TOUR_LIMITS.notesLength),
       recording: null,
       diagram_id: scene.layout === "diagram" ? (diagramIds[index] ?? null) : null,
@@ -443,4 +448,98 @@ export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}) {
       ...(camera ? { camera } : {}),
     };
   });
+}
+
+// ---- The outline: step one of making a video ---------------------------------------------------------------------------------------------
+// The helper first decides only WHAT the scenes are: for each, a layout, a length and one sentence saying what it is for. The creator
+// reads and changes that list (it is short and plain), confirms it, and only then is each scene built, one at a time, in its own small
+// step. A scene that fails to build can be built again without touching the others.
+//
+//   { title, look?, scenes: [ { layout, seconds, purpose, picture?: {path}, hints?: [path] } ] }
+//
+// `purpose` is for the builder and the creator, not for the screen. `picture.path` is an image the scene should use; `hints` are files
+// worth reading for this scene (the builder reads them first and still checks every quote and figure against what it reads).
+export const OUTLINE_LIMITS = { minScenes: 3, maxScenes: 10, minPurpose: 8, purpose: 220, hints: 3 };
+
+/**
+ * Checks an outline, whether the helper wrote it or the creator changed it. Returns the cleaned outline or what is wrong.
+ * @returns {{ok: true, outline: object} | {ok: false, problems: string[]}}
+ */
+export function checkOutline(input, { maxSeconds = null } = {}) {
+  const problems = [];
+  const L = STORYBOARD_LIMITS;
+  const O = OUTLINE_LIMITS;
+  const title = clean(input?.title);
+  if (!title) problems.push(`title is missing: the name of the whole video, 1 to ${L.titleLength} characters.`);
+  else if (title.length > L.titleLength) problems.push(`title must be 1 to ${L.titleLength} characters, it is ${title.length}.`);
+  const look = input?.look === undefined ? DEFAULT_LOOK : input.look;
+  if (!LOOKS.includes(look)) problems.push(`look must be one of ${LOOKS.join(", ")}.`);
+  const source = Array.isArray(input?.scenes) ? input.scenes : [];
+  if (source.length < O.minScenes || source.length > O.maxScenes) problems.push(`Give ${O.minScenes} to ${O.maxScenes} scenes (there are ${source.length}).`);
+  const scenes = [];
+  const count = { diagram: 0, code: 0, picture: 0, block: 0 };
+  let total = 0;
+  source.slice(0, O.maxScenes).forEach((scene, index) => {
+    const where = `scene ${index + 1}`;
+    const layout = scene?.layout;
+    if (!LAYOUTS.includes(layout)) return problems.push(`${where}: layout must be one of ${LAYOUTS.join(", ")}.`);
+    if (layout === "title" && index !== 0) problems.push(`${where}: a title scene can only be the first scene.`);
+    if (layout === "end" && index !== source.length - 1) problems.push(`${where}: an end scene can only be the last scene.`);
+    const seconds = Math.round(Number(scene?.seconds));
+    if (!Number.isFinite(seconds) || seconds < L.minSeconds || seconds > L.maxSeconds) problems.push(`${where}: seconds must be from ${L.minSeconds} to ${L.maxSeconds}.`);
+    const purpose = clean(scene?.purpose);
+    if (purpose.length < O.minPurpose) problems.push(`${where}: say in a sentence what this scene is for (at least ${O.minPurpose} characters).`);
+    else if (purpose.length > O.purpose) problems.push(`${where}: the purpose is at most ${O.purpose} characters (it has ${purpose.length}).`);
+    const made = { layout, seconds, purpose };
+    if (scene?.picture !== undefined && scene?.picture !== null) {
+      const path = safePath(scene.picture?.path);
+      if (!path) problems.push(`${where}: picture.path must be the path of an image from list_images.`);
+      else made.picture = { path };
+    }
+    if (scene?.hints !== undefined) {
+      const hints = (Array.isArray(scene.hints) ? scene.hints : []).map(safePath).filter(Boolean);
+      if (hints.length > O.hints) problems.push(`${where}: at most ${O.hints} files to read first (there are ${hints.length}).`);
+      else if (hints.length) made.hints = hints;
+    }
+    if (layout === "diagram") count.diagram += 1;
+    if (layout === "code") count.code += 1;
+    if (layout === "picture" || made.picture) count.picture += 1;
+    if (layout === "result" || layout === "steps" || layout === "stats") count.block += 1;
+    total += Number.isFinite(seconds) ? seconds : 0;
+    scenes.push(made);
+  });
+  if (count.diagram > L.maxDiagrams) problems.push(`Use at most ${L.maxDiagrams} diagram scenes (there are ${count.diagram}).`);
+  if (count.code > L.maxCodeScenes) problems.push(`Use at most ${L.maxCodeScenes} code scenes (there are ${count.code}).`);
+  if (count.picture > L.maxPictures) problems.push(`Use at most ${L.maxPictures} scenes with a picture (there are ${count.picture}).`);
+  if (count.block > L.maxBlocks) problems.push(`Use at most ${L.maxBlocks} result, steps or stats scenes (there are ${count.block}).`);
+  const limit = Math.min(L.maxTotalSeconds, maxSeconds ?? L.maxTotalSeconds);
+  if (total > limit) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${limit} seconds or less.`);
+  if (problems.length > 0) return { ok: false, problems };
+  return { ok: true, outline: { title, look, scenes } };
+}
+
+/** One scene, checked on its own (the outline decided where it sits). Same rules as a whole plan, without the rules about the whole. */
+export function checkScene(scene, options = {}) {
+  const checked = checkStoryboard({ title: "Scene", scenes: [scene] }, { ...options, single: true });
+  return checked.ok ? { ok: true, scene: checked.storyboard.scenes[0] } : { ok: false, problems: checked.problems };
+}
+
+/**
+ * What a scene builder is told: the creator's brief, the whole outline for context, and which scene is its own. It builds that one.
+ * The brief is the creator's own words. Everything else is ours.
+ */
+export function sceneGoal({ brief, outline, index }) {
+  const scene = outline.scenes[index];
+  const list = outline.scenes.map((item, i) => `${i + 1}. ${item.layout}, about ${item.seconds} s: ${item.purpose}`).join("\n");
+  const picture = scene.picture ? `\nUse the picture ${scene.picture.path}.` : "";
+  const hints = scene.hints?.length ? `\nFiles worth reading first: ${scene.hints.join(", ")}.` : "";
+  return [
+    `The creator's brief for the whole video: ${brief}`,
+    "",
+    `The video is called "${outline.title}". Its scenes, as the creator confirmed them:`,
+    list,
+    "",
+    `Build scene ${index + 1} of ${outline.scenes.length} only: layout "${scene.layout}", about ${scene.seconds} seconds.`,
+    `What it is for: ${scene.purpose}${picture}${hints}`,
+  ].join("\n");
 }

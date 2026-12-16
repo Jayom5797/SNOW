@@ -5,6 +5,7 @@ import DashboardPage from "./pages/DashboardPage.jsx";
 import DiagramEditorPage from "./pages/DiagramEditorPage.jsx";
 import AgentRunPage from "./pages/AgentRunPage.jsx";
 import DiagramsPage from "./pages/DiagramsPage.jsx";
+import CreatePage from "./pages/CreatePage.jsx";
 import MakeVideoPage from "./pages/MakeVideoPage.jsx";
 import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
 import HealthPage from "./pages/HealthPage.jsx";
@@ -49,6 +50,8 @@ export default function App() {
         <Route path="/repositories/:id" element={<RepositoryPage />} />
         <Route path="/t/:slug" element={<PublicTourPage />} />
         <Route path="/agent-runs/:jobId" element={<AgentRunPage />} />
+        <Route path="/create" element={<CreatePage />} />
+        <Route path="/create/:jobId" element={<CreatePage />} />
         <Route path="/make" element={<MakeVideoPage />} />
         <Route path="/make/:jobId" element={<MakeVideoPage />} />
         <Route path="/diagrams" element={<DiagramsPage />} />

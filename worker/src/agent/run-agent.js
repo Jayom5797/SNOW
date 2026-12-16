@@ -6,12 +6,17 @@ import { UserError } from "../limits.js";
 import { MODEL_ID, STORYBOARD_MODEL_ID } from "./bedrock.js";
 import { DEFAULT_LIMITS, estimateCost, runAgentLoop } from "./loop.js";
 import { chatSystemPrompt, storyboardSystemPrompt, tourBuilderSystemPrompt } from "./prompts.js";
+import { outlineSystemPrompt, sceneSystemPrompt } from "./prompts-scenes.js";
 import { createTourBuilderTools } from "./tools.js";
+import { checkOutline, sceneGoal } from "../../../shared/storyboard.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const GOAL_MAX = 500;
 export const STORYBOARD_GOAL_MAX = 800;
 export const STORYBOARD_MAX_TOKENS = 500_000;
+// Making a video scene by scene: one outline run, then one small run for each scene. A scene reads only what it needs.
+export const OUTLINE_MAX_TOKENS = 250_000;
+export const SCENE_MAX_TOKENS = 200_000;
 const STATUS_FOR = { finished: "succeeded", step_limit: "stopped", token_limit: "stopped", time_limit: "stopped", stuck: "stopped", cancelled: "cancelled", error: "failed" };
 const STOP_SENTENCE = {
   step_limit: "The agent used all of its steps before it finished.",
@@ -28,15 +33,29 @@ const isBlocked = (error) => /REQUEST_BLOCKED|firewall|\bWAF\b/i.test(String(err
 const NOT_SAVED = "[This text was not saved: the data service's firewall refused it because it looks like an attack. The agent still received it.]";
 
 export async function runAgent({ client, storage, job, report, bedrock, limits = {} }) {
-  const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode, seconds: rawSeconds } = job.input ?? {};
+  const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode, seconds: rawSeconds, outline: rawOutline, index: rawIndex } = job.input ?? {};
   // A creator may ask for a short video (the first-video walk asks for 10 seconds). Only whole seconds from 6 to 180 are used.
   const maxSeconds = Number.isInteger(rawSeconds) && rawSeconds >= 6 && rawSeconds <= 180 ? rawSeconds : null;
   if (agent !== "tour_builder") throw new UserError("That kind of agent isn't available yet.");
-  // "chat" is a diagram run with a shorter brief, one diagram, and a script to say over it.
-  const mode = rawMode === "storyboard" ? "storyboard" : rawMode === "chat" ? "chat" : "diagram";
-  const goalMax = mode === "storyboard" ? STORYBOARD_GOAL_MAX : GOAL_MAX;
-  const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
-  if (!goal || goal.length > goalMax) throw new UserError(mode === "storyboard" ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.`);
+  // "chat" is a diagram run with a shorter brief, one diagram, and a script to say over it. "outline" and "scene" make a video scene by
+  // scene: the outline says what the scenes are, then each scene is built on its own from the outline the creator confirmed.
+  const mode = ["storyboard", "chat", "outline", "scene"].includes(rawMode) ? rawMode : "diagram";
+  const videoMode = mode === "storyboard" || mode === "outline" || mode === "scene";
+  const goalMax = videoMode ? STORYBOARD_GOAL_MAX : GOAL_MAX;
+  const brief = typeof rawGoal === "string" ? rawGoal.trim() : "";
+  if (!brief || brief.length > goalMax) throw new UserError(videoMode ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.`);
+  // A scene is built from the outline the creator confirmed. The outline is checked again here: the job row is the only thing the worker trusts.
+  let outline = null;
+  let sceneIndex = null;
+  if (mode === "scene") {
+    const checked = checkOutline(rawOutline);
+    if (!checked.ok) throw new UserError(`The outline can't be built: ${checked.problems[0]}`);
+    outline = checked.outline;
+    sceneIndex = Number.isInteger(rawIndex) && rawIndex >= 0 && rawIndex < outline.scenes.length ? rawIndex : null;
+    if (sceneIndex === null) throw new UserError("That scene isn't in the outline.");
+  }
+  // What the run is recorded as asking: the brief, or for a scene the brief with the outline and the scene to build.
+  const goal = mode === "scene" ? sceneGoal({ brief, outline, index: sceneIndex }) : brief;
   if (typeof repositoryId !== "string" || !UUID.test(repositoryId)) throw new UserError("Choose one of your imported repositories.");
   if (!bedrock) throw new UserError("The Tour Builder runs in the deployed app. It isn't available on this machine.");
 
@@ -46,9 +65,9 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   const snapshot = must(await client.from("snapshots").select("id,file_count").eq("repository_id", repositoryId).eq("owner_id", job.owner_id).eq("status", "ready").order("completed_at", { ascending: false }).limit(1).maybeSingle(), "load snapshot");
   if (!snapshot) throw new UserError("That repository has no finished import yet.");
 
-  const modelId = mode === "storyboard" ? STORYBOARD_MODEL_ID : MODEL_ID;
+  const modelId = videoMode ? STORYBOARD_MODEL_ID : MODEL_ID;
   // A video plan reads more and may need a second try, so it gets a larger allowance than a single diagram: and a stronger model, so a plan costs about 50 cents to $1.50.
-  const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 36 } : {};
+  const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 36 } : mode === "outline" ? { maxTokens: OUTLINE_MAX_TOKENS, maxSteps: 24 } : mode === "scene" ? { maxTokens: SCENE_MAX_TOKENS, maxSteps: 16 } : {};
   const effective = { ...DEFAULT_LIMITS, ...allowance, ...limits };
   const run = must(
     await client
@@ -67,8 +86,8 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     snapshotId: snapshot.id,
     mode: mode === "chat" ? "diagram" : mode,
     repositoryName: `${repository.github_owner}/${repository.github_name}`,
-    brief: goal,
-    maxSeconds: mode === "storyboard" ? maxSeconds : null,
+    brief,
+    maxSeconds: mode === "storyboard" || mode === "outline" ? maxSeconds : null,
     // A short video still shows how the code fits together: one diagram scene, lit box by box.
     needDiagram: mode === "storyboard" && maxSeconds !== null,
     onProposal: async ({ target, title, proposal }) => {
@@ -80,11 +99,11 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     },
   });
 
-  await report(5, mode === "storyboard" ? "The storyboard writer is reading the code" : mode === "chat" ? "Looking for the answer in the code" : "The Tour Builder is reading the code");
+  await report(5, mode === "outline" ? "The outline writer is reading the code" : mode === "scene" ? `Building scene ${sceneIndex + 1}` : mode === "storyboard" ? "The storyboard writer is reading the code" : mode === "chat" ? "Looking for the answer in the code" : "The Tour Builder is reading the code");
   const result = await runAgentLoop({
     converse: bedrock,
     model: modelId,
-    system: (mode === "storyboard" ? storyboardSystemPrompt : mode === "chat" ? chatSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0, seconds: mode === "storyboard" ? maxSeconds : null }),
+    system: (mode === "outline" ? outlineSystemPrompt : mode === "scene" ? sceneSystemPrompt : mode === "storyboard" ? storyboardSystemPrompt : mode === "chat" ? chatSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0, seconds: mode === "storyboard" || mode === "outline" ? maxSeconds : null }),
     goal,
     tools,
     limits: effective,
