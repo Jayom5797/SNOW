@@ -3,6 +3,7 @@ import { Composition } from "remotion";
 import { resolveVideo } from "./build";
 import { loadVideoFonts } from "./fonts";
 import { SAMPLE_FX_TOUR, SAMPLE_TOUR } from "./sample";
+import { GHOSTLIGHT_TOUR } from "./sample-ghostlight";
 import { videoFrames } from "./timing";
 import { TourComposition } from "./TourComposition";
 import { FPS, HEIGHT, WIDTH } from "./theme";
@@ -13,6 +14,7 @@ loadVideoFonts();
 // `video` is a TourVideo (resolveVideo() of a tour). The exporter passes it as input props; Studio shows the sample.
 const sample = resolveVideo(SAMPLE_TOUR);
 const sampleFx = resolveVideo(SAMPLE_FX_TOUR);
+const ghostlight = resolveVideo(GHOSTLIGHT_TOUR);
 const Wrapper: React.FC<{ video: TourVideo }> = ({ video }) => <TourComposition video={video} />;
 
 export const Root: React.FC = () => (
@@ -35,6 +37,16 @@ export const Root: React.FC = () => (
     width={WIDTH}
     height={HEIGHT}
     defaultProps={{ video: sampleFx }}
+    calculateMetadata={({ props }) => ({ durationInFrames: videoFrames(props.video), fps: props.video.fps, width: props.video.width, height: props.video.height })}
+  />
+  <Composition
+    id="GhostlightIsles"
+    component={Wrapper}
+    durationInFrames={videoFrames(ghostlight)}
+    fps={FPS}
+    width={WIDTH}
+    height={HEIGHT}
+    defaultProps={{ video: ghostlight }}
     calculateMetadata={({ props }) => ({ durationInFrames: videoFrames(props.video), fps: props.video.fps, width: props.video.width, height: props.video.height })}
   />
   </>

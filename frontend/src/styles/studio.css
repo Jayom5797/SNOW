@@ -794,3 +794,4 @@
 .fx-flag { display: flex; align-items: center; gap: 8px; min-height: 28px; }
 @media (pointer: coarse) { .fx-flag { min-height: 44px; } }
 .layer__text[data-style="display"] { font-family: "Cinzel", Georgia, serif; font-weight: 800; letter-spacing: 0.14em; text-transform: uppercase; color: #fff6da; text-shadow: 0 6px 28px #000c, 0 0 36px #80f4ff66; line-height: 1.08; }
+.layer__text[data-style="glass"] { display: inline-block; font-weight: 600; padding: 0.5em 1.3em; border-radius: 99px; background: #050d14b3; border: 1px solid #80f4ff73; box-shadow: 0 10px 30px #0008; backdrop-filter: blur(8px); }

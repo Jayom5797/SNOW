@@ -92,7 +92,7 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights, ms, width, h
   const delays = useMemo(() => new Map([...diagram.nodes].sort((a, b) => a.x - b.x || a.y - b.y).map((node, i) => [node.key, i * NODE_STAGGER_MS])), [diagram]);
   if (diagram.nodes.length === 0) return null;
   // Fit the diagram into the stage with a margin, like the viewer's fitView, but never blow a small one up past 3.2 times.
-  const pad = 0.14;
+  const pad = 0.07;
   const scale = Math.min(((width * (1 - 2 * pad)) / bounds.w) * 1, (height * (1 - 2 * pad)) / bounds.h, 3.2) * zoom;
   const tx = (width - bounds.w * scale) / 2 - bounds.x * scale;
   const ty = (height - bounds.h * scale) / 2 - bounds.y * scale;

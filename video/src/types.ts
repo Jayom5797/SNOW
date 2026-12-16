@@ -22,6 +22,8 @@ export type Layer = {
   align?: string;
   asset?: string;
   alt?: string;
+  /** false: no frame or shadow round a picture (a logo with a transparent background). */
+  frame?: boolean;
   shape?: string;
   fill?: string;
   opacity?: number;

@@ -276,7 +276,7 @@ function checkFx(value, path, errors) {
 }
 export const CAPTION_STYLES = ["plain", "pop", "karaoke", "bold"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
-export const LAYER_TEXT_STYLES = ["plain", "card", "pill", "display"];
+export const LAYER_TEXT_STYLES = ["plain", "card", "pill", "display", "glass"];
 export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
 const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms", "behind", "animate"];
 
@@ -305,7 +305,7 @@ function checkLayers(scene, path, errors) {
         if (a.text !== undefined && (layer.kind !== "text" || !MOTION_TEXT_REVEALS.includes(a.text))) errors.push({ path: `${at}.animate.text`, message: `A text reveal is for text layers and is one of: ${MOTION_TEXT_REVEALS.join(", ")}.` });
       }
     }
-    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : layer.kind === "shape" ? [...LAYER_COMMON, "shape", "fill", "h"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
+    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt", "frame"] : layer.kind === "shape" ? [...LAYER_COMMON, "shape", "fill", "h"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
     checkKey(layer.key, `${at}.key`, "A layer key", keys, errors);
     for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {
       if (!isInt(layer[name]) || layer[name] < min || layer[name] > 10000) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "w" ? "width" : name} must be a whole number from ${min} to 10000.` });
@@ -318,7 +318,8 @@ function checkLayers(scene, path, errors) {
     if (isInt(layer.start_ms) && isInt(layer.end_ms) && layer.end_ms <= layer.start_ms) errors.push({ path: at, message: "A layer must end after it starts." });
     if (layer.kind === "image") {
       if (typeof layer.asset !== "string" || !UUID.test(layer.asset)) errors.push({ path: `${at}.asset`, message: "An image layer needs the id of an uploaded image." });
-      if (layer.alt !== undefined) checkText(layer.alt, `${at}.alt`, "The picture's description", { max: TOUR_LIMITS.layerAltLength }, errors);
+      if (layer.frame !== undefined && layer.frame !== false) errors.push({ path: `${at}.frame`, message: "frame can only be false (a picture with no frame, for a logo with a transparent background); leave it out otherwise." });
+  if (layer.alt !== undefined) checkText(layer.alt, `${at}.alt`, "The picture's description", { max: TOUR_LIMITS.layerAltLength }, errors);
     } else if (layer.kind === "shape") {
       if (!LAYER_SHAPES.includes(layer.shape)) errors.push({ path: `${at}.shape`, message: `The shape must be one of: ${LAYER_SHAPES.join(", ")}.` });
       if (!LAYER_FILLS.includes(layer.fill)) errors.push({ path: `${at}.fill`, message: `The fill must be one of: ${LAYER_FILLS.join(", ")}.` });

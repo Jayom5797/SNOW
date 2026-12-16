@@ -22,6 +22,8 @@ function textStyle(layer: Layer, flame: string): React.CSSProperties {
   };
   // The display look for titles: a serif, spaced out, in capitals, with a glow in the accent colour.
   if (layer.style === "display") return { ...base, fontFamily: '"Cinzel", Georgia, serif', fontWeight: 800, letterSpacing: "0.14em", textTransform: "uppercase", color: "#fff6da", textShadow: `0 6px 28px #000c, 0 0 36px ${alpha(flame, 0.4)}`, lineHeight: 1.08 };
+  // Dark glass: for text over a picture or a moody backdrop, where a white pill would shout.
+  if (layer.style === "glass") return { ...base, display: "inline-block", fontWeight: 600, padding: "0.5em 1.3em", borderRadius: 99, background: "#050d14b3", border: `1px solid ${alpha(flame, 0.45)}`, boxShadow: `0 10px 30px #0008, 0 0 24px ${alpha(flame, 0.14)}`, backdropFilter: "blur(8px)" };
   if (layer.style === "card") return { ...base, padding: "0.8em 1em", borderRadius: "0.6em", background: "#1b1a18f0", border: "1px solid #ffffff2b", boxShadow: "0 8px 24px #0006" };
   if (layer.style === "pill") return { ...base, padding: "0.4em 1em", borderRadius: 99, background: "#fffffff2", color: "#141413" };
   return base;
@@ -53,8 +55,8 @@ export const LayersView: React.FC<Props> = ({ layers, where, ms, durationMs, pic
         if (layer.kind === "image") {
           const src = layer.asset ? pictures[layer.asset] : undefined;
           return (
-            <div key={layer.key} style={{ ...box, overflow: "hidden" }}>
-              {src ? <Img src={src} alt={layer.alt ?? ""} style={{ display: "block", width: "100%", height: "auto", borderRadius: 4, ...driftStyle(look) }} /> : null}
+            <div key={layer.key} style={layer.frame === false ? box : { ...box, overflow: "hidden", borderRadius: 14, boxShadow: `0 28px 70px #000b, 0 0 0 1px #ffffff1f, 0 0 60px ${alpha(c.flame, 0.16)}` }}>
+              {src ? <Img src={src} alt={layer.alt ?? ""} style={{ display: "block", width: "100%", height: "auto", ...driftStyle(look) }} /> : null}
             </div>
           );
         }

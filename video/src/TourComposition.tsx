@@ -85,6 +85,8 @@ export const TourComposition: React.FC<{ video: TourVideo }> = ({ video }) => {
       {video.fx.backdrop ? <Backdrop kind={video.fx.backdrop} frame={frame} fps={video.fps} width={video.width} height={video.height} /> : null}
       <TransitionSeries>{children}</TransitionSeries>
       <Finish fx={video.fx} frame={frame} width={video.width} height={video.height} overlaps={overlaps} />
+      {/* every video opens out of black and closes into it, as the pirate intro does */}
+      <AbsoluteFill style={{ background: "#02050a", opacity: Math.max(1 - frame / (0.7 * video.fps), (frame - (plan.frames - 0.8 * video.fps)) / (0.8 * video.fps), 0), pointerEvents: "none" }} />
     </AbsoluteFill>
     </PaletteProvider>
   );
