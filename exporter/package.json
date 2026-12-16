@@ -3,11 +3,14 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "Turns a published SNOW video into an MP4 in the cloud: a browser draws each frame, ffmpeg joins them. Not an npm workspace; built into a container image for Lambda.",
+  "description": "Turns a published SNOW video into an MP4 in the cloud: Remotion draws the tour's components frame by frame in a browser and encodes the MP4 (the video package). Not an npm workspace; built into a container image for Lambda.",
   "dependencies": {
     "@aws-amplifygen3/backend-client-js": "^1.0.0",
     "@aws-sdk/client-s3": "^3.1186.0",
     "@aws-sdk/credential-providers": "^3.1186.0",
+    "@aws-sdk/s3-request-presigner": "^3.1186.0",
+    "@code-hike/lighter": "1.0.3",
+    "@remotion/renderer": "4.0.550",
     "@sparticuz/chromium": "^158.0.1",
     "playwright-core": "^1.65.2"
   },

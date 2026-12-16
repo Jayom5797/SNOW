@@ -81,3 +81,14 @@ describe("caption styles", () => {
     expect(validateTour({ ...base, caption_style: "neon" }).ok).toBe(false);
   });
 });
+describe("effects", () => {
+  it("withFx turns one effect on and off, and leaves no fx when none is left", async () => {
+    const { withFx, fxOf } = await import("./transitions.js");
+    const on = withFx({ schema: 2, scenes: [] }, "grain", true);
+    expect(on.fx).toEqual({ grain: true });
+    const two = withFx(on, "backdrop", "aurora");
+    expect(fxOf(two)).toEqual({ grain: true, backdrop: "aurora" });
+    expect(withFx(two, "grain", false).fx).toEqual({ backdrop: "aurora" });
+    expect(withFx(withFx(two, "grain", false), "backdrop", "").fx).toBeUndefined();
+  });
+});

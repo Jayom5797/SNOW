@@ -14,7 +14,7 @@ import { loadAllFiles } from "../../pages/RepositoryPage.jsx";
 import ReferencePicker from "../tours/ReferencePicker.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
 import { EASE_CHOICES, MOTION_CHOICES } from "../../lib/motion.js";
-import { DRIFT_CHOICES, addImageLayer, addShapeLayer, addTextLayer, driftChoiceOf, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, setSceneLength, stackingOf, updateLayer } from "../../lib/layers.js";
+import { DRIFT_CHOICES, addImageLayer, addShapeLayer, addTextLayer, driftChoiceOf, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, setSceneLength, stackingOf, updateLayer, SHAPE_LABELS } from "../../lib/layers.js";
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
@@ -434,6 +434,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <optgroup label="Shapes">
             <option value="shape:rect">Box</option>
             <option value="shape:ellipse">Oval</option>
+            <option value="shape:triangle">Triangle</option>
+            <option value="shape:diamond">Diamond</option>
+            <option value="shape:star">Star</option>
+            <option value="shape:ring">Ring</option>
           </optgroup>
           {TEMPLATES.map((item) => (
             <option key={item.id} value={item.id}>
@@ -471,7 +475,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                   <label className="stage-field">
                     <span>Shape</span>
                     <select value={layer.shape} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { shape: event.target.value }))} aria-label="Shape" disabled={conflict}>
-                      {LAYER_SHAPES.map((name) => (<option key={name} value={name}>{name === "rect" ? "Box" : "Oval"}</option>))}
+                      {LAYER_SHAPES.map((name) => (<option key={name} value={name}>{SHAPE_LABELS[name] ?? name}</option>))}
                     </select>
                   </label>
                   <label className="stage-field">

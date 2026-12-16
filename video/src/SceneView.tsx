@@ -1,0 +1,53 @@
+import React from "react";
+import { AbsoluteFill } from "remotion";
+import { Captions } from "./Captions";
+import { CodeView } from "./CodeView";
+import { DiagramView } from "./DiagramView";
+import { LayersView } from "./LayersView";
+import { COLORS, FONT, alpha } from "./theme";
+import { useColors } from "./palette";
+import { CameraMotionBlur } from "@remotion/motion-blur";
+import type { CaptionStyle, TourFx, VideoScene } from "./types";
+import { cameraLook, cameraStyle } from "./viewer";
+
+// One scene at one moment, `ms` into the scene as it is heard. Order, back to front: the background, pictures and text set behind
+// the diagram, the diagram or the code, pictures and text in front, then the captions. A camera move carries everything but the
+// captions. A scene with code steps shows the code; otherwise it shows its diagram (a scene is one or the other).
+type Props = { scene: VideoScene; ms: number; width: number; height: number; pictures: Record<string, string>; captionStyle: CaptionStyle; fx?: TourFx };
+
+export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures, captionStyle, fx = {} }) => {
+  // A scene with no camera move of its own can breathe: a very slow push-in, so nothing on screen is ever fully still.
+  const camera = scene.camera ?? (fx.breathe && (scene.diagram || scene.code) ? { move: "push-in", amount: 4 } : null);
+  const c = useColors();
+  const look = cameraLook(camera, ms, 0, scene.durationMs);
+  const move = cameraStyle(look) as React.CSSProperties | null;
+  return (
+    <AbsoluteFill style={{ background: fx.backdrop ? "transparent" : COLORS.ink, containerType: "inline-size", overflow: "hidden", fontFamily: FONT }}>
+      {fx.backdrop ? null : <AbsoluteFill style={{ background: `radial-gradient(60% 55% at 50% 38%, ${alpha(c.ember, 0.12)}, transparent 70%), radial-gradient(40% 40% at 85% 90%, ${alpha(c.flame, 0.08)}, transparent 70%)` }} />}
+      <Moving blur={fx.motion_blur} style={move ?? undefined}>
+        <LayersView layers={scene.layers} where="behind" ms={ms} durationMs={scene.durationMs} pictures={pictures} />
+        {scene.code ? (
+          <CodeView steps={scene.code} ms={ms} durationMs={scene.durationMs} width={width} height={height} />
+        ) : scene.diagram ? (
+          <DiagramView diagram={scene.diagram} highlights={scene.highlights} ms={ms} width={width} height={height} glow={fx.glow} />
+        ) : null}
+        <LayersView layers={scene.layers} where="front" ms={ms} durationMs={scene.durationMs} pictures={pictures} />
+      </Moving>
+      <Captions segments={scene.segments} ms={ms} look={captionStyle} />
+    </AbsoluteFill>
+  );
+};
+
+
+// Everything that moves with the camera. With motion blur on, the frame is drawn several times across a short shutter time and blended,
+// so fast things smear the way they do through a real lens. It costs one draw per sample, so the export is slower.
+const SAMPLES = { light: 6, strong: 12 } as const;
+const Moving: React.FC<{ blur?: TourFx["motion_blur"]; style?: React.CSSProperties; children: React.ReactNode }> = ({ blur, style, children }) => {
+  const inner = <AbsoluteFill style={style}>{children}</AbsoluteFill>;
+  if (!blur) return inner;
+  return (
+    <CameraMotionBlur samples={SAMPLES[blur]} shutterAngle={blur === "strong" ? 220 : 160}>
+      {inner}
+    </CameraMotionBlur>
+  );
+};

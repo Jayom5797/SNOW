@@ -13,7 +13,8 @@ const STOP_BEFORE_TIMEOUT_MS = 150_000; // leave time to join the video and save
 export async function handler(event, context) {
   const client = createDataClient();
   const storage = createStorage({ bucket: process.env.BUCKET_NAME, region: process.env.AWS_REGION });
-  const chrome = { executablePath: await chromium.executablePath(), args: chromium.args };
+  // Set up only if the page renderer is needed (EXPORT_ENGINE=auto falling back, or browser). Remotion brings its own browser.
+  const chrome = async () => ({ executablePath: await chromium.executablePath(), args: chromium.args });
   for (const record of event.Records) {
     const key = decodeURIComponent(record.s3.object.key.replace(/\+/g, " "));
     const match = KEY_PATTERN.exec(key);

@@ -19,8 +19,8 @@ export function renderHealthPage(request, response) {
     <style>
       body { margin: 0; min-height: 100vh; display: grid; place-items: center; background: #10100f; color: #efe9de; font: 15px/1.6 system-ui, sans-serif; }
       main { width: min(680px, calc(100% - 40px)); padding: 32px; border: 1px solid #ece4d414; border-radius: 20px; background: #1c1b19; }
-      pre { overflow: auto; padding: 18px; border-radius: 12px; background: #10100f; color: #ffb470; }
-      a { color: #ffb470; }
+      pre { overflow: auto; padding: 18px; border-radius: 12px; background: #10100f; color: #80f4ff; }
+      a { color: #80f4ff; }
     </style>
   </head>
   <body>

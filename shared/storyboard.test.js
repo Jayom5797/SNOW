@@ -221,7 +221,15 @@ describe("the look of the whole video", () => {
     const tour = asTour("lively");
     expect(tour.scenes.every((scene) => scene.camera === undefined)).toBe(true);
     expect(tour.transition).toBeUndefined();
-    expect(tourSettingsFor("lively")).toEqual({});
+    expect(tourSettingsFor("lively")).toEqual({ fx: { vignette: true, glow: true, breathe: true } });
+  });
+  it("every look sets only effects that cost nothing extra to export", () => {
+    for (const look of LOOKS) {
+      const { fx } = tourSettingsFor(look);
+      expect(fx.backdrop).toBeUndefined();
+      expect(fx.grain).toBeUndefined();
+      expect(fx.motion_blur).toBeUndefined();
+    }
   });
   it("calm fades everything in slowly, and sets a fade between scenes", () => {
     const tour = asTour("calm");

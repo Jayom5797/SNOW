@@ -1,0 +1,132 @@
+// The data the video is made from.
+//
+// Two shapes:
+//   TourInput  what the studio and the exporter know about a tour: the tour's own scenes (times in RECORDING time, as stored),
+//              plus the addresses of its voices and pictures. Both the Player and the renderer start from this.
+//   TourVideo  the same, worked out for a video: every time is in the scene's own "heard" time (trims and cuts already applied),
+//              every scene has its length, and the voice is a list of parts to play. Built by resolveVideo() (build.ts).
+//
+// Everything here is plain JSON: it can be validated, stored, sent to a renderer and shown in Remotion Studio. Nothing in it is code.
+
+export type Layer = {
+  key: string;
+  kind: "text" | "image" | "shape";
+  // Positions are tenths of a percent of the stage (0 to 10000).
+  x: number;
+  y: number;
+  w: number;
+  h?: number;
+  text?: string;
+  size?: string;
+  style?: string;
+  align?: string;
+  asset?: string;
+  alt?: string;
+  shape?: string;
+  fill?: string;
+  opacity?: number;
+  behind?: boolean;
+  start_ms?: number;
+  end_ms?: number;
+  animate?: Record<string, unknown>;
+};
+
+export type CodeRef = { path: string; start_line: number; end_line: number; symbol?: string };
+export type DiagramNode = { key: string; label: string; x: number; y: number; references?: CodeRef[] };
+export type DiagramEdge = { key: string; from: string; to: string; label?: string };
+export type Diagram = { nodes: DiagramNode[]; edges: DiagramEdge[] };
+
+export type Highlight = { at_ms: number; nodes: string[]; edges: string[] };
+
+export type TranscriptSegment = { text: string; start_ms: number; end_ms: number };
+
+/**
+ * A few real lines of a file, kept inside the scene (like a screenshot of code, but as text). `text` is a window of the file that
+ * starts at line `start_line`; `focus_from` to `focus_to` are the cited lines inside it (file line numbers).
+ */
+export type CodeToken = { content: string; color?: string; italic?: boolean; bold?: boolean };
+export type CodeStepData = {
+  path: string;
+  language: string;
+  label?: string;
+  start_line: number;
+  text: string;
+  focus_from: number;
+  focus_to: number;
+  /** Coloured words, one list per line of 	ext. Filled in by prepareVideo(); the video draws plain colours without it. */
+  tokens?: CodeToken[][];
+};
+
+export type Trim = { start_ms: number; end_ms: number };
+export type Cut = { start_ms: number; end_ms: number };
+
+export type InputScene = {
+  key: string;
+  title: string;
+  diagram: Diagram | null;
+  highlights: Highlight[];
+  layers: Layer[];
+  camera: Record<string, unknown> | null;
+  trim: Trim | null;
+  cuts: Cut[] | null;
+  // A scene with no recording lasts this long.
+  durationMs: number | null;
+  // A scene with a recording: its length and its address.
+  recordingMs: number | null;
+  voiceUrl: string | null;
+  segments: TranscriptSegment[];
+  code: CodeStepData[] | null;
+};
+
+export type VideoTransition = { type: "cut" | "fade" | "slide" | "zoom" | "wipe" | "flip" | "cube" | "iris" | "clock" | "push" | "blur"; ms: number };
+/** Finishing and motion settings for the whole video (shared/tour-schema.js, `fx`). Every one is optional and off when missing. */
+export type TourFx = {
+  backdrop?: "aurora" | "grid" | "particles" | "sea";
+  vignette?: boolean;
+  grain?: boolean;
+  glow?: boolean;
+  leaks?: boolean;
+  breathe?: boolean;
+  motion_blur?: "light" | "strong";
+  accent?: "cyan" | "lantern" | "ghost" | "blood";
+};
+export type CaptionStyle = "plain" | "pop" | "karaoke" | "bold";
+
+export type TourInput = {
+  title: string;
+  transition: VideoTransition;
+  captionStyle: CaptionStyle;
+  fx?: TourFx;
+  scenes: InputScene[];
+  // The picture a layer of kind "image" shows, by asset id.
+  pictures: Record<string, string>;
+};
+
+// One stretch of voice that plays: `from` and `to` are positions in the recording (ms), `at` is where it lands in the scene (ms).
+export type VoicePart = { from: number; to: number; at: number };
+
+export type VideoScene = {
+  key: string;
+  title: string;
+  // How long the scene is, before transitions overlap it with its neighbours. Milliseconds.
+  durationMs: number;
+  diagram: Diagram | null;
+  highlights: Highlight[];
+  layers: Layer[];
+  camera: Record<string, unknown> | null;
+  voice: { src: string; parts: VoicePart[] } | null;
+  segments: TranscriptSegment[];
+  code: CodeStepData[] | null;
+};
+
+export type TourVideo = {
+  title: string;
+  fps: number;
+  width: number;
+  height: number;
+  transition: VideoTransition;
+  captionStyle: CaptionStyle;
+  fx: TourFx;
+  pictures: Record<string, string>;
+  scenes: VideoScene[];
+};

@@ -1,0 +1,12 @@
+﻿# The exporter image is built from the repository root. Only what the image needs goes in: the exporter, the video package, and the
+# few files of the app that the video package re-uses (shared/ and frontend/src/lib).
+*
+!exporter
+!video
+!shared
+!frontend/src/lib
+**/node_modules
+exporter/test
+video/out
+video/build
+exporter/src/video-node.mjs

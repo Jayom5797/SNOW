@@ -50,6 +50,10 @@ export const TOUR_LIMITS = {
   pathLength: 1024,
   symbolLength: 512,
   coordinate: 100000,
+  maxCodeSteps: 12,
+  codeTextLength: 4000,
+  codeLabelLength: 80,
+  codeLanguageLength: 30,
 };
 
 export const PRESENTER_OPTIONS = {
@@ -72,7 +76,7 @@ export const LIGHT_IDS = ["window", "warm", "neon", "night", "green", "golden"];
 export const FACE_RANGE = { minW: 500, maxW: 6000 };
 // How one scene gives way to the next. Tour wide, only a name and a length. The player draws the next scene coming in; the video export
 // blends the two scenes (see backend/scripts/export-tour.mjs). "cut" is no effect at all.
-export const TRANSITION_TYPES = ["cut", "fade", "slide", "zoom", "wipe"];
+export const TRANSITION_TYPES = ["cut", "fade", "slide", "zoom", "wipe", "flip", "cube", "iris", "clock", "push", "blur"];
 export const TRANSITION_LIMITS = { minMs: 200, maxMs: 2000, defaultMs: 500 };
 export const DEFAULT_PRESENTER = { shape: "round", corner: "bottom-right", size: "medium", mirror: true };
 export const RECORDING_KINDS = ["audio", "video", "ai"];
@@ -237,7 +241,7 @@ function checkPresenter(value, path, errors) {
 export const LAYER_KINDS = ["image", "text", "shape"];
 // A shape is a plain filled box or oval, for a band behind a title, a highlight block or a divider. Colours are names from the
 // product palette, never CSS, so a tour cannot carry a colour the design does not have. `h` is a tenth of a percent of the stage height.
-export const LAYER_SHAPES = ["rect", "ellipse"];
+export const LAYER_SHAPES = ["rect", "ellipse", "triangle", "diamond", "star", "ring"];
 export const LAYER_FILLS = ["flame", "ember", "cream", "ink", "panel"];
 // Slow drift on a picture or text for its whole time (a Ken Burns move): the size goes from `from` to `to` (percent) while the layer
 // shifts by `x` and `y` percent of its own size.
@@ -246,9 +250,33 @@ export const DRIFT_LIMITS = { minScale: 100, maxScale: 250, maxShift: 30 };
 export const CAMERA_MOVES = ["push-in", "pull-out", "pan-left", "pan-right", "pan-up", "pan-down"];
 export const CAMERA_LIMITS = { min: 3, max: 40, defaultAmount: 12 };
 // How the words of the captions are drawn while they are spoken. Tour wide.
+/**
+ * Finishing and motion settings for the whole video (stored as `fx` on the tour). All optional; a tour with none looks as it always did.
+ * They are drawn by the video (the "Video (as exported)" view and the MP4 export); the classic player and the shared page ignore them.
+ *   backdrop      a moving background behind every scene
+ *   vignette      darker corners
+ *   grain         fine film grain
+ *   glow          a soft glow on what the narration points at
+ *   leaks         a light streak sweeping across at each change of scene
+ *   breathe       a very slow push-in on scenes with no camera move of their own
+ *   motion_blur   blur on moving things, as a camera shutter would (slows the export)
+ *   accent        the colours of highlights, code and shapes (cyan when missing): lantern amber, ghost green, or blood red
+ */
+export const FX_BACKDROPS = ["aurora", "grid", "particles", "sea"];
+export const FX_ACCENTS = ["lantern", "ghost", "blood"];
+export const FX_FLAGS = ["vignette", "grain", "glow", "leaks", "breathe"];
+export const FX_BLUR = ["light", "strong"];
+function checkFx(value, path, errors) {
+  if (!isObject(value)) return errors.push({ path, message: "The effects must be an object." });
+  checkKeys(value, ["backdrop", ...FX_FLAGS, "motion_blur", "accent"], path, errors);
+  if (value.accent !== undefined && !FX_ACCENTS.includes(value.accent)) errors.push({ path: `${path}.accent`, message: `The accent must be one of: ${FX_ACCENTS.join(", ")} (leave it out for the default cyan).` });
+  if (value.backdrop !== undefined && !FX_BACKDROPS.includes(value.backdrop)) errors.push({ path: `${path}.backdrop`, message: `The backdrop must be one of: ${FX_BACKDROPS.join(", ")}.` });
+  for (const flag of FX_FLAGS) if (value[flag] !== undefined && value[flag] !== true) errors.push({ path: `${path}.${flag}`, message: `${flag} must be true (leave it out to turn it off).` });
+  if (value.motion_blur !== undefined && !FX_BLUR.includes(value.motion_blur)) errors.push({ path: `${path}.motion_blur`, message: `The motion blur must be one of: ${FX_BLUR.join(", ")}.` });
+}
 export const CAPTION_STYLES = ["plain", "pop", "karaoke", "bold"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
-export const LAYER_TEXT_STYLES = ["plain", "card", "pill"];
+export const LAYER_TEXT_STYLES = ["plain", "card", "pill", "display"];
 export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
 const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms", "behind", "animate"];
 
@@ -309,6 +337,30 @@ function checkDrift(value, path, errors) {
   for (const name of ["from", "to"]) if (!isInt(value[name]) || value[name] < DRIFT_LIMITS.minScale || value[name] > DRIFT_LIMITS.maxScale) errors.push({ path: path + "." + name, message: "The drift size must be a whole number from " + DRIFT_LIMITS.minScale + " to " + DRIFT_LIMITS.maxScale + " percent." });
   for (const name of ["x", "y"]) if (value[name] !== undefined && (!isInt(value[name]) || Math.abs(value[name]) > DRIFT_LIMITS.maxShift)) errors.push({ path: path + "." + name, message: "The drift shift must be a whole number from -" + DRIFT_LIMITS.maxShift + " to " + DRIFT_LIMITS.maxShift + " percent." });
 }
+/**
+ * Code steps of a scene: real lines of a file, kept inside the scene as text (like a screenshot you can read), so a published tour
+ * never depends on the repository again. `text` starts at file line `start_line`; `focus_from` to `focus_to` are the lines the
+ * narration is about, and must lie inside the text.
+ */
+function checkCode(value, path, errors) {
+  if (!Array.isArray(value)) return errors.push({ path, message: "The code steps must be a list." });
+  if (value.length > TOUR_LIMITS.maxCodeSteps) errors.push({ path, message: `A scene can have at most ${TOUR_LIMITS.maxCodeSteps} code steps.` });
+  value.forEach((step, i) => {
+    const at = `${path}[${i}]`;
+    if (!isObject(step)) return errors.push({ path: at, message: "A code step must be an object." });
+    checkKeys(step, ["path", "language", "label", "start_line", "text", "focus_from", "focus_to"], at, errors);
+    checkText(step.path, `${at}.path`, "The file path", { min: 1, max: TOUR_LIMITS.pathLength }, errors);
+    checkText(step.language, `${at}.language`, "The language", { min: 1, max: TOUR_LIMITS.codeLanguageLength }, errors);
+    if (step.label !== undefined && step.label !== null) checkText(step.label, `${at}.label`, "The step label", { max: TOUR_LIMITS.codeLabelLength }, errors);
+    if (typeof step.text !== "string" || step.text.length < 1 || step.text.length > TOUR_LIMITS.codeTextLength) errors.push({ path: `${at}.text`, message: `The code must be 1 to ${TOUR_LIMITS.codeTextLength} characters.` });
+    for (const name of ["start_line", "focus_from", "focus_to"]) if (!isInt(step[name]) || step[name] < 1) errors.push({ path: `${at}.${name}`, message: `The ${name.replace("_", " ")} must be a whole number, 1 or more.` });
+    if (typeof step.text === "string" && isInt(step.start_line) && isInt(step.focus_from) && isInt(step.focus_to)) {
+      const last = step.start_line + step.text.split("\n").length - 1;
+      if (step.focus_to < step.focus_from) errors.push({ path: `${at}.focus_to`, message: "The focus must end at or after its start." });
+      else if (step.focus_from < step.start_line || step.focus_to > last) errors.push({ path: `${at}.focus_from`, message: `The focus must lie inside the lines shown (${step.start_line} to ${last}).` });
+    }
+  });
+}
 function checkCamera(value, path, errors) {
   if (!isObject(value)) return errors.push({ path, message: "The camera move must be an object like { move: \"push-in\", amount: 12 }." });
   checkKeys(value, ["move", "amount"], path, errors);
@@ -321,8 +373,9 @@ function checkScene(scene, index, sceneKeys, errors, options) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice", "camera"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice", "camera", "code"], path, errors);
   if (scene.camera !== undefined) checkCamera(scene.camera, `${path}.camera`, errors);
+  if (scene.code !== undefined) checkCode(scene.code, `${path}.code`, errors);
   // A made voice is always labelled: the narration of this scene was written by a speech service, not recorded by the creator.
   if (scene.voice !== undefined) {
     if (!isObject(scene.voice)) errors.push({ path: `${path}.voice`, message: "The voice label must be an object like { source: \"ai\", name: \"Joanna\" }." });
@@ -433,7 +486,8 @@ function checkScene(scene, index, sceneKeys, errors, options) {
 export function validateTour(content, options = {}) {
   const errors = [];
   if (!isObject(content)) return { ok: false, errors: [{ path: "", message: "A tour must be an object." }] };
-  checkKeys(content, ["schema", "scenes", "presenter", "transition", "caption_style"], "", errors);
+  checkKeys(content, ["schema", "scenes", "presenter", "transition", "caption_style", "fx"], "", errors);
+  if (content.fx !== undefined) checkFx(content.fx, "fx", errors);
   if (content.caption_style !== undefined && !CAPTION_STYLES.includes(content.caption_style)) errors.push({ path: "caption_style", message: "The caption style must be one of: " + CAPTION_STYLES.join(", ") + "." });
   if (content.transition !== undefined) checkTransition(content.transition, "transition", errors);
   if (content.presenter !== undefined) checkPresenter(content.presenter, "presenter", errors);

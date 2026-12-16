@@ -204,3 +204,17 @@ export function driftChoiceOf(layer) {
   const match = DRIFT_CHOICES.find((choice) => choice.value && choice.value.from === d.from && choice.value.to === d.to && (choice.value.x ?? 0) === (d.x ?? 0) && (choice.value.y ?? 0) === (d.y ?? 0));
   return match ? match.id : "custom";
 }
+
+/** What each shape is called in the studio. */
+export const SHAPE_LABELS = { rect: "Box", ellipse: "Oval", triangle: "Triangle", diamond: "Diamond", star: "Star", ring: "Ring" };
+
+/**
+ * The outline of the shapes that are not a plain box or oval, as inline styles. One place for the studio, the player and the video, so
+ * a shape looks the same in all of them.
+ */
+export const SHAPE_STYLE = {
+  triangle: { clipPath: "polygon(50% 0, 100% 100%, 0 100%)" },
+  diamond: { clipPath: "polygon(50% 0, 100% 50%, 50% 100%, 0 50%)" },
+  star: { clipPath: "polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)" },
+  ring: { WebkitMaskImage: "radial-gradient(farthest-side, transparent 62%, #000 64%)", maskImage: "radial-gradient(farthest-side, transparent 62%, #000 64%)", borderRadius: "50%" },
+};

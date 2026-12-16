@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { DEFAULT_CARD_MS, layoutScenes, mediaTimeAt, sceneAtTime } from "../../lib/singleVideo.js";
 import { markersFor } from "../../lib/feedback.js";
@@ -16,6 +16,7 @@ import SilentMedia from "../../lib/silentMedia.js";
 import AnnotationLayer from "./AnnotationLayer.jsx";
 import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
+const CodeSteps = lazy(() => import("./CodeSteps.jsx"));
 import PresenterFrame from "./PresenterFrame.jsx";
 import { cameraLook, cameraStyle } from "../../lib/motion.js";
 import { upcomingMedia } from "../../lib/preload.js";
@@ -358,7 +359,13 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
           <div className="player__stage" ref={stageBox} tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
             <PresenterFrame layout={scene.layout} face={face} camera={scene.camera ? cameraStyle(cameraLook(scene.camera, hasMedia ? clock.ms : 0, from, to)) : null}>
               <StageLayers layers={scene.layers ?? []} where="behind" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
-              <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
+              {scene.code?.length ? (
+                <Suspense fallback={null}>
+                  <CodeSteps steps={scene.code} ms={Math.max(0, (hasMedia ? clock.ms : 0) - from)} durationMs={Number.isFinite(to - from) ? to - from : 0} />
+                </Suspense>
+              ) : (
+                <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
+              )}
               <StageLayers layers={scene.layers ?? []} where="front" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>

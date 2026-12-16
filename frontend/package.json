@@ -11,6 +11,8 @@
   },
   "dependencies": {
     "@mediapipe/tasks-vision": "^0.10.21",
+    "@remotion/player": "4.0.550",
+    "@snow/video": "^0.1.0",
     "@xyflow/react": "^13.0.3",
     "border-beam": "^1.4.1",
     "bot-avatars": "^0.2.2",

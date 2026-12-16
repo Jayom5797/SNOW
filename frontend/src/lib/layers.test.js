@@ -203,7 +203,7 @@ describe("shapes", () => {
     expect(valid(made.scene).ok).toBe(true);
   });
   it("falls back to a box and the flame fill for names it does not know", () => {
-    const layer = addShapeLayer(scene, "star", "pink").scene.layers[0];
+    const layer = addShapeLayer(scene, "hexagon", "pink").scene.layers[0];
     expect(layer).toMatchObject({ shape: "rect", fill: "flame" });
   });
   it("changes shape, fill and height, and keeps them in range", () => {
@@ -211,7 +211,7 @@ describe("shapes", () => {
     const key = made.key;
     let next = updateLayer(made.scene, key, { shape: "ellipse", fill: "cream", h: 99999 });
     expect(next.layers[0]).toMatchObject({ shape: "ellipse", fill: "cream", h: 10000 });
-    next = updateLayer(next, key, { fill: "pink", shape: "star", h: 1 });
+    next = updateLayer(next, key, { fill: "pink", shape: "hexagon", h: 1 });
     expect(next.layers[0]).toMatchObject({ shape: "ellipse", fill: "cream", h: 100 });
     expect(valid(next).ok).toBe(true);
   });

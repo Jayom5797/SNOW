@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { isBehind, layerVisible } from "../../lib/layers.js";
+import { isBehind, layerVisible , SHAPE_STYLE } from "../../lib/layers.js";
 import { driftStyle, layerMotion, motionStyle, revealedText } from "../../lib/motion.js";
 
 const MOVE_STEP = 100; // one percent of the stage
@@ -95,7 +95,7 @@ export default function StageLayers({ layers: all = [], where = "all", urls, ms 
                 <span className="layer__placeholder">{picture?.status === "error" ? "Picture unavailable" : "Loading…"}</span>
               )
             ) : layer.kind === "shape" ? (
-              <span className="layer__shape" aria-hidden="true" />
+              <span className="layer__shape" aria-hidden="true" style={SHAPE_STYLE[layer.shape]} />
             ) : (
               <span className="layer__text" data-style={layer.style} data-size={layer.size} style={driftStyle(look)}>
                 {look && layer.animate?.text ? (

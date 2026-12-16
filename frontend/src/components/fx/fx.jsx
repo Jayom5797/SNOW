@@ -23,7 +23,7 @@ const still = () => 0;
 const breathing = () => 0.45 + 0.3 * Math.sin(performance.now() / 320);
 
 /** A glow along the border of one card. `active` false stops it. The child should have its own border radius and background. */
-export function Beam({ active = true, strength = 0.6, size = "md", colorVariant = "colorful", children }) {
+export function Beam({ active = true, strength = 0.6, size = "md", colorVariant = "ocean", children }) {
   return (
     <BorderBeam size={size} colorVariant={colorVariant} strength={strength} active={active} theme="dark">
       {children}
@@ -34,7 +34,7 @@ export function Beam({ active = true, strength = 0.6, size = "md", colorVariant 
 /** A glow along the bottom of one card that travels while `working` is true and rests otherwise. */
 export function Working({ working = false, type = "default", children }) {
   return (
-    <VoiceBeam type={type} level={working ? breathing : still} theme="dark" colorVariant="gold" strength={working ? 0.55 : 0} active={working}>
+    <VoiceBeam type={type} level={working ? breathing : still} theme="dark" colorVariant="ice" strength={working ? 0.55 : 0} active={working}>
       <Host>{children}</Host>
     </VoiceBeam>
   );
@@ -43,7 +43,7 @@ export function Working({ working = false, type = "default", children }) {
 /** A glow along the bottom of one card that follows a voice. `level` is a function that returns 0 to 1 and is read every frame. */
 export function VoiceGlow({ level, active = true, type = "default", children }) {
   return (
-    <VoiceBeam type={type} level={level} theme="dark" colorVariant="colorful" strength={active ? 0.9 : 0} active={active}>
+    <VoiceBeam type={type} level={level} theme="dark" colorVariant="ocean" strength={active ? 0.9 : 0} active={active}>
       <Host>{children}</Host>
     </VoiceBeam>
   );

@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { must } from "./data.mjs";
 import { ExportError, renderTour } from "./render.mjs";
+import { renderWithRemotion } from "./remotion.mjs";
 
 export const MAX_VIDEO_MS = 150_000; // two and a half minutes: what fits in one 15 minute run with room to spare
 const STALE_AFTER_MS = 20 * 60 * 1000; // longer than the Lambda's 15 minute limit
@@ -62,26 +63,60 @@ export async function processExport({ client, storage, jobId, siteUrl, chrome, f
     if (!input) throw new ExportError("This video can't be exported: its details are missing.");
     const out = join(work, "video.mp4");
     let last = -1;
-    const summary = await renderTour({
-      siteUrl,
-      slug: input.slug,
-      out,
-      chrome,
-      ffmpeg,
-      workers,
-      maxMs: MAX_VIDEO_MS,
-      deadline,
-      stopped: () => cancelled,
-      onProgress: ({ done, total, scene, scenes, stage }) => {
-        // Drawing the pictures is most of the work (up to 92 percent), joining them is the rest.
-        const percent = stage === "encoding" ? 93 : Math.min(92, 2 + Math.floor((done / Math.max(total, 1)) * 90));
-        if (percent === last) return;
-        last = percent;
-        report(percent, stage === "encoding" ? "Putting the picture and sound together" : `Drawing scene ${scene} of ${scenes}: frame ${done} of ${total}`);
-      },
-      log: (line) => log.log?.(line),
-    });
-    if (cancelled) return { status: "cancelled" };
+    // Which drawing engine: Remotion (the same components as the studio's Player) in the cloud, the site's public page on a developer's
+    // computer. "auto" tries Remotion and, if it breaks for a reason of ours, draws the page the old way instead.
+    const engine = process.env.EXPORT_ENGINE ?? (storage.hasBucket ? "remotion" : "browser");
+    const withBrowser = async () =>
+      renderTour({
+        siteUrl,
+        slug: input.slug,
+        out,
+        // The browser for the page renderer is only set up when that renderer is used (it unpacks about 60 MB).
+        chrome: typeof chrome === "function" ? await chrome() : chrome,
+        ffmpeg,
+        workers,
+        maxMs: MAX_VIDEO_MS,
+        deadline,
+        stopped: () => cancelled,
+        onProgress: ({ done, total, scene, scenes, stage }) => {
+          // Drawing the pictures is most of the work (up to 92 percent), joining them is the rest.
+          const percent = stage === "encoding" ? 93 : Math.min(92, 2 + Math.floor((done / Math.max(total, 1)) * 90));
+          if (percent === last) return;
+          last = percent;
+          report(percent, stage === "encoding" ? "Putting the picture and sound together" : `Drawing scene ${scene} of ${scenes}: frame ${done} of ${total}`);
+        },
+        log: (line) => log.log?.(line),
+      });
+    const withRemotion = () =>
+      renderWithRemotion({
+        client,
+        storage,
+        slug: input.slug,
+        ownerId: job.owner_id,
+        out,
+        maxMs: MAX_VIDEO_MS,
+        concurrency: workers,
+        deadline,
+        stopped: () => cancelled,
+        onProgress: ({ done, total }) => {
+          const percent = Math.min(92, 2 + Math.floor((done / Math.max(total, 1)) * 90));
+          if (percent === last) return;
+          last = percent;
+          report(percent, `Drawing frame ${done} of ${total}`);
+        },
+        log: (line) => log.log?.(line),
+      });
+    let summary;
+    if (engine === "browser") summary = await withBrowser();
+    else if (engine === "auto") {
+      try {
+        summary = await withRemotion();
+      } catch (error) {
+        if (error instanceof ExportError || error?.stopped) throw error;
+        log.error?.(JSON.stringify({ message: "Remotion export failed, drawing the page instead", jobId, error: String(error?.stack ?? error).slice(0, 1200) }));
+        summary = await withBrowser();
+      }
+    } else summary = await withRemotion();    if (cancelled) return { status: "cancelled" };
     const key = `exports/${job.owner_id}/${jobId}.mp4`;
     report(96, "Saving the video");
     const size = await storage.putFile(key, out);

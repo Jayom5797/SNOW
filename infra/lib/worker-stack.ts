@@ -130,12 +130,13 @@ export class WorkerStack extends Stack {
       suffix: ".json",
     });
 
-    // The video exporter: a container image with Chromium and ffmpeg (../../exporter). It opens this environment's public tour page, takes
-    // one screenshot per frame at exact times, and joins them with the narration into one MP4 (exports/<owner>/<id>.mp4). It is a
+    // The video exporter: a container image with Chromium and Remotion (../../exporter, ../../video). It reads the published tour from the
+    // database and draws it with the same components as the studio's Player, frame by frame, into one MP4 (exports/<owner>/<id>.mp4). It is a
     // separate function from the worker: it needs 10 times the memory, a different image, and a retry would redraw the whole video.
     // x86_64 because Chromium for Lambda and the static ffmpeg are built for it, and so the image builds natively on a Windows machine.
     const exporter = new lambda.DockerImageFunction(this, "Exporter", {
-      code: lambda.DockerImageCode.fromImageAsset(path.join(import.meta.dirname, "../../exporter"), { platform: ecrAssets.Platform.LINUX_AMD64 }),
+      // The build context is the repository root (see .dockerignore): the image also builds the video package (../../video) with its shared files.
+      code: lambda.DockerImageCode.fromImageAsset(path.join(import.meta.dirname, "../.."), { file: "exporter/Dockerfile", platform: ecrAssets.Platform.LINUX_AMD64 }),
       architecture: lambda.Architecture.X86_64,
       // This account allows at most 3008 MB per function (Lambda refused 6144 on 2026-12-14: "must have value less than or equal to 3008").
       memorySize: 3008,
@@ -150,8 +151,10 @@ export class WorkerStack extends Stack {
         BUCKET_NAME: bucket.bucketName,
         ENVIRONMENT_NAME: props.environmentName,
         SITE_URL: props.siteUrl,
-        // One page at a time within the 3008 MB cap: two Chromium pages at once may run out of memory.
-        EXPORT_WORKERS: "1",
+        // Browser tabs drawing frames at once, within the 3008 MB cap. Watch "Max Memory Used" in the logs before raising it.
+        EXPORT_WORKERS: "2",
+        // remotion: draw with the video package. auto: the same, and if that breaks for a reason of ours, draw the public page instead.
+        EXPORT_ENGINE: "auto",
       },
       retryAttempts: 0,
       onFailure: new destinations.SnsDestination(alerts),

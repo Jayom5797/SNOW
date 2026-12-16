@@ -236,7 +236,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       name: "propose_storyboard",
       description:
         `Propose ONE storyboard for a short video. ${STORYBOARD_LIMITS.minScenes} to ${STORYBOARD_LIMITS.maxScenes} scenes, ${Math.min(STORYBOARD_LIMITS.maxTotalSeconds, maxSeconds ?? STORYBOARD_LIMITS.maxTotalSeconds)} seconds in total at most. Each scene has a layout: "title" (first scene only: a headline and an optional line under it), "statement" (a headline and up to 3 short lines), ` +
-        `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
+        `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}), "code" (real lines of a code file shown on screen, with one caption line and "code": 1 to ${STORYBOARD_LIMITS.maxCodeSteps} steps of {path, from, to, label?}: the lines in focus, at most ${STORYBOARD_LIMITS.maxCodeFocusLines}, read first with read_file_range; the video moves from one step to the next while the narration goes on; at most ${STORYBOARD_LIMITS.maxCodeScenes}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
         `Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}: "calm" for a thoughtful walk through (slow fades, gentle drift on pictures), "lively" for a normal explainer, "punchy" for a fast, energetic pitch (quick entrances, camera push, slide between scenes). Match it to the brief; if the brief says nothing, use "lively". ` +
         `Each scene also has a "narration": what the presenter says aloud over that scene, 1 to 3 plain sentences (at most ${STORYBOARD_LIMITS.narration} characters and about three words for every second the scene lasts). ` +
         "A proposal with a mistake is returned to you with what to fix.",
@@ -244,7 +244,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         {
           title: { type: "string" },
           look: { type: "string", enum: LOOKS },
-          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, narration: { type: "string" }, diagram: diagramSchema, picture: obj({ path: { type: "string" } }, ["path"]) }, ["layout", "seconds", "lines"]) },
+          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, narration: { type: "string" }, diagram: diagramSchema, picture: obj({ path: { type: "string" } }, ["path"]), code: { type: "array", items: obj({ path: { type: "string" }, from: { type: "integer" }, to: { type: "integer" }, label: { type: "string" } }, ["path", "from", "to"]) } }, ["layout", "seconds", "lines"]) },
         },
         ["title", "scenes"],
       ),
@@ -260,7 +260,40 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
             else scenes.push(scene);
             continue;
           }
-          if (scene.layout !== "diagram") {
+          if (scene.layout === "code") {
+            // The scene keeps the lines themselves (a short window of the file around the lines in focus), so the finished tour does not depend on the repository.
+            const steps = [];
+            for (const [i, step] of scene.code.entries()) {
+              const row = files.get(step.path);
+              if (!row || row.language === "image") {
+                problems.push(`scene ${index + 1}, code step ${i + 1}: there is no code file "${step.path}". Use list_files for the real paths.`);
+                continue;
+              }
+              const lines = await loadLines(step.path);
+              if (step.to > lines.length) {
+                problems.push(`scene ${index + 1}, code step ${i + 1}: "${step.path}" has only ${lines.length} lines (you asked for ${step.from} to ${step.to}).`);
+                continue;
+              }
+              const window = (before, after) => {
+                const start = Math.max(1, step.from - before);
+                const end = Math.min(lines.length, step.to + after);
+                return { start, text: lines.slice(start - 1, end).join("\n").replace(/\t/g, "    ") };
+              };
+              let shown = window(3, 3);
+              if (shown.text.length > STORYBOARD_LIMITS.codeTextLength) shown = window(0, 0);
+              if (shown.text.length > STORYBOARD_LIMITS.codeTextLength) {
+                problems.push(`scene ${index + 1}, code step ${i + 1}: those lines are too long to show (${shown.text.length} characters, at most ${STORYBOARD_LIMITS.codeTextLength}). Pick fewer or shorter lines.`);
+                continue;
+              }
+              if (shown.text.trim() === "") {
+                problems.push(`scene ${index + 1}, code step ${i + 1}: lines ${step.from} to ${step.to} of "${step.path}" are empty.`);
+                continue;
+              }
+              steps.push({ path: step.path, language: String(row.language ?? "text").slice(0, 30), label: step.label ?? scene.lines[0].slice(0, 80), start_line: shown.start, text: shown.text, focus_from: step.from, focus_to: step.to });
+            }
+            if (steps.length === scene.code.length) scenes.push({ ...scene, code_steps: steps });
+            continue;
+          }          if (scene.layout !== "diagram") {
             scenes.push(scene);
             continue;
           }

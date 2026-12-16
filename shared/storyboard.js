@@ -14,7 +14,7 @@
 // `storyboardToScenes` puts them where a title, a statement, a caption or an end card belongs.
 import { TOUR_LIMITS } from "./tour-schema.js";
 
-export const LAYOUTS = ["title", "statement", "diagram", "picture", "end"];
+export const LAYOUTS = ["title", "statement", "diagram", "picture", "code", "end"];
 // How much the video moves. The model picks one word for the whole video; the code decides what that means (which entrances, how fast,
 // whether pictures drift, whether the camera creeps in, how scenes give way to each other, how captions look).
 export const LOOKS = ["calm", "lively", "punchy"];
@@ -27,12 +27,16 @@ export const STORYBOARD_LIMITS = {
   maxTotalSeconds: 180,
   maxDiagrams: 3,
   maxPictures: 4,
+  maxCodeScenes: 3,
+  maxCodeSteps: 3,
+  maxCodeFocusLines: 24,
+  codeTextLength: 3800,
   titleLength: 120,
   firstLine: 70,
   otherLine: 120,
   narration: 600,
   wordsPerSecond: 3,
-  lines: { title: [1, 2], statement: [1, 4], diagram: [1, 1], picture: [1, 2], end: [1, 3] },
+  lines: { title: [1, 2], statement: [1, 4], diagram: [1, 1], picture: [1, 2], code: [1, 1], end: [1, 3] },
 };
 
 // A dash used as a pause is a mark of machine-written text, and our writing rules forbid it.
@@ -75,6 +79,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
   let total = 0;
   let diagrams = 0;
   let pictures = 0;
+  let codeScenes = 0;
   source.slice(0, L.maxScenes).forEach((scene, index) => {
     const where = `scene ${index + 1}`;
     const layout = scene?.layout;
@@ -118,10 +123,29 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false 
       if (!path || path.length > 1024 || path.startsWith("/") || path.split("/").some((part) => part === ".." || part === ".")) problems.push(`${where}: a picture scene needs picture.path, the path of an image from list_images.`);
       else made.picture = { path };
     }
-    total += Number.isFinite(seconds) ? Math.round(seconds) : 0;
+    if (layout === "code") {
+      codeScenes += 1;
+      const steps = Array.isArray(scene?.code) ? scene.code : [];
+      if (steps.length < 1 || steps.length > L.maxCodeSteps) problems.push(`${where}: a code scene needs 1 to ${L.maxCodeSteps} code steps, each {path, from, to}.`);
+      const made_steps = [];
+      steps.slice(0, L.maxCodeSteps).forEach((step, i) => {
+        const path = typeof step?.path === "string" ? step.path.replace(CONTROL, "").trim() : "";
+        const from = Number(step?.from);
+        const to = Number(step?.to);
+        if (!path || path.length > 1024 || path.startsWith("/") || path.split("/").some((part) => part === ".." || part === ".")) return problems.push(`${where}, code step ${i + 1}: path must be a file path from the repository.`);
+        if (!Number.isInteger(from) || !Number.isInteger(to) || from < 1 || to < from) return problems.push(`${where}, code step ${i + 1}: from and to must be whole line numbers with from at most to.`);
+        if (to - from + 1 > L.maxCodeFocusLines) return problems.push(`${where}, code step ${i + 1}: show at most ${L.maxCodeFocusLines} lines in focus (this is ${to - from + 1}). Pick the lines that matter.`);
+        const label = clean(step?.label).slice(0, 80);
+        made_steps.push({ path, from, to, ...(label ? { label } : {}) });
+      });
+      if (made_steps.length === steps.length && made_steps.length > 0) made.code = made_steps;
+      // The worker adds the lines themselves (code_steps) after it has read the files; a stored plan keeps them.
+      if (made.code && Array.isArray(scene?.code_steps) && scene.code_steps.length === made.code.length) made.code_steps = scene.code_steps;
+    }    total += Number.isFinite(seconds) ? Math.round(seconds) : 0;
     scenes.push(made);
   });
   if (needDiagram && diagrams === 0) problems.push("Make one of the middle scenes a diagram scene (layout diagram) with 3 or 4 boxes that have one or two word labels, each box with a real code reference. The video lights each box in turn, so put the boxes in the order the work happens. Shorten the other scenes to fit.");
+  if (codeScenes > L.maxCodeScenes) problems.push(`Use at most ${L.maxCodeScenes} code scenes (you used ${codeScenes}).`);
   if (pictures > L.maxPictures) problems.push(`Use at most ${L.maxPictures} picture scenes (you used ${pictures}).`);
   if (diagrams > L.maxDiagrams) problems.push(`Use at most ${L.maxDiagrams} diagram scenes (you used ${diagrams}).`);
   const limit = Math.min(L.maxTotalSeconds, maxSeconds ?? L.maxTotalSeconds);
@@ -170,10 +194,13 @@ export function cameraFor(scene, look) {
 }
 /** What the whole tour gets from the look: how scenes give way to each other and how the captions are drawn. */
 export function tourSettingsFor(look) {
-  if (look === "calm") return { transition: { type: "fade", ms: 700 } };
-  if (look === "punchy") return { transition: { type: "slide", ms: 350 }, caption_style: "pop" };
-  return {};
-}const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
+  // The finishing effects chosen here are the ones that cost nothing extra to export (see exporter/src/remotion.mjs, renderLimit): a
+  // moving backdrop, grain and motion blur make a video slower to draw, so those are the creator's choice in the studio.
+  if (look === "calm") return { transition: { type: "fade", ms: 700 }, fx: { vignette: true, breathe: true } };
+  if (look === "punchy") return { transition: { type: "slide", ms: 350 }, caption_style: "pop", fx: { vignette: true, glow: true, leaks: true, breathe: true } };
+  return { fx: { vignette: true, glow: true, breathe: true } };
+}
+const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
 
 /**
  * The layers of one scene, placed by layout, with how they come in. Positions are tenths of a percent of the stage.
@@ -203,6 +230,8 @@ function plainLayersFor(scene, assetFor) {
     return [come(text(first, "large", "plain", 800, 1200, 8400), "slide-up", 0, 800), ...rest.map((line, i) => come(text(line, "medium", "plain", 1000, 3600 + i * 1600, 8000), "slide-right", 800 + i * step))];
   }
   if (scene.layout === "diagram") return [come(text(first, "medium", "pill", 2000, 8300, 6000, { align: "center" }), "pop", 600, 600, "back")];
+  // A code scene is its code: the lines on screen are the code itself, so there is nothing to lay over it.
+  if (scene.layout === "code") return [];
   // end card: name, one sentence, where to go next
   const [tagline, link] = rest;
   return [
@@ -230,6 +259,7 @@ export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}) {
       highlights: [],
       layers,
       duration_ms: scene.seconds * 1000,
+      ...(scene.layout === "code" && Array.isArray(scene.code_steps) && scene.code_steps.length ? { code: scene.code_steps } : {}),
       ...(camera ? { camera } : {}),
     };
   });

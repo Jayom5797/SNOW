@@ -10,6 +10,12 @@ export const TRANSITION_LABELS = {
   slide: "Slide in",
   zoom: "Zoom in",
   wipe: "Wipe across",
+  flip: "Flip",
+  cube: "Turn like a cube",
+  iris: "Iris (a circle opens)",
+  clock: "Clock wipe",
+  push: "Push",
+  blur: "Blur in",
 };
 
 export const DEFAULT_TRANSITION = { type: "cut", ms: TRANSITION_LIMITS.defaultMs };
@@ -38,6 +44,18 @@ export function enterKeyframes(type) {
       ];
     case "wipe":
       return [{ clipPath: "inset(0 100% 0 0)" }, { clipPath: "inset(0 0 0 0)" }];
+    case "flip":
+      return [{ opacity: 0, transform: "perspective(1200px) rotateY(-70deg)" }, { opacity: 1, transform: "perspective(1200px) rotateY(0)" }];
+    case "cube":
+      return [{ opacity: 0, transform: "perspective(1200px) translateX(18%) rotateY(-35deg) scale(0.9)" }, { opacity: 1, transform: "perspective(1200px) translateX(0) rotateY(0) scale(1)" }];
+    case "iris":
+      return [{ clipPath: "circle(0% at 50% 50%)" }, { clipPath: "circle(75% at 50% 50%)" }];
+    case "clock":
+      return [{ opacity: 0, clipPath: "inset(0 50% 50% 0)" }, { opacity: 1, clipPath: "inset(0 0 0 0)" }];
+    case "push":
+      return [{ transform: "translateX(100%)" }, { transform: "translateX(0)" }];
+    case "blur":
+      return [{ opacity: 0, filter: "blur(18px)", transform: "scale(1.04)" }, { opacity: 1, filter: "blur(0)", transform: "scale(1)" }];
     default:
       return null;
   }
@@ -68,4 +86,25 @@ export const CAPTION_LABELS = { plain: "Plain (the spoken word is lit)", pop: "P
 export function withCaptionStyle(content, style) {
   const { caption_style: _old, ...rest } = content;
   return !style || style === "plain" ? rest : { ...rest, caption_style: style };
+}
+
+export const FX_LABELS = {
+  backdrop: { "": "Plain", aurora: "Aurora (slow colour clouds)", grid: "Grid (a moving grid)", particles: "Particles (drifting dots)", sea: "Night sea (moon, ghost ship, waves)" },
+  accent: { "": "Cyan (the default)", lantern: "Lantern (amber and ghost green)", ghost: "Ghost green", blood: "Blood red" },
+  flags: { vignette: "Darker corners", grain: "Film grain", glow: "Glow on what is being discussed", leaks: "Light sweep between scenes", breathe: "Slow push-in on every scene" },
+  motion_blur: { "": "Off", light: "Light (a little slower to export)", strong: "Strong (much slower to export)" },
+};
+
+/** The tour's effects, with anything missing left out. */
+export function fxOf(content) {
+  return content?.fx && typeof content.fx === "object" ? content.fx : {};
+}
+
+/** The tour after one effect changes. An effect that is off is stored as nothing, and no effects at all leaves no `fx`. */
+export function withFx(content, name, value) {
+  const next = { ...fxOf(content) };
+  if (value === undefined || value === null || value === "" || value === false) delete next[name];
+  else next[name] = value;
+  const { fx: _old, ...rest } = content;
+  return Object.keys(next).length ? { ...rest, fx: next } : rest;
 }

@@ -257,3 +257,36 @@ describe("cuts", () => {
     expect(messages(tourWith({ recording: rec, cuts })).join("\n")).toMatch(/at most 300/);
   });
 });
+
+describe("code steps", () => {
+  const step = (extra = {}) => ({ path: "app/a.py", language: "python", start_line: 10, text: "a = 1\nb = 2\nc = 3", focus_from: 11, focus_to: 12, ...extra });
+  it("accepts a step whose focus lies inside the lines shown", () => {
+    expect(messages(tourWith({ code: [step()] }))).toEqual([]);
+  });
+  it("refuses a focus outside the lines, or ending before it starts", () => {
+    expect(messages(tourWith({ code: [step({ focus_to: 14 })] })).join()).toContain("inside the lines shown (10 to 12)");
+    expect(messages(tourWith({ code: [step({ focus_from: 12, focus_to: 11 })] })).join()).toContain("at or after its start");
+  });
+  it("refuses unknown properties, empty code and too many steps", () => {
+    expect(messages(tourWith({ code: [step({ extra: 1 })] })).length).toBeGreaterThan(0);
+    expect(messages(tourWith({ code: [step({ text: "" })] })).length).toBeGreaterThan(0);
+    expect(messages(tourWith({ code: Array.from({ length: TOUR_LIMITS.maxCodeSteps + 1 }, () => step()) })).join()).toContain("at most");
+  });
+});
+
+describe("effects and the newer transitions and shapes", () => {
+  it("accepts the effects, the new transitions and the new shapes", () => {
+    const scene = { ...emptyScene("s1", "One"), layers: [{ key: "l1", kind: "shape", shape: "star", fill: "flame", x: 1000, y: 1000, w: 1000, h: 1000 }] };
+    const tour = { schema: 2, scenes: [scene], transition: { type: "iris", ms: 800 }, fx: { backdrop: "aurora", vignette: true, grain: true, glow: true, leaks: true, breathe: true, motion_blur: "light" } };
+    expect(messages(tour)).toEqual([]);
+    for (const type of ["flip", "cube", "iris", "clock", "push", "blur"]) expect(messages({ ...tour, transition: { type, ms: 500 } })).toEqual([]);
+    for (const shape of ["rect", "ellipse", "triangle", "diamond", "star", "ring"]) expect(messages({ ...tour, scenes: [{ ...scene, layers: [{ ...scene.layers[0], shape }] }] })).toEqual([]);
+  });
+  it("refuses unknown effects, a backdrop it does not have, and an effect set to false", () => {
+    const base = { schema: 2, scenes: [emptyScene("s1", "One")] };
+    expect(messages({ ...base, fx: { sparkle: true } }).join()).toContain("sparkle");
+    expect(messages({ ...base, fx: { backdrop: "plasma" } }).join()).toContain("backdrop must be one of");
+    expect(messages({ ...base, fx: { grain: false } }).join()).toContain("must be true");
+    expect(messages({ ...base, fx: { motion_blur: "extreme" } }).join()).toContain("motion blur must be one of");
+  });
+});

@@ -38,3 +38,9 @@ frontend/public/mediapipe/wasm/
 frontend/src/mood-recognition/
 MoodRecognition*.zip
 MoodRecognition*.json
+
+# Remotion video package: renders and bundles
+video/out/
+video/build/
+exporter/src/video-node.mjs
+video/public/ghostlight/

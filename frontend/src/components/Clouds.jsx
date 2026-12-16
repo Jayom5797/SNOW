@@ -19,7 +19,7 @@ uniform vec2 uOffset;
 uniform vec3 uSun;
 uniform float uAspect;
 uniform float uTime;
-uniform vec3 uWarm;
+uniform vec3 uGlow;
 
 void main() {
   vec2 base = vUv * uScale + uOffset;
@@ -32,8 +32,9 @@ void main() {
   vec2 delta = (vUv - uSun.xy) * vec2(uAspect, 1.0);
   float glow = exp(-dot(delta, delta) * 11.0);
   float light = glow * uSun.z * smoothstep(0.1, 0.55, lum) * (0.55 + depth * 0.45);
-  tone += uWarm * light * 0.07;
-  tone = mix(tone, tone * vec3(1.08, 1.02, 0.94), light * 0.35);
+  // The cloud photo is blue, so the light that follows the pointer is cool: it adds pale blue and leans the tone toward blue, not orange.
+  tone += uGlow * light * 0.07;
+  tone = mix(tone, tone * vec3(0.94, 1.02, 1.1), light * 0.35);
   outColor = vec4(tone, 1.0);
 }`;
 
@@ -63,15 +64,6 @@ function loadImage(source) {
   return image.decode().then(() => image);
 }
 
-function readColor(name) {
-  const value = getComputedStyle(document.documentElement).getPropertyValue(name).trim();
-  if (value.startsWith("#")) {
-    const hex = value.slice(1);
-    const full = hex.length === 3 ? hex.split("").map((char) => char + char).join("") : hex;
-    return [0, 2, 4].map((index) => parseInt(full.slice(index, index + 2), 16));
-  }
-  return (value.match(/[\d.]+/g) || [255, 255, 255]).slice(0, 3).map(Number);
-}
 
 export default function Clouds() {
   const imageRef = useRef(null);
@@ -112,8 +104,8 @@ export default function Clouds() {
     gl.enableVertexAttribArray(position);
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
 
-    const warm = readColor("--color-flame").map((value) => value / 255);
-    gl.uniform3f(gl.getUniformLocation(program, "uWarm"), ...warm);
+    // A pale sky blue, fixed here on purpose: the site's orange accent is for the interface, the clouds have their own light.
+    gl.uniform3f(gl.getUniformLocation(program, "uGlow"), 0.55, 0.82, 1);
 
     const sunLocation = gl.getUniformLocation(program, "uSun");
     const timeLocation = gl.getUniformLocation(program, "uTime");

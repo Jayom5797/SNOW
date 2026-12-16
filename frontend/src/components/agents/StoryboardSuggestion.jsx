@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { lazy, Suspense, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { checkStoryboard, layersFor } from "../../../../shared/storyboard.js";
 const LOOK_WORDS = { calm: "a calm", lively: "a lively", punchy: "a punchy" };
@@ -9,7 +9,8 @@ import { proposalToDiagram } from "../../lib/proposal.js";
 import StageLayers from "../studio/StageLayers.jsx";
 import DiagramPreview from "../tours/DiagramPreview.jsx";
 
-const LAYOUT_NAME = { title: "Title", statement: "Statement", diagram: "Diagram", picture: "Picture", end: "End card" };
+const LAYOUT_NAME = { title: "Title", statement: "Statement", diagram: "Diagram", picture: "Picture", code: "Code", end: "End card" };
+const CodeSteps = lazy(() => import("../tours/CodeSteps.jsx"));
 const repoId = (path) => `repo:${path}`;
 
 // One scene as a small picture of the stage, drawn the same way the player draws it.
@@ -20,6 +21,11 @@ function SceneThumb({ scene, index, urls }) {
     <li className="sb-scene" data-testid="storyboard-scene" data-layout={scene.layout}>
       <div className="sb-thumb" role="img" aria-label={`Scene ${index + 1}, ${LAYOUT_NAME[scene.layout]}: ${scene.lines.join(". ")}`}>
         {converted?.ok ? <DiagramPreview diagram={converted.content} label={converted.name} quiet /> : null}
+        {scene.layout === "code" && scene.code_steps?.length ? (
+          <Suspense fallback={null}>
+            <CodeSteps steps={scene.code_steps} ms={0} durationMs={scene.seconds * 1000} />
+          </Suspense>
+        ) : null}
         <StageLayers layers={layers} urls={urls} still />
       </div>
       <p className="sb-scene__meta">
@@ -34,6 +40,17 @@ function SceneThumb({ scene, index, urls }) {
         ))}
       </ul>
       {scene.narration ? <p className="sb-scene__say"><span>Says</span> {scene.narration}</p> : null}
+      {scene.layout === "code" && scene.code?.length ? (
+        <ul className="sb-scene__refs">
+          {scene.code.map((step, i) => (
+            <li key={i}>
+              <code>
+                {step.path} {step.from}-{step.to}
+              </code>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {scene.layout === "diagram" && scene.diagram ? (
         <ul className="sb-scene__refs">
           {scene.diagram.nodes.map((node) => (
