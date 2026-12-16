@@ -201,6 +201,16 @@ export function tourSettingsFor(look) {
   return { fx: { vignette: true, glow: true, breathe: true } };
 }
 const text = (value, size, style, x, y, w, extra = {}) => ({ kind: "text", text: value, size, style, x, y, w, ...extra });
+// The thin rule under a headline: a shape in the accent colour, centred, 30% of the stage wide.
+// Where a display headline, the rule under it and the line below it go. The headline is large capitals in a wide serif, about 15
+// characters to a line, so a long one wraps; the block is centred on the same spot whatever its length, and the rule follows its last line.
+function lockup(headline, centre) {
+  const lines = Math.min(4, Math.max(1, Math.ceil(headline.length / 15)));
+  const top = Math.round(centre - (lines * 900) / 2);
+  const ruleY = top + lines * 900 + 250;
+  return { top, ruleY, nextY: ruleY + 350 };
+}
+const rule = (y) => ({ kind: "shape", shape: "rect", fill: "flame", x: 3500, y, w: 3000, h: 100, opacity: 70 });
 
 /**
  * The layers of one scene, placed by layout, with how they come in. Positions are tenths of a percent of the stage.
@@ -223,8 +233,15 @@ function plainLayersFor(scene, assetFor) {
       ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 9000, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
     ];
   }
+  // A title lockup, as in a hand-made intro: the headline in the display serif, a rule that draws itself under it, then the line
+  // below that comes in last. The rule sits below where a two line headline ends.
   if (scene.layout === "title") {
-    return [come(text(first, "large", "plain", 1000, 3300, 8000, { align: "center" }), "slide-up", 0, 900), ...rest.map((line, i) => come(text(line, "medium", "plain", 1500, 5400, 7000, { align: "center", opacity: 80 }), "fade", 700 + i * step, 800))];
+    const at = lockup(first, 3500);
+    return [
+      come(text(first, "large", "display", 1000, at.top, 8000, { align: "center" }), "slide-up", 0, 1000),
+      come(rule(at.ruleY), "wipe", 450, 900),
+      ...rest.map((line, i) => come(text(line, "medium", "plain", 1500, at.nextY, 7000, { align: "center", opacity: 80 }), "fade", 1000 + i * step, 800)),
+    ];
   }
   if (scene.layout === "statement") {
     return [come(text(first, "large", "plain", 800, 1200, 8400), "slide-up", 0, 800), ...rest.map((line, i) => come(text(line, "medium", "plain", 1000, 3600 + i * 1600, 8000), "slide-right", 800 + i * step))];
@@ -234,10 +251,12 @@ function plainLayersFor(scene, assetFor) {
   if (scene.layout === "code") return [];
   // end card: name, one sentence, where to go next
   const [tagline, link] = rest;
+  const at = lockup(first, 3000);
   return [
-    come(text(first, "large", "plain", 1000, 2800, 8000, { align: "center" }), "pop", 0, 800, "back"),
-    ...(tagline ? [come(text(tagline, "medium", "plain", 1500, 4600, 7000, { align: "center", opacity: 80 }), "fade", 700, 800)] : []),
-    ...(link ? [come(text(link, "small", "pill", 3000, 6400, 4000, { align: "center" }), "slide-up", 1300)] : []),
+    come(text(first, "large", "display", 1000, at.top, 8000, { align: "center" }), "pop", 0, 900, "back"),
+    come(rule(at.ruleY), "wipe", 450, 900),
+    ...(tagline ? [come(text(tagline, "medium", "plain", 1500, at.nextY, 7000, { align: "center", opacity: 80 }), "fade", 900, 800)] : []),
+    ...(link ? [come(text(link, "small", "pill", 3000, 7300, 4000, { align: "center" }), "slide-up", 1500)] : []),
   ];
 }
 /**

@@ -149,10 +149,19 @@ describe("storyboardToScenes", () => {
   });
   it("centers title and end text, left-aligns statements, and puts the caption in a pill", () => {
     const [title, statement, diagram, end] = scenes();
-    expect(title.layers.every((layer) => layer.align === "center")).toBe(true);
+    expect(title.layers.filter((layer) => layer.kind === "text").every((layer) => layer.align === "center")).toBe(true);
     expect(statement.layers.every((layer) => layer.align === undefined)).toBe(true);
     expect(diagram.layers[0]).toMatchObject({ style: "pill", align: "center" });
-    expect(end.layers.map((layer) => layer.style)).toEqual(["plain", "plain", "pill"]);
+    expect(end.layers.filter((layer) => layer.kind === "text").map((layer) => layer.style)).toEqual(["display", "plain", "pill"]);
+  });
+  it("gives a title and an end card a headline in the display serif, a rule that draws itself, then the lines below", () => {
+    const [title, , , end] = scenes();
+    for (const scene of [title, end]) {
+      expect(scene.layers[0]).toMatchObject({ kind: "text", style: "display" });
+      expect(scene.layers[1]).toMatchObject({ kind: "shape", shape: "rect", animate: { in: "wipe" } });
+      expect(scene.layers.slice(2).every((layer) => (layer.start_ms ?? 0) > (scene.layers[1].start_ms ?? 0))).toBe(true);
+      expect(scene.layers[1].y).toBeGreaterThan(scene.layers[0].y);
+    }
   });
   it("gives layers unique keys inside each scene", () => {
     for (const scene of scenes()) expect(new Set(scene.layers.map((layer) => layer.key)).size).toBe(scene.layers.length);

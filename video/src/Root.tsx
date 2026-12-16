@@ -4,6 +4,7 @@ import { resolveVideo } from "./build";
 import { loadVideoFonts } from "./fonts";
 import { SAMPLE_FX_TOUR, SAMPLE_TOUR } from "./sample";
 import { GHOSTLIGHT_TOUR } from "./sample-ghostlight";
+import { PLANNED_TOUR } from "./sample-planned";
 import { videoFrames } from "./timing";
 import { TourComposition } from "./TourComposition";
 import { FPS, HEIGHT, WIDTH } from "./theme";
@@ -15,6 +16,7 @@ loadVideoFonts();
 const sample = resolveVideo(SAMPLE_TOUR);
 const sampleFx = resolveVideo(SAMPLE_FX_TOUR);
 const ghostlight = resolveVideo(GHOSTLIGHT_TOUR);
+const planned = resolveVideo(PLANNED_TOUR);
 const Wrapper: React.FC<{ video: TourVideo }> = ({ video }) => <TourComposition video={video} />;
 
 export const Root: React.FC = () => (
@@ -47,6 +49,16 @@ export const Root: React.FC = () => (
     width={WIDTH}
     height={HEIGHT}
     defaultProps={{ video: ghostlight }}
+    calculateMetadata={({ props }) => ({ durationInFrames: videoFrames(props.video), fps: props.video.fps, width: props.video.width, height: props.video.height })}
+  />
+  <Composition
+    id="PlannedVideo"
+    component={Wrapper}
+    durationInFrames={videoFrames(planned)}
+    fps={FPS}
+    width={WIDTH}
+    height={HEIGHT}
+    defaultProps={{ video: planned }}
     calculateMetadata={({ props }) => ({ durationInFrames: videoFrames(props.video), fps: props.video.fps, width: props.video.width, height: props.video.height })}
   />
   </>
