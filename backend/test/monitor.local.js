@@ -97,8 +97,12 @@ try {
   // A recorded scene opens on the monitor -------------------------------------------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}`);
   const monitor = page.getByTestId("monitor");
+  // The first view is the scene as the video draws it (Remotion), whether or not it has a recording; Preview is one click away.
+  await page.getByTestId("remotion-stage").waitFor({ timeout: 30000 });
+  check("A recorded scene opens on the Scene view, drawn by Remotion", (await page.getByRole("button", { name: "Scene", exact: true }).getAttribute("aria-pressed")) === "true" && (await page.locator("[data-testid=remotion-stage] [data-node-key]").count()) === 2);
+  await page.getByRole("button", { name: "Preview", exact: true }).click();
   await monitor.waitFor({ timeout: 20000 });
-  check("A recorded scene opens on the preview monitor", (await page.getByRole("button", { name: "Preview", exact: true }).getAttribute("aria-pressed")) === "true");
+  check("Preview shows the monitor with the camera", (await page.getByRole("button", { name: "Preview", exact: true }).getAttribute("aria-pressed")) === "true");
   check("The monitor is a 16 by 9 screen", await page.evaluate(() => { const box = document.querySelector(".monitor__screen").getBoundingClientRect(); return Math.abs(box.width / box.height - 16 / 9) < 0.03; }));
   await page.waitForFunction(() => document.querySelectorAll(".monitor .react-flow__node").length === 2, null, { timeout: 15000 }).catch(() => {});
   check("It draws the diagram", (await monitor.locator(".react-flow__node").count()) === 2);
@@ -139,13 +143,14 @@ try {
   await monitor.waitFor();
   check("Preview switches back", (await monitor.count()) === 1);
 
-  // A scene with nothing recorded opens on the canvas when no choice was made ---------------------------------------------------------------
+  // With no choice made, any scene opens on the Scene view, recorded or not -----------------------------------------------------------------
   await page.evaluate(() => window.localStorage.removeItem("snow.studio.monitor"));
   await page.reload();
-  await monitor.waitFor();
+  await page.getByTestId("remotion-stage").waitFor({ timeout: 30000 });
+  check("With no choice made a recorded scene opens on the Scene view", (await page.getByRole("button", { name: "Scene", exact: true }).getAttribute("aria-pressed")) === "true");
   await page.locator(".studio-left .scene-row").nth(1).locator(".scene-row__number").click();
-  await page.locator("[data-testid=studio-stage] .react-flow__controls").waitFor();
-  check("A scene with no recording opens on the canvas", (await page.getByRole("button", { name: "Edit", exact: true }).getAttribute("aria-pressed")) === "true");
+  await page.getByTestId("remotion-stage").waitFor({ timeout: 30000 });
+  check("A scene with no recording opens on the Scene view too", (await page.getByRole("button", { name: "Scene", exact: true }).getAttribute("aria-pressed")) === "true");
 
   // Phone ----------------------------------------------------------------------------------------------------------------------------------
   const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });

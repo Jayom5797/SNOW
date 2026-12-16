@@ -823,3 +823,15 @@
 .layer__heat { position: absolute; aspect-ratio: 1; transform: translate(-50%, -50%); border-radius: 50%; mix-blend-mode: screen; pointer-events: none; background: radial-gradient(circle, rgba(255,70,40,.85) 0%, rgba(255,160,30,.7) 28%, rgba(240,235,60,.45) 48%, rgba(60,220,170,.22) 72%, rgba(60,200,255,0) 100%); }
 .layer__heat-tag { position: absolute; left: 3%; bottom: 3%; font: 500 0.7cqw ui-monospace, Menlo, monospace; letter-spacing: 0.14em; text-transform: uppercase; color: #efe9de; background: #000000b8; border: 1px solid #ffffff2e; border-radius: 99px; padding: 0.2cqw 0.6cqw; }
 .layer__text[data-style="numeral"] { font: 700 26cqw/0.85 ui-monospace, Menlo, monospace; letter-spacing: -0.04em; color: transparent; -webkit-text-stroke: 0.18cqw #80f4ff33; }
+
+/* The editor's stage: the Remotion scene with a selection overlay on top (RemotionStage.jsx, StageOverlay.jsx). */
+.rstage { position: relative; }
+.rstage__player { position: absolute; inset: 0; }
+.so { position: absolute; inset: 0; z-index: 6; touch-action: none; }
+.so-box { position: absolute; box-sizing: border-box; cursor: grab; outline: 1px dashed transparent; touch-action: none; }
+.so-box:hover { outline-color: #ffffff66; }
+.so-box:focus-visible { outline: 2px solid var(--color-flame); }
+.so-box[data-selected="true"] { outline: 2px solid var(--color-flame); }
+.so-box[data-kind="node"] { border-radius: 8px; }
+.so-handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #141413; border-radius: 3px; background: var(--color-flame); cursor: nwse-resize; touch-action: none; }
+.so-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }

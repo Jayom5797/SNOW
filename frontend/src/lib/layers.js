@@ -1,6 +1,6 @@
 // Rules for the layers of a scene: pictures and text laid over the diagram. Pure: each function
 // takes a scene and returns a new one. shared/tour-schema.js decides whether the result is valid.
-import { CAMERA_LIMITS, CAMERA_MOVES, LAYER_FILLS, LAYER_SHAPES, TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
+import { CAMERA_LIMITS, CAMERA_MOVES, HEAT_LIMITS, LAYER_CARD_LIMITS, LAYER_FILLS, LAYER_SHAPES, TOUR_LIMITS, nextKey } from "../../../shared/tour-schema.js";
 
 const clamp = (value, min, max) => Math.min(Math.max(Math.round(value), min), max);
 
@@ -218,3 +218,70 @@ export const SHAPE_STYLE = {
   star: { clipPath: "polygon(50% 0%, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%)" },
   ring: { WebkitMaskImage: "radial-gradient(farthest-side, transparent 62%, #000 64%)", maskImage: "radial-gradient(farthest-side, transparent 62%, #000 64%)", borderRadius: "50%" },
 };
+
+// ---- The designed blocks (result card, step cards, figures) and the heat spot on a picture ---------------------------------------------
+// Their words and figures are edited here, in the studio, as well as written by the planner. Every field is cut to the schema's limit, so
+// what is stored is always something shared/tour-schema.js accepts (apart from an empty required word while someone is still typing it).
+const CARD = LAYER_CARD_LIMITS;
+const cut = (value, max) => String(value ?? "").slice(0, max);
+const number = (value, low, high, fallback) => {
+  const n = Number(value);
+  return Number.isFinite(n) ? Math.min(Math.max(n, low), high) : fallback;
+};
+/** A bar follows its figure when the figure is a percentage ("96.75%"), so the bar and the number can never disagree. */
+export function rowValue(text, fallback = 0) {
+  const match = /^\s*(\d+(?:\.\d+)?)\s*%\s*$/.exec(String(text ?? ""));
+  return match ? number(match[1], 0, 100, fallback) : number(fallback, 0, 100, 0);
+}
+export const BLOCK_NAMES = { result: "Result card", steps: "Step cards", stats: "Figures" };
+const BLOCK_START = {
+  result: { kind: "result", x: 3000, y: 2200, w: 5000, heading: "Result", rows: [{ label: "Confidence", value: 90, text: "90%" }] },
+  steps: { kind: "steps", x: 600, y: 3000, w: 8800, columns: 3, items: [{ label: "First step", detail: "What happens" }, { label: "Second step", detail: "What happens next" }, { label: "Third step", detail: "How it ends" }] },
+  stats: { kind: "stats", x: 600, y: 4000, w: 8800, items: [{ value: "96%", label: "Accuracy" }, { value: "12", label: "Sources" }] },
+};
+/** Adds a ready block to the scene, with example words to type over. */
+export function addBlockLayer(scene, kind) {
+  if (!BLOCK_START[kind]) return { scene, key: null, reason: "That block does not exist." };
+  const stagger = ((scene.layers ?? []).length % 4) * 250;
+  const start = BLOCK_START[kind];
+  return add(scene, { ...start, y: clamp(start.y + stagger, 0, 10000), animate: { in: "fade", ms: 600, ease: "out" } });
+}
+const cleanRows = (rows) =>
+  (Array.isArray(rows) ? rows : []).slice(0, CARD.maxRows).map((row) => {
+    const text = cut(row?.text, CARD.figure);
+    return { label: cut(row?.label, CARD.label), value: Math.round(rowValue(text, row?.value) * 100) / 100, text };
+  });
+/** Changes the words of a result, steps or stats block. Only fields that belong to that block are applied. */
+export function updateBlock(scene, key, patch) {
+  return change(scene, key, (layer) => {
+    const next = { ...layer };
+    if (layer.kind === "result") {
+      if (typeof patch.heading === "string") next.heading = cut(patch.heading, CARD.heading);
+      for (const [name, max] of [["badge", CARD.badge], ["note", CARD.note]]) {
+        if (typeof patch[name] === "string") {
+          if (patch[name] === "") delete next[name];
+          else next[name] = cut(patch[name], max);
+        }
+      }
+      if (patch.rows) next.rows = cleanRows(patch.rows);
+    }
+    if (layer.kind === "steps") {
+      if (patch.items) next.items = (Array.isArray(patch.items) ? patch.items : []).slice(0, CARD.maxSteps).map((item) => ({ label: cut(item?.label, CARD.label), ...(item?.detail ? { detail: cut(item.detail, CARD.detail) } : {}) }));
+      if (patch.columns !== undefined) {
+        if (patch.columns === null || patch.columns === "") delete next.columns;
+        else next.columns = Math.round(number(patch.columns, CARD.minColumns, CARD.maxColumns, 3));
+      }
+    }
+    if (layer.kind === "stats" && patch.items) next.items = (Array.isArray(patch.items) ? patch.items : []).slice(0, CARD.maxStats).map((item) => ({ value: cut(item?.value, CARD.figure), label: cut(item?.label, CARD.label) }));
+    return next;
+  });
+}
+/** Puts a heat spot on a picture (percent of the picture), or takes it off with null. */
+export function setLayerHeat(scene, key, heat) {
+  return change(scene, key, (layer) => {
+    if (layer.kind !== "image") return layer;
+    const { heat: _old, ...rest } = layer;
+    if (heat === null) return rest;
+    return { ...rest, heat: { x: Math.round(number(heat.x, 0, 100, 50) * 10) / 10, y: Math.round(number(heat.y, 0, 100, 50) * 10) / 10, r: Math.round(number(heat.r, HEAT_LIMITS.minRadius, HEAT_LIMITS.maxRadius, 20) * 10) / 10 } };
+  });
+}

@@ -1,7 +1,9 @@
-﻿// What the app and the exporter use from the video package. The Remotion entry (entry.ts) is separate, so importing this does
+// What the app and the exporter use from the video package. The Remotion entry (entry.ts) is separate, so importing this does
 // not register a Root or load fonts.
 export { TourComposition } from "./TourComposition";
-export { resolveVideo, resolveScene, DEFAULT_CARD_MS, VIDEO_LIMIT_MS } from "./build";
+export { resolveVideo, resolveScene, sceneTime, DEFAULT_CARD_MS, VIDEO_LIMIT_MS } from "./build";
+export { SceneStage } from "./SceneStage";
+export type { StageInput } from "./SceneStage";
 export { planTiming, videoFrames, msToFrames } from "./timing";
 export { prepareVideo } from "./prepare";
 export type { Highlighter } from "./prepare";
