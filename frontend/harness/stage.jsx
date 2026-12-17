@@ -8,6 +8,7 @@ import "../src/styles/app.css";
 import RemotionStage from "../src/components/studio/RemotionStage.jsx";
 import { BlockFields, HeatFields } from "../src/components/studio/BlockFields.jsx";
 import { moveNode } from "../src/lib/diagram.js";
+import CODE_SCENE from "./code-scene.json";
 import { moveLayer, resizeLayer, setLayerHeat, updateBlock } from "../src/lib/layers.js";
 
 const IMAGE_ID = "5b1f0d6e-0000-4000-8000-0000000000aa";
@@ -50,7 +51,7 @@ function makePicture() {
 }
 
 function Harness() {
-  const [scene, setScene] = useState(SCENE);
+  const [scene, setScene] = useState(new URLSearchParams(window.location.search).get("scene") === "code" ? CODE_SCENE : SCENE);
   const [diagram, setDiagram] = useState(DIAGRAM);
   const [selected, setSelected] = useState(null);
   const [playing, setPlaying] = useState(false);

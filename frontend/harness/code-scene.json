@@ -1,0 +1,41 @@
+{
+    "highlights":  [
+
+                   ],
+    "code":  [
+                 {
+                     "path":  "backend/fastapi/app/services/ensemble.py",
+                     "text":  "    return get_base_model(key, path, num_classes=4, module_id=\"brain_mri\")\n\n\ndef run_ensemble_inference(\n    ensemble: dict,\n    tensor: torch.Tensor,\n    class_labels: list[str],\n    module_id: str = \"brain_mri\",\n    timm_names: dict[str, str] | None = None,\n) -\u003e dict:\n    \"\"\"Run stacked inference on a preprocessed image tensor.\n\n    Args:\n        ensemble: The dict returned by :func:`load_ensemble`.",
+                     "label":  "Function definition",
+                     "focus_to":  152,
+                     "language":  "python",
+                     "focus_from":  145,
+                     "start_line":  142
+                 },
+                 {
+                     "path":  "backend/fastapi/app/services/ensemble.py",
+                     "text":  "    features: list[np.ndarray] = []\n    skipped: list[str] = []\n\n    for key in order:\n        try:\n            model = get_base_model(\n                key,\n                model_paths[key],\n                num_classes=num_classes,\n                module_id=module_id,\n                timm_names=timm_names,\n            )\n            with torch.inference_mode():\n                logits = model(tensor)\n                probs = torch.softmax(logits, dim=1)[0].detach().cpu().numpy()\n            per_model_probs[key] = probs\n            features.append(probs)\n        except Exception as exc:  # noqa: BLE001 - one bad model must not 500\n            logger.warning(\"Base model %s unavailable: %s\", key, str(exc)[:160])\n            skipped.append(key)\n            features.append(np.zeros(num_classes, dtype=np.float32))\n\n    feature_vector = np.concatenate(features).reshape(1, -1)\n\n    pred_idx = int(meta.predict(feature_vector)[0])",
+                     "label":  "Loading base models and running inference",
+                     "focus_to":  202,
+                     "language":  "python",
+                     "focus_from":  184,
+                     "start_line":  181
+                 },
+                 {
+                     "path":  "backend/fastapi/app/services/ensemble.py",
+                     "text":  "\n    feature_vector = np.concatenate(features).reshape(1, -1)\n\n    pred_idx = int(meta.predict(feature_vector)[0])\n    proba = meta.predict_proba(feature_vector)[0]\n    prediction = class_labels[pred_idx]\n    confidence = round(float(proba[pred_idx]) * 100, 2)\n    probabilities = {\n        class_labels[i]: round(float(proba[i]) * 100, 2)\n        for i in range(len(class_labels))\n    }\n\n    agreeing_model = _pick_agreeing_model(order, per_model_probs, pred_idx)\n\n    base_predictions = {\n        key: {",
+                     "label":  "Combining results and calculating confidence",
+                     "focus_to":  214,
+                     "language":  "python",
+                     "focus_from":  205,
+                     "start_line":  202
+                 }
+             ],
+    "duration_ms":  5000,
+    "layers":  [
+
+               ],
+    "recording":  null,
+    "key":  "scene-4",
+    "title":  "Code"
+}

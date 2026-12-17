@@ -1,6 +1,7 @@
 import React, { useMemo } from "react";
 import { interpolate, Easing } from "remotion";
 import { COLORS, MONO, alpha } from "./theme";
+import { useEditing } from "./editing";
 import { useColors } from "./palette";
 import { CODE_COLORS, tokenizeLines } from "./tokenize";
 import type { CodeStepData, CodeToken } from "./types";
@@ -51,10 +52,14 @@ export function stepStarts(count: number, durationMs: number): number[] {
   return Array.from({ length: count }, (_, i) => Math.round((i * durationMs) / count));
 }
 
-type Props = { steps: CodeStepData[]; ms: number; durationMs: number; width: number; height: number };
+// `margin` keeps the window clear of the monitor frame (the HUD) when there is one: pixels on each side, at this size.
+type Props = { steps: CodeStepData[]; ms: number; durationMs: number; width: number; height: number; margin?: number };
 
-export const CodeView: React.FC<Props> = ({ steps, ms, durationMs, width, height }) => {
+export const CodeView: React.FC<Props> = ({ steps, ms, durationMs, width: fullWidth, height: fullHeight, margin = 0 }) => {
   const c = useColors();
+  const settled = useEditing()?.settled ?? false;
+  const width = fullWidth - 2 * margin;
+  const height = fullHeight - 2 * margin;
   const size = useMemo(() => fitFont(steps, width, height - 72), [steps, width, height]);
   const rowH = size * LINE_HEIGHT;
   const bodyH = height - 72;
@@ -105,7 +110,7 @@ export const CodeView: React.FC<Props> = ({ steps, ms, durationMs, width, height
             const y = a && b ? interpolate(t, [0, 1], [rowOf(a, from as Layout), rowOf(b, to)]) : rowOf(line, b ? to : (from as Layout));
             const opacity = a && b ? interpolate(t, [0, 1], [dim(a), dim(b)]) : b ? interpolate(t, [0, 1], [0, dim(b)]) : interpolate(t, [0, 1], [dim(a), 0]);
             // The first step types itself in: each line slides and fades in a moment after the one above.
-            const arrive = index === 0 && !from ? Math.min(Math.max((ms - ((b ?? a)?.row ?? 0) * 35) / 380, 0), 1) : 1;
+            const arrive = index === 0 && !from && !settled ? Math.min(Math.max((ms - ((b ?? a)?.row ?? 0) * 35) / 380, 0), 1) : 1;
             if (opacity * arrive <= 0.001 || y < -2 || y > rowsOnScreen + 1) return null;
             return (
               <div key={line.key} style={{ position: "absolute", left: 0, top: 12 + y * rowH, height: rowH, whiteSpace: "pre", opacity: opacity * arrive, transform: arrive < 1 ? `translateX(${(1 - arrive) * 22}px)` : undefined }}>

@@ -126,7 +126,7 @@ export function suggestPaths(path, allPaths, { max = 15 } = {}) {
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null, brief = "" }) {
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null, brief = "", purpose = "" }) {
   // Everything the agent has read so far, as text. A figure on screen must occur in it (see the storyboard's `grounded` check), so a
   // number the model made up is sent back instead of reaching a video. The agent's own proposals are not part of it.
   let corpus = "";
@@ -403,6 +403,13 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         if (stored >= 1) throw new Error("You have already proposed this scene. Finish with a short summary.");
         const shape = checkScene(input, { grounded: (text) => missingNumbers(text, corpus), verbatim: quotedStrings(brief) });
         if (!shape.ok) throw new Error(`The scene was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
+        // Words the creator quoted are theirs and go on screen as ONE line, exactly. A scene whose purpose quotes a line must show it;
+        // an end scene with no quote in its purpose must show a line the brief quoted (the "End with" line).
+        const own = quotedStrings(purpose);
+        const wanted = own.length ? own : shape.scene.layout === "end" ? quotedStrings(brief) : [];
+        const shown = new Set(shape.scene.lines);
+        const absent = own.length ? own.filter((line) => !shown.has(line)) : wanted.length && !wanted.some((line) => shown.has(line)) ? wanted.slice(0, 1) : [];
+        if (absent.length) throw new Error(`The scene was not saved. The creator's own words must appear exactly, as ONE line, not split or reworded:\n- ${absent.map((line) => `"${line}"`).join("\n- ")}`);
         const made = await resolveOne(shape.scene, "the scene");
         if (!made.ok) throw new Error(`The scene was not saved. Fix these and propose again:\n- ${made.problems.slice(0, 12).join("\n- ")}`);
         stored += 1;

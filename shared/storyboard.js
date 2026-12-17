@@ -93,7 +93,7 @@ function blockText(value, where, label, max, problems, { optional = false } = {}
     if (!optional) problems.push(`${where}: ${label} is missing.`);
     return "";
   }
-  if (text.length > max) problems.push(`${where}: ${label} is at most ${max} characters (it has ${text.length}).`);
+  if (text.length > max) problems.push(`${where}: ${label} is at most ${max} characters (it has ${text.length}). Cut it to about ${Math.floor(max * 0.8)} characters; a count that is only close still fails. It was: "${text.slice(0, 160)}"`);
   if (DASHES.test(text)) problems.push(`${where}: ${label} must not use dashes as punctuation. Use a comma or a full stop.`);
   if (FILE_PATH.test(text)) problems.push(`${where}: ${label} must not be a file path.`);
   return text;
@@ -151,7 +151,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
     if (lines.length < min || lines.length > max) problems.push(`${where}: a ${layout} scene needs ${min === max ? min : `${min} to ${max}`} line${max === 1 ? "" : "s"} (you gave ${lines.length}).`);
     lines.forEach((line, lineIndex) => {
       const limit = lineIndex === 0 ? L.firstLine : L.otherLine;
-      if (line.length > limit) problems.push(`${where}, line ${lineIndex + 1}: at most ${limit} characters (it has ${line.length}). Shorten it.`);
+      if (line.length > limit) problems.push(`${where}, line ${lineIndex + 1}: at most ${limit} characters (it has ${line.length}). Cut it to about ${Math.floor(limit * 0.8)} characters; a count that is only close still fails.`);
       if (DASHES.test(line) && !mine.has(line)) problems.push(`${where}, line ${lineIndex + 1}: do not use dashes as punctuation. Use a comma or a full stop.`);
       if (FILE_PATH.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not put a file path on screen. Say what the code does in words. The diagram's references already point at the file.`);
     });

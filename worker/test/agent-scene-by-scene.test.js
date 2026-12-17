@@ -184,6 +184,23 @@ describe("a scene run", () => {
     expect(other.data.tables.agent_steps.find((step) => step.tool === "propose_scene").output).toMatch(/do not use dashes/);
     expect(other.data.tables.agent_suggestions ?? []).toHaveLength(0);
   });
+  it("refuses a closing scene that splits or rewords the quoted line, and says the line to use", async () => {
+    const line = "NeuroSight \u2014 Turning medical images into meaningful insights.";
+    const split = world(sceneJob(3));
+    await run(split, scripted([ask(["propose_scene", { layout: "end", seconds: 4, lines: ["NeuroSight", "Turning medical images into meaningful insights."], narration: "That is NeuroSight." }]), say("ok")]));
+    expect(split.data.tables.agent_suggestions ?? []).toHaveLength(0);
+    expect(split.data.tables.agent_steps.find((step) => step.tool === "propose_scene").output).toContain(`"${line}"`);
+  });
+  it("requires a line quoted in the scene's own purpose, in any layout", async () => {
+    const line = "Every answer shows where it looked";
+    const outline = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 0 ? { ...scene, purpose: `Open with the words "${line}" exactly` } : scene)) };
+    const wrong = world(sceneJob(0, { outline, goal: "An explainer for NeuroSight." }));
+    await run(wrong, scripted([ask(["propose_scene", { layout: "title", seconds: 4, lines: ["NeuroSight"], narration: "Hello." }]), say("ok")]));
+    expect(wrong.data.tables.agent_suggestions ?? []).toHaveLength(0);
+    const right = world(sceneJob(0, { outline, goal: "An explainer for NeuroSight." }));
+    await run(right, scripted([ask(["propose_scene", { layout: "title", seconds: 4, lines: [line], narration: "Hello." }]), say("ok")]));
+    expect(right.data.tables.agent_suggestions[0].proposal.scene.lines[0]).toBe(line);
+  });
   it("refuses a second scene, a scene that is not in the outline, and an outline that is not valid", async () => {
     const twice = world(sceneJob(0));
     const title = { layout: "title", seconds: 4, lines: ["NeuroSight"], narration: "Welcome." };
