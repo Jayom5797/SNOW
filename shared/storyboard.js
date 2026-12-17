@@ -43,6 +43,9 @@ export const STORYBOARD_LIMITS = {
 
 // A dash used as a pause is a mark of machine-written text, and our writing rules forbid it.
 const DASHES = /[\u2013\u2014]/;
+// Words that mean "a figure goes here" or "not known yet". A video must not show them as if they were content.
+const PLACEHOLDER = /\b(?:TBD|TBA|TODO|N\/A|lorem ipsum|to be determined|yet to be determined|coming soon|placeholder)\b/i;
+const PLACEHOLDER_MESSAGE = "is a placeholder, not a fact. Leave out what the files do not state, or use a figure or claim that they do.";
 // A file path on screen reads as a note to self. The diagram's code references carry the locations.
 const FILE_PATH = /(?:^|\s)[\w.-]+(?:\/[\w.-]+)+\.[A-Za-z]{1,5}(?=$|[\s,.;:)])/;
 // eslint-disable-next-line no-control-regex
@@ -80,7 +83,9 @@ export const numbersIn = (text) => String(text ?? "").match(NUMBER) ?? [];
 export function missingNumbers(text, corpus) {
   const body = String(corpus ?? "");
   const flat = body.replace(/(\d),(?=\d{3}\b)/g, "$1");
-  return numbersIn(text).filter((token) => token.replace(/\D/g, "").length > 1 && !body.includes(token) && !flat.includes(token.replace(/(\d),(?=\d{3}\b)/g, "$1")));
+  // A whole figure: "85" is not found inside "0.85", "1985" or "85.5", which are other numbers.
+  const found = (haystack, token) => new RegExp(`(?<!\\d)(?<!\\d\\.)${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)(?!\\.\\d)`).test(haystack);
+  return numbersIn(text).filter((token) => token.replace(/\D/g, "").length > 1 && !found(body, token) && !found(flat, token.replace(/(\d),(?=\d{3}\b)/g, "$1")));
 }
 const safePath = (value) => {
   const path = typeof value === "string" ? value.replace(CONTROL, "").trim() : "";
@@ -96,6 +101,7 @@ function blockText(value, where, label, max, problems, { optional = false } = {}
   if (text.length > max) problems.push(`${where}: ${label} is at most ${max} characters (it has ${text.length}). Cut it to about ${Math.floor(max * 0.8)} characters; a count that is only close still fails. It was: "${text.slice(0, 160)}"`);
   if (DASHES.test(text)) problems.push(`${where}: ${label} must not use dashes as punctuation. Use a comma or a full stop.`);
   if (FILE_PATH.test(text)) problems.push(`${where}: ${label} must not be a file path.`);
+  if (PLACEHOLDER.test(text)) problems.push(`${where}: ${label} ${PLACEHOLDER_MESSAGE}`);
   return text;
 }
 function readHeat(raw, where, problems) {
@@ -153,6 +159,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
       const limit = lineIndex === 0 ? L.firstLine : L.otherLine;
       if (line.length > limit) problems.push(`${where}, line ${lineIndex + 1}: at most ${limit} characters (it has ${line.length}). Cut it to about ${Math.floor(limit * 0.8)} characters; a count that is only close still fails.`);
       if (DASHES.test(line) && !mine.has(line)) problems.push(`${where}, line ${lineIndex + 1}: do not use dashes as punctuation. Use a comma or a full stop.`);
+      if (PLACEHOLDER.test(line)) problems.push(`${where}, line ${lineIndex + 1}: "${line.slice(0, 60)}" ${PLACEHOLDER_MESSAGE}`);
       if (FILE_PATH.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not put a file path on screen. Say what the code does in words. The diagram's references already point at the file.`);
     });
     lines.forEach((line, lineIndex) => unread(line, `${where}, line ${lineIndex + 1}`));
@@ -160,6 +167,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
     unread(narration, `${where}, the narration`);
     if (narration.length > L.narration) problems.push(`${where}: the narration is at most ${L.narration} characters (it has ${narration.length}). Shorten it.`);
     if (DASHES.test(narration)) problems.push(`${where}: do not use dashes as punctuation in the narration. Use a comma or a full stop.`);
+    if (PLACEHOLDER.test(narration)) problems.push(`${where}: the narration ${PLACEHOLDER_MESSAGE}`);
     if (FILE_PATH.test(narration)) problems.push(`${where}: do not read a file path aloud in the narration. Say what the code does in words.`);
     // About three words a second is a comfortable speaking pace. Much more than the scene allows cannot be said in time.
     const words = narration ? narration.split(" ").length : 0;
@@ -519,9 +527,16 @@ export function checkOutline(input, { maxSeconds = null } = {}) {
 }
 
 /** One scene, checked on its own (the outline decided where it sits). Same rules as a whole plan, without the rules about the whole. */
-export function checkScene(scene, options = {}) {
+export function checkScene(scene, { needNarration = false, ...options } = {}) {
   const checked = checkStoryboard({ title: "Scene", scenes: [scene] }, { ...options, single: true });
-  return checked.ok ? { ok: true, scene: checked.storyboard.scenes[0] } : { ok: false, problems: checked.problems };
+  if (!checked.ok) return { ok: false, problems: checked.problems };
+  const made = checked.storyboard.scenes[0];
+  const problems = [];
+  if (needNarration && !made.narration) problems.push('this scene has no "narration". Send what the presenter says over it, 1 to 3 plain sentences.');
+  // A card under a headline that says the same words twice looks like a mistake. The heading is a short label for the card.
+  const heading = made.result?.heading ?? made.steps?.heading ?? made.stats?.heading;
+  if (heading && made.lines[0] && clean(heading).toLowerCase() === clean(made.lines[0]).toLowerCase()) problems.push(`the card heading "${heading}" repeats the headline. Give the card a different, shorter heading (a label for the figures, not the headline again).`);
+  return problems.length ? { ok: false, problems } : { ok: true, scene: made };
 }
 
 /**

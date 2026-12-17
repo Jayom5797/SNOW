@@ -405,6 +405,32 @@ describe("figures must come from what the agent read", () => {
   it("names the figures that are nowhere", () => {
     expect(missingNumbers("98.2% accurate", CORPUS)).toEqual(["98.2"]);
   });
+  it("refuses placeholder words as a figure, a line or narration", () => {
+    const row = (text) => ({ layout: "result", seconds: 4, lines: ["R"], result: { heading: "G", rows: [{ label: "Calibration error", value: 0, text }] } });
+    const refused = checkScene(row("TBD"));
+    expect(refused.ok).toBe(false);
+    expect(refused.problems.join(" ")).toMatch(/placeholder/);
+    expect(checkScene({ layout: "statement", seconds: 4, lines: ["The error is yet to be determined"], narration: "Fine." }).ok).toBe(false);
+    expect(checkScene({ layout: "statement", seconds: 4, lines: ["Fine"], narration: "Coming soon to a repository near you." }).ok).toBe(false);
+    expect(checkScene({ layout: "statement", seconds: 4, lines: ["Calibration is measured on held out scans"], narration: "It is measured on held out scans." }).ok).toBe(true);
+  });
+  it("can require a narration, and refuses a card heading that repeats the headline", () => {
+    const card = (heading, narration) => ({ layout: "result", seconds: 4, lines: ["Brain MRI results"], ...(narration ? { narration } : {}), result: { heading, rows: [{ label: "Accuracy", value: 96.75, text: "96.75%" }] } });
+    expect(checkScene(card("Accuracy"), { needNarration: false }).ok).toBe(true);
+    const silent = checkScene(card("Accuracy"), { needNarration: true });
+    expect(silent.ok).toBe(false);
+    expect(silent.problems.join(" ")).toMatch(/narration/);
+    const twice = checkScene(card("brain mri results", "Accuracy is shown."), { needNarration: true });
+    expect(twice.ok).toBe(false);
+    expect(twice.problems.join(" ")).toMatch(/repeats the headline/);
+    expect(checkScene(card("Accuracy", "Accuracy is shown."), { needNarration: true }).ok).toBe(true);
+  });
+  it("does not count a piece of a longer number as read", () => {
+    // "75" is inside 96.75, "53" inside 0.9538, "960" inside 1,600 once the comma goes, "96" is the start of 96.75.
+    expect(missingNumbers("75 and 53", CORPUS)).toEqual(["75", "53"]);
+    expect(missingNumbers("96 percent", CORPUS)).toEqual(["96"]);
+    expect(missingNumbers("a score of 17.", CORPUS)).toEqual([]);
+  });
   it("ignores one-digit numbers such as a step count", () => {
     expect(missingNumbers("8 layers, 3 tiers", CORPUS)).toEqual([]);
   });

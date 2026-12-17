@@ -401,7 +401,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       schema: sceneSchema,
       run: async (input) => {
         if (stored >= 1) throw new Error("You have already proposed this scene. Finish with a short summary.");
-        const shape = checkScene(input, { grounded: (text) => missingNumbers(text, corpus), verbatim: quotedStrings(brief) });
+        const shape = checkScene(input, { needNarration: true, grounded: (text) => missingNumbers(text, corpus), verbatim: quotedStrings(brief) });
         if (!shape.ok) throw new Error(`The scene was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
         // Words the creator quoted are theirs and go on screen as ONE line, exactly. A scene whose purpose quotes a line must show it;
         // an end scene with no quote in its purpose must show a line the brief quoted (the "End with" line).
