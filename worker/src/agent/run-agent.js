@@ -56,6 +56,9 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   }
   // What the run is recorded as asking: the brief, or for a scene the brief with the outline and the scene to build.
   const goal = mode === "scene" ? sceneGoal({ brief, outline, index: sceneIndex }) : brief;
+  // The database keeps at most 1000 characters of what a run was asked. A scene's whole instructions (the brief, the outline, the scene) can be
+  // longer, so the run records one line saying which scene it built, and the model is sent all of `goal`.
+  const recordedGoal = mode === "scene" ? clip(`Scene ${sceneIndex + 1} of ${outline.scenes.length} (${outline.scenes[sceneIndex].layout}): ${outline.scenes[sceneIndex].purpose}`, 1000) : brief;
   if (typeof repositoryId !== "string" || !UUID.test(repositoryId)) throw new UserError("Choose one of your imported repositories.");
   if (!bedrock) throw new UserError("The Tour Builder runs in the deployed app. It isn't available on this machine.");
 
@@ -72,7 +75,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   const run = must(
     await client
       .from("agent_runs")
-      .insert({ owner_id: job.owner_id, job_id: job.id, agent, repository_id: repository.id, snapshot_id: snapshot.id, goal, model: modelId, limits: effective })
+      .insert({ owner_id: job.owner_id, job_id: job.id, agent, repository_id: repository.id, snapshot_id: snapshot.id, goal: recordedGoal, model: modelId, limits: effective })
       .select("id")
       .single(),
     "create the run",

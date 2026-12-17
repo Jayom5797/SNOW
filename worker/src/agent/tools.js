@@ -366,9 +366,18 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       ),
       run: async (input) => {
         if (stored >= 1) throw new Error("You have already proposed an outline. Finish with a short summary.");
+        // An outline written from the brief alone says only what the brief said. It has to come from the repository: something must have
+        // been read first (the README, a results file, the code), so the scenes can point at real files and real pictures.
+        if (corpus.length < 400) throw new Error("Read the repository before you propose: call get_overview, then read_file_range on the README and on any results or docs file, and call list_images if the brief wants pictures. Then propose again.");
         const checked = checkOutline(input, { maxSeconds });
         const problems = checked.ok ? [] : [...checked.problems];
         if (checked.ok) {
+          // Where the builder will find the figures or the picture must be said. (The creator may change a layout later and fill this in
+          // themselves, so the rule is the helper's, not the format's.)
+          checked.outline.scenes.forEach((scene, index) => {
+            if (["result", "stats", "steps"].includes(scene.layout) && !(scene.hints?.length)) problems.push(`scene ${index + 1}: a ${scene.layout} scene needs "hints": the file that has its figures or stages (the README, a results file, the code).`);
+            if (scene.layout === "picture" && !scene.picture) problems.push(`scene ${index + 1}: a picture scene needs "picture": {"path"} from list_images. If the repository has no suitable image, use another layout.`);
+          });
           checked.outline.scenes.forEach((scene, index) => {
             if (scene.picture && files.get(scene.picture.path)?.language !== "image") problems.push(`scene ${index + 1}: "${scene.picture.path}" is not a picture in this repository. Use list_images for the real paths.`);
             for (const hint of scene.hints ?? []) if (!files.has(hint)) problems.push(`scene ${index + 1}: "${hint}" is not a file in this repository. Use list_files for the real paths.`);

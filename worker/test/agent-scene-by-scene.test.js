@@ -9,7 +9,7 @@ const OWNER = "user-1";
 const REPO = "0a1b2c3d-0000-4000-8000-000000000005";
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("png body")]);
 const FILES = {
-  "README.md": "# NeuroSight\nThe brain ensemble reaches 96.75% accuracy.\nA sample glioma scan is answered at 99.08% confidence.\n",
+  "README.md": "# NeuroSight\nThe brain ensemble reaches 96.75% accuracy.\nA sample glioma scan is answered at 99.08% confidence.\n" + "NeuroSight is a research prototype for medical image decision support. It reads a scan, answers with a calibrated confidence, and explains where it looked. ".repeat(3),
   "app/model.py": ["def predict(image):", "    scores = ensemble(image)", "    return calibrate(scores)", ""].join("\n"),
   "data/glioma.png": PNG,
 };
@@ -35,6 +35,7 @@ const scripted = (responses) => {
   const requests = [];
   return { requests, converse: async (request) => { requests.push(request); const next = queue.shift(); if (!next) throw new Error("script ran out"); return next; } };
 };
+const READ = ask(["read_file_range", { path: "README.md" }]);
 const run = (w, bedrock) => runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: bedrock.converse });
 
 const OUTLINE = {
@@ -68,7 +69,7 @@ describe("the outline run", () => {
   it("sends back an outline with a picture or a file that is not in the repository, and says which", async () => {
     const w = world(outlineJob());
     const wrong = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 1 ? { ...scene, picture: { path: "data/missing.png" }, hints: ["docs/nothing.md"] } : scene)) };
-    const bedrock = scripted([ask(["propose_outline", wrong]), ask(["propose_outline", OUTLINE]), say("ok")]);
+    const bedrock = scripted([READ, ask(["propose_outline", wrong]), ask(["propose_outline", OUTLINE]), say("ok")]);
     const result = await run(w, bedrock);
     expect(result.suggestions).toBe(1);
     const [first] = w.data.tables.agent_steps.filter((step) => step.tool === "propose_outline");
@@ -78,7 +79,7 @@ describe("the outline run", () => {
   });
   it("sends back a plan with too few scenes, and a second outline is refused", async () => {
     const w = world(outlineJob());
-    const bedrock = scripted([ask(["propose_outline", { title: "x", scenes: OUTLINE.scenes.slice(0, 2) }]), ask(["propose_outline", OUTLINE]), ask(["propose_outline", OUTLINE]), say("done")]);
+    const bedrock = scripted([READ, ask(["propose_outline", { title: "x", scenes: OUTLINE.scenes.slice(0, 2) }]), ask(["propose_outline", OUTLINE]), ask(["propose_outline", OUTLINE]), say("done")]);
     await run(w, bedrock);
     const steps = w.data.tables.agent_steps.filter((step) => step.tool === "propose_outline");
     expect(steps[0].output).toMatch(/Give 3 to 10 scenes/);
@@ -87,10 +88,37 @@ describe("the outline run", () => {
   });
   it("keeps the whole video inside a length the creator asked for", async () => {
     const w = world(outlineJob({ seconds: 10 }));
-    const bedrock = scripted([ask(["propose_outline", OUTLINE]), say("ok")]);
+    const bedrock = scripted([READ, ask(["propose_outline", OUTLINE]), say("ok")]);
     await run(w, bedrock);
     expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/add up to 20 seconds. Keep the whole video to 10/);
     expect(bedrock.requests[0].system[0].text).toContain("about 10 seconds long");
+  });
+});
+
+describe("an outline has to come from the repository", () => {
+  const outlineJob = () => ({ goal: BRIEF, mode: "outline" });
+  const steps = (w) => w.data.tables.agent_steps.filter((step) => step.tool === "propose_outline");
+  it("is refused when nothing has been read yet, and says what to read", async () => {
+    const w = world(outlineJob());
+    const result = await run(w, scripted([ask(["propose_outline", OUTLINE]), say("ok")]));
+    expect(result.suggestions).toBe(0);
+    expect(steps(w)[0].output).toMatch(/Read the repository before you propose/);
+  });
+  it("is accepted once the README has been read", async () => {
+    const w = world(outlineJob());
+    expect((await run(w, scripted([ask(["propose_outline", OUTLINE]), READ, ask(["propose_outline", OUTLINE]), say("ok")]))).suggestions).toBe(1);
+  });
+  it("needs a result, stats or steps scene to say where its figures are", async () => {
+    const w = world(outlineJob());
+    const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "result", seconds: scene.seconds, purpose: scene.purpose } : scene)) };
+    await run(w, scripted([READ, ask(["propose_outline", bare]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/scene 2: a result scene needs "hints"/);
+  });
+  it("needs a picture scene to name its picture", async () => {
+    const w = world(outlineJob());
+    const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "picture", seconds: scene.seconds, purpose: scene.purpose } : scene)) };
+    await run(w, scripted([READ, ask(["propose_outline", bare]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/scene 3: a picture scene needs "picture"/);
   });
 });
 
@@ -112,6 +140,20 @@ describe("a scene run", () => {
     expect(suggestion.proposal).toMatchObject({ kind: "built-scene" });
     expect(suggestion.proposal.scene).toMatchObject({ layout: "result", picture: { path: "data/glioma.png", heat: { x: 50, y: 40, r: 20 } } });
     expect(suggestion.proposal.scene.result.rows[0].text).toBe("99.08%");
+  });
+  it("records a short goal (the database keeps at most 1000 characters) and still sends the model everything", async () => {
+    const long = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => ({ ...scene, purpose: "p".repeat(200) })) };
+    const brief = "b".repeat(780);
+    const w = world(sceneJob(1, { outline: long, goal: brief }));
+    const bedrock = scripted([say("nothing to build")]);
+    await run(w, bedrock);
+    const [stored] = w.data.tables.agent_runs;
+    expect(stored.goal.length).toBeLessThanOrEqual(1000);
+    expect(stored.goal).toMatch(/^Scene 2 of 4 \(result\)/);
+    const sent = bedrock.requests[0].messages[0].content[0].text;
+    expect(sent.length).toBeGreaterThan(1000);
+    expect(sent).toContain(brief);
+    expect(sent).toContain("Build scene 2 of 4 only");
   });
   it("sends back a figure it did not read, then accepts the same scene once the file has been read", async () => {
     const w = world(sceneJob(1));
