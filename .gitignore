@@ -45,3 +45,9 @@ video/build/
 exporter/src/video-node.mjs
 video/public/ghostlight/
 video/public/neurosight/
+
+# Scene-writing spike (task 50a): model output, logs and the repository picture it uses
+video/spike/runs/
+video/spike/public/
+video/spike/*.log
+video/spike-smoke.log
