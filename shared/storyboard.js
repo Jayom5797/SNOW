@@ -207,7 +207,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
         const here = `${at} row ${i + 1}`;
         const label = blockText(row?.label, here, "label", C.label, problems);
         const text = blockText(row?.text, here, "text (the figure, like 96.75%)", C.figure, problems);
-        if (text && !/\d/.test(text)) problems.push(`${here}: "${text}" is not a figure. A result row is a measured number from the files, such as 96.75%. For things that are not numbers use a steps scene, or leave the row out.`);
+        if (text && !/\d/.test(text)) problems.push(`${here}: "${text}" is not a figure. A result row is a measured number from the files, such as 96.75%. If the files state no figures for this scene, do not make any up: send the scene again with layout "statement" and say what the files do say in 1 to 4 lines.`);
         const value = Number(row?.value);
         if (!Number.isFinite(value) || value < 0 || value > 100) problems.push(`${here}: value is the bar length, a number from 0 to 100.`);
         else if (/%\s*$/.test(text) && Math.abs(parseFloat(text) - value) > 0.6) problems.push(`${here}: the bar value ${value} does not match the figure ${text}. Use the same number.`);
