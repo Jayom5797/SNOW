@@ -45,6 +45,8 @@ export const STORYBOARD_LIMITS = {
 const DASHES = /[\u2013\u2014]/;
 // Words that mean "a figure goes here" or "not known yet". A video must not show them as if they were content.
 const PLACEHOLDER = /\b(?:TBD|TBA|TODO|N\/A|lorem ipsum|to be determined|yet to be determined|coming soon|placeholder)\b/i;
+// Pieces of the tool call that ended up inside the words ("picture={", "path="). Real lines and narration are plain words.
+const LEAKED_SYNTAX = /[{}]|\b[a-z_]{2,}=/i;
 const PLACEHOLDER_MESSAGE = "is a placeholder, not a fact. Leave out what the files do not state, or use a figure or claim that they do.";
 // A file path on screen reads as a note to self. The diagram's code references carry the locations.
 const FILE_PATH = /(?:^|\s)[\w.-]+(?:\/[\w.-]+)+\.[A-Za-z]{1,5}(?=$|[\s,.;:)])/;
@@ -159,6 +161,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
       const limit = lineIndex === 0 ? L.firstLine : L.otherLine;
       if (line.length > limit) problems.push(`${where}, line ${lineIndex + 1}: at most ${limit} characters (it has ${line.length}). Cut it to about ${Math.floor(limit * 0.8)} characters; a count that is only close still fails.`);
       if (DASHES.test(line) && !mine.has(line)) problems.push(`${where}, line ${lineIndex + 1}: do not use dashes as punctuation. Use a comma or a full stop.`);
+      if (LEAKED_SYNTAX.test(line)) problems.push(`${where}, line ${lineIndex + 1}: "${line.slice(0, 40)}" looks like part of the tool call, not words. Put picture, result and code in their own fields and keep the lines to plain words.`);
       if (PLACEHOLDER.test(line)) problems.push(`${where}, line ${lineIndex + 1}: "${line.slice(0, 60)}" ${PLACEHOLDER_MESSAGE}`);
       if (FILE_PATH.test(line)) problems.push(`${where}, line ${lineIndex + 1}: do not put a file path on screen. Say what the code does in words. The diagram's references already point at the file.`);
     });
@@ -167,6 +170,7 @@ export function checkStoryboard(input, { maxSeconds = null, needDiagram = false,
     unread(narration, `${where}, the narration`);
     if (narration.length > L.narration) problems.push(`${where}: the narration is at most ${L.narration} characters (it has ${narration.length}). Shorten it.`);
     if (DASHES.test(narration)) problems.push(`${where}: do not use dashes as punctuation in the narration. Use a comma or a full stop.`);
+    if (LEAKED_SYNTAX.test(narration)) problems.push(`${where}: the narration looks like part of the tool call, not words.`);
     if (PLACEHOLDER.test(narration)) problems.push(`${where}: the narration ${PLACEHOLDER_MESSAGE}`);
     if (FILE_PATH.test(narration)) problems.push(`${where}: do not read a file path aloud in the narration. Say what the code does in words.`);
     // About three words a second is a comfortable speaking pace. Much more than the scene allows cannot be said in time.
@@ -367,7 +371,7 @@ function plainLayersFor(scene, assetFor, index = 0) {
     const asset = scene.picture ? assetFor(scene.picture.path) : null;
     const name = scene.picture?.path.split("/").pop() ?? "picture";
     return [
-      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 2500, y: 500, w: 5000, fit_bottom: 7600 }, "zoom", 0, 900)] : []),
+      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 500, y: 500, w: 9000, fit_bottom: 7600 }, "zoom", 0, 900)] : []),
       come(text(first, "medium", "pill", 1500, 7900, 7000, { align: "center" }), "slide-up", 500),
       ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 8800, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
     ];

@@ -201,7 +201,7 @@ describe("picture scenes (an image from the repository)", () => {
   it("lays the picture over a caption, and shows only the caption when there is no picture yet", () => {
     const scene = checkStoryboard(withPicture({ path: "assets/logo.png" })).storyboard.scenes[2];
     const layers = layersFor(scene, (path) => (path === "assets/logo.png" ? ASSET : null));
-    expect(layers[0]).toMatchObject({ kind: "image", asset: ASSET, x: 2500, w: 5000 });
+    expect(layers[0]).toMatchObject({ kind: "image", asset: ASSET, x: 500, w: 9000, fit_bottom: 7600 });
     expect(layers[1]).toMatchObject({ kind: "text", style: "pill" });
     expect(layersFor(scene)).toHaveLength(1);
   });
@@ -412,7 +412,12 @@ describe("figures must come from what the agent read", () => {
     expect(refused.problems.join(" ")).toMatch(/not a figure/);
     expect(checkScene({ ...row("96.75%"), result: { heading: "G", rows: [{ label: "Accuracy", value: 96.75, text: "96.75%" }] } }).ok).toBe(true);
   });
-  it("refuses placeholder words as a figure, a line or narration", () => {
+  it("refuses tool-call syntax that leaked into a line or the narration", () => {
+    const scene = (lines, narration = "Fine.") => ({ layout: "statement", seconds: 4, lines, narration });
+    expect(checkScene(scene(["Grad-CAM heatmaps", "picture={", "path="])).ok).toBe(false);
+    expect(checkScene(scene(["Fine"], "It shows {the result}.")).ok).toBe(false);
+    expect(checkScene(scene(["Grad-CAM shows where the model looked"])).ok).toBe(true);
+  });  it("refuses placeholder words as a figure, a line or narration", () => {
     const row = (text) => ({ layout: "result", seconds: 4, lines: ["R"], result: { heading: "G", rows: [{ label: "Calibration error", value: 0, text }] } });
     const refused = checkScene(row("TBD"));
     expect(refused.ok).toBe(false);

@@ -46,6 +46,13 @@ export function proposalToDiagram(proposal) {
   const indexOf = new Map(source.map((node, index) => [node.id, index]));
   const links = (proposal.edges ?? []).filter((edge) => indexOf.has(edge.from) && indexOf.has(edge.to) && edge.from !== edge.to);
   const level = columns(source.length, links.map((edge) => [indexOf.get(edge.from), indexOf.get(edge.to)]));
+  // A long chain would be one thin strip, far wider than the stage. Past 5 steps it wraps into bands of about 4 columns, so the boxes
+  // stay large enough to read. A short diagram keeps one band.
+  const steps = Math.max(...level) + 1;
+  const bands = steps > 5 ? Math.ceil(steps / 4) : 1;
+  const perBand = Math.ceil(steps / bands);
+  const tallest = Math.max(...Array.from({ length: steps }, (_, step) => level.filter((value) => value === step).length));
+  const bandHeight = tallest * ROW + 40;
   const rowOf = new Map();
   const nodes = source.map((node, index) => {
     const row = rowOf.get(level[index]) ?? 0;
@@ -53,8 +60,8 @@ export function proposalToDiagram(proposal) {
     return {
       key: keyById.get(node.id),
       label: String(node.label ?? "").trim().slice(0, TOUR_LIMITS.labelLength) || `Node ${index + 1}`,
-      x: level[index] * COLUMN,
-      y: row * ROW,
+      x: (level[index] % perBand) * COLUMN,
+      y: Math.floor(level[index] / perBand) * bandHeight + row * ROW,
       references: (node.references ?? []).slice(0, TOUR_LIMITS.maxReferencesPerNode).map((ref) => ({ path: ref.path, start_line: ref.start_line, end_line: ref.end_line, ...(ref.symbol ? { symbol: ref.symbol } : {}) })),
     };
   });

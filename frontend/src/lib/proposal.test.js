@@ -13,6 +13,18 @@ describe("proposalToDiagram", () => {
     expect(validateDiagram(result.content).ok).toBe(true);
     expect(result.name).toBe("Upload flow");
   });
+  it("wraps a long chain into bands, so it is not one thin strip wider than the stage", () => {
+    const ids = Array.from({ length: 9 }, (_, i) => `s${i}`);
+    const { content } = proposalToDiagram({ name: "Chain", nodes: ids.map((id) => node(id)), edges: ids.slice(1).map((id, i) => ({ from: ids[i], to: id })) });
+    const widest = Math.max(...content.nodes.map((n) => n.x));
+    const tallest = Math.max(...content.nodes.map((n) => n.y));
+    expect(widest).toBeLessThanOrEqual(3 * 280);
+    expect(tallest).toBeGreaterThan(0);
+    expect(new Set(content.nodes.map((n) => `${n.x},${n.y}`)).size).toBe(9);
+    // five steps or fewer stay in one band
+    const short = proposalToDiagram({ name: "Short", nodes: ids.slice(0, 5).map((id) => node(id)), edges: ids.slice(1, 5).map((id, i) => ({ from: ids[i], to: id })) });
+    expect(short.content.nodes.every((n) => n.y === 0)).toBe(true);
+  });
   it("uses key, not id, and keeps the references and the edge labels", () => {
     const { content } = proposalToDiagram(proposal());
     expect(content.nodes[0]).toMatchObject({ key: "upload", label: "Upload", references: [ref] });
