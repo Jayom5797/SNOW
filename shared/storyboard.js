@@ -528,6 +528,48 @@ export function checkOutline(input, { maxSeconds = null } = {}) {
 }
 
 /** One scene, checked on its own (the outline decided where it sits). Same rules as a whole plan, without the rules about the whole. */
+const DANGLING = /\s+(?:and|or|of|the|a|an|with|to|for|in|on|by|that|which|from|into|as|is|are)$/i;
+/** Cuts text to at most `max` characters at a word (or, with `sentences`, a sentence) end, without a dangling "and" or "of". */
+export function fitText(value, max, { sentences = false } = {}) {
+  let text = clean(value);
+  if (text.length <= max) return text;
+  if (sentences) {
+    const ends = [...text.slice(0, max).matchAll(/[.!?](?=\s|$)/g)];
+    const last = ends.length ? ends[ends.length - 1].index + 1 : -1;
+    if (last >= max * 0.4) return text.slice(0, last);
+  }
+  const space = text.slice(0, max + 1).lastIndexOf(" ");
+  text = space >= max * 0.5 ? text.slice(0, space) : text.slice(0, max);
+  for (let guard = 0; guard < 6; guard += 1) {
+    const next = text.replace(/[\s,;:\-]+$/, "").replace(DANGLING, "");
+    if (next === text) break;
+    text = next;
+  }
+  return text;
+}
+/**
+ * A copy of a scene with text that is too long cut to the limits, and extra lines dropped. For a model that keeps sending the same
+ * over-long line after being told: the creator can still edit the words in the editor, and a scene with a cut headline is better than
+ * no scene. Only length is changed. Figures, quotes the creator wrote and everything else are left as they are.
+ */
+export function shortenScene(scene, { keep = [] } = {}) {
+  if (!scene || typeof scene !== "object") return scene;
+  const L = STORYBOARD_LIMITS;
+  const quoted = new Set(keep.map(clean));
+  const max = L.lines[scene.layout]?.[1];
+  const lines = Array.isArray(scene.lines) ? scene.lines.slice(0, max ?? scene.lines.length).map((line, i) => (quoted.has(clean(line)) ? line : fitText(line, i === 0 ? L.firstLine : L.otherLine))) : scene.lines;
+  const out = { ...scene, lines };
+  if (typeof scene.narration === "string") out.narration = fitText(scene.narration, L.narration, { sentences: true });
+  if (scene.result && typeof scene.result === "object") {
+    const C = LAYER_CARD_LIMITS;
+    out.result = { ...scene.result };
+    if (typeof out.result.heading === "string") out.result.heading = fitText(out.result.heading, C.heading);
+    if (typeof out.result.badge === "string") out.result.badge = fitText(out.result.badge, C.badge);
+    if (typeof out.result.note === "string") out.result.note = fitText(out.result.note, C.note);
+    if (Array.isArray(out.result.rows)) out.result.rows = out.result.rows.map((row) => (row && typeof row.label === "string" ? { ...row, label: fitText(row.label, C.label) } : row));
+  }
+  return out;
+}
 export function checkScene(scene, { needNarration = false, ...options } = {}) {
   const checked = checkStoryboard({ title: "Scene", scenes: [scene] }, { ...options, single: true });
   if (!checked.ok) return { ok: false, problems: checked.problems };

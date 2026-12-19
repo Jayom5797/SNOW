@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, cameraFor, checkOutline, checkScene, checkStoryboard, layersFor, missingNumbers, quotedStrings, sceneGoal, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
+import { LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, cameraFor, checkOutline, checkScene, checkStoryboard, layersFor, missingNumbers, quotedStrings, sceneGoal, shortenScene, fitText, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
 import { validateTour } from "./tour-schema.js";
 
 const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }], edges: [] };
@@ -607,5 +607,32 @@ describe("what a scene builder is told", () => {
     const goal = sceneGoal({ brief: "b", outline, index: 0 });
     expect(goal).not.toContain("Use the picture");
     expect(goal).not.toContain("Files worth reading");
+  });
+});
+
+describe("text that is too long is cut for a model that will not do it", () => {
+  it("cuts at a word and never leaves a dangling connective", () => {
+    const cut = fitText("NeuroSight enhances interpretability with Grad-CAM, calibration, and a decision layer.", 56);
+    expect(cut.length).toBeLessThanOrEqual(56);
+    expect(cut).toBe("NeuroSight enhances interpretability with Grad-CAM");
+    expect(fitText("Short", 56)).toBe("Short");
+    expect(fitText("The model reads the scan and of", 20)).not.toMatch(/\b(and|of|the)$/i);
+  });
+  it("cuts a narration at the end of a sentence when it can", () => {
+    const text = "One short sentence here. Another sentence that runs on and on past the limit of the field.";
+    expect(fitText(text, 40, { sentences: true })).toBe("One short sentence here.");
+  });
+  it("shortens a scene's lines, narration and card text, keeps a quoted line and drops extra lines", () => {
+    const tagline = "NeuroSight \u2014 Turning medical images into meaningful insights and so much more than that please";
+    const scene = { layout: "result", seconds: 5, lines: ["A headline that is far too long to fit on one line of the screen at all, really", "Second line", "Third line"], narration: "Fine.", result: { heading: "H".repeat(80), note: "n ".repeat(80), rows: [{ label: "L ".repeat(40), value: 50, text: "50%" }] } };
+    const out = shortenScene(scene);
+    expect(out.lines).toHaveLength(2);
+    expect(out.lines[0].length).toBeLessThanOrEqual(70);
+    expect(out.result.heading.length).toBeLessThanOrEqual(60);
+    expect(out.result.note.length).toBeLessThanOrEqual(120);
+    expect(out.result.rows[0].label.length).toBeLessThanOrEqual(40);
+    expect(out.result.rows[0].text).toBe("50%");
+    expect(shortenScene({ layout: "end", lines: [tagline] }, { keep: [tagline] }).lines).toEqual([tagline]);
+    expect(scene.lines).toHaveLength(3);
   });
 });

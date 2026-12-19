@@ -165,7 +165,28 @@ describe("a scene run", () => {
     expect(first.is_error).toBe(true);
     expect(first.output).toMatch(/"97.40" is not in anything you have read/);
   });
-  it("builds a code scene with the real lines kept inside it", async () => {
+  it("does not take a line number in a file listing for a figure that was read", async () => {
+    // app/long.py has 40 lines of plain assignments, so the listing shows "12: ..." and "37: ...". None of them is a measured figure.
+    FILES["app/long.py"] = Array.from({ length: 40 }, () => `value = "ok"`).join("\n");
+    try {
+      const w = world(sceneJob(1));
+      const row = (text, value) => ({ ...RESULT_SCENE, result: { ...RESULT_SCENE.result, rows: [{ label: "Calibrated confidence", value, text }] } });
+      const bedrock = scripted([ask(["read_file_range", { path: "app/long.py" }]), ask(["propose_scene", row("37%", 37)]), say("ok")]);
+      await run(w, bedrock);
+      const [refused] = w.data.tables.agent_steps.filter((step) => step.tool === "propose_scene");
+      expect(refused.is_error).toBe(true);
+      expect(refused.output).toMatch(/"37" is not in anything you have read/);
+    } finally {
+      delete FILES["app/long.py"];
+    }
+  });  it("cuts a headline that the model keeps sending too long, after telling it twice", async () => {
+    const w = world(sceneJob(0));
+    const long = { layout: "title", seconds: 4, lines: ["NeuroSight explains medical image analysis with calibrated confidence and visible evidence for every answer"], narration: "Welcome." };
+    await run(w, scripted([ask(["propose_scene", long]), ask(["propose_scene", long]), ask(["propose_scene", long])]));
+    const steps = w.data.tables.agent_steps.filter((step) => step.tool === "propose_scene");
+    expect(steps.map((step) => step.is_error)).toEqual([true, true, false]);
+    expect(w.data.tables.agent_suggestions[0].proposal.scene.lines[0].length).toBeLessThanOrEqual(70);
+  });  it("builds a code scene with the real lines kept inside it", async () => {
     const w = world(sceneJob(2));
     const code = { layout: "code", seconds: 6, lines: ["How a score becomes an answer"], narration: "The model scores the image and then calibrates the scores.", code: [{ path: "app/model.py", from: 1, to: 3, label: "predict" }] };
     const bedrock = scripted([ask(["read_file_range", { path: "app/model.py" }]), ask(["propose_scene", code]), say("ok")]);

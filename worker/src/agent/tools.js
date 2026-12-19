@@ -4,7 +4,7 @@
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
 import { buildOverview } from "./overview.js";
-import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, quotedStrings } from "../../../shared/storyboard.js";
+import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
 import { LAYER_CARD_LIMITS } from "../../../shared/tour-schema.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, minLines: 60, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
@@ -135,7 +135,10 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
   let corpus = "";
   const remember = (output) => {
     const text = typeof output === "string" ? output : typeof output?.text === "string" ? output.text : "";
-    if (text && corpus.length < 4_000_000) corpus += `\n${text}`;
+    // The line numbers a file listing puts in front of each line, and the "lines 1 to 150 of 515" header, are not facts about the project.
+    // Left in, any number up to a few hundred would count as "read", and a made up 85% passed because line 85 exists.
+    const content = text.replace(/(^|\n)[ \t]*\d+: ?/g, "$1").replace(/\blines \d+ to \d+ of \d+/gi, "");
+    if (content && corpus.length < 4_000_000) corpus += `\n${content}`;
   };
   const fileRows = must(await client.from("snapshot_files").select("path,language,support_level,line_count,size_bytes").eq("snapshot_id", snapshotId).order("path").limit(5000), "load files");
   const files = new Map(fileRows.map((row) => [row.path, row]));
@@ -395,6 +398,9 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
     // One scene, with its words. It is told which scene to build (see sceneGoal), so it can read only what that scene needs.
     const sceneSchema = storyboardTool.schema.properties.scenes.items;
     const layoutHelp = storyboardTool.description.slice(storyboardTool.description.indexOf("Each scene has a layout"), storyboardTool.description.indexOf("Also choose a"));
+    // A model that is told twice that a line is too long and sends it again unchanged gets its lines cut for it (see shortenScene), so one
+    // stubborn headline does not cost the creator a whole scene.
+    let refusals = 0;
     const sceneTool = {
       name: "propose_scene",
       description:
@@ -404,14 +410,19 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       schema: sceneSchema,
       run: async (input) => {
         if (stored >= 1) throw new Error("You have already proposed this scene. Finish with a short summary.");
-        const shape = checkScene(input, { needNarration: true, grounded: (text) => missingNumbers(text, corpus), verbatim: quotedStrings(brief) });
-        if (!shape.ok) throw new Error(`The scene was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
+        const candidate = refusals >= 2 ? shortenScene(input, { keep: quotedStrings(brief) }) : input;
+        const shape = checkScene(candidate, { needNarration: true, grounded: (text) => missingNumbers(text, corpus), verbatim: quotedStrings(brief) });
+        if (!shape.ok) {
+          refusals += 1;
+          throw new Error(`The scene was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
+        }
         // Words the creator quoted are theirs and go on screen as ONE line, exactly. A scene whose purpose quotes a line must show it;
         // an end scene with no quote in its purpose must show a line the brief quoted (the "End with" line).
         const own = quotedStrings(purpose);
         const wanted = own.length ? own : shape.scene.layout === "end" ? quotedStrings(brief) : [];
         const shown = new Set(shape.scene.lines);
         const absent = own.length ? own.filter((line) => !shown.has(line)) : wanted.length && !wanted.some((line) => shown.has(line)) ? wanted.slice(0, 1) : [];
+        if (absent.length) refusals += 1;
         if (absent.length) throw new Error(`The scene was not saved. The creator's own words must appear exactly, as ONE line, not split or reworded:\n- ${absent.map((line) => `"${line}"`).join("\n- ")}`);
         const made = await resolveOne(shape.scene, "the scene");
         if (!made.ok) throw new Error(`The scene was not saved. Fix these and propose again:\n- ${made.problems.slice(0, 12).join("\n- ")}`);
