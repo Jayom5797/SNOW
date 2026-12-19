@@ -65,7 +65,10 @@ export function validateDiagramProposal(input, { hasFile, linesOf, referencesOpt
       if (!haystack.includes(quote) && !haystack.includes(squash(withoutLineNumbers(given)))) {
         // Show what those lines really say, so the next try can copy one of them instead of guessing.
         const real = lines.slice(start - 1, end).filter((line) => line.trim()).slice(0, 12).map((line) => `  ${line.trim().slice(0, 140)}`).join("\n");
-        return problems.push(`${at}: the quote is not in lines ${start} to ${end} of ${path}. Quote ONE short line, copied exactly, without line numbers. These lines really say:\n${real}`);
+        // One line that is certain to pass, to copy as it is: the first real line long enough to be a quote.
+        const safe = lines.slice(start - 1, end).map((line) => line.trim()).find((line) => line.length >= Math.max(MIN_QUOTE, 8) && !/^["'#]/.test(line));
+        const copy = safe ? `\nTo be sure, use exactly this quote: ${JSON.stringify(safe.slice(0, 100))}` : "";
+        return problems.push(`${at}: the quote is not in lines ${start} to ${end} of ${path}. Quote ONE short line, copied exactly, without line numbers. These lines really say:\n${real}${copy}`);
       }
       cleanRefs.push({ path, start_line: start, end_line: end, ...(typeof reference.symbol === "string" && reference.symbol.length <= 512 ? { symbol: reference.symbol } : {}) });
     });

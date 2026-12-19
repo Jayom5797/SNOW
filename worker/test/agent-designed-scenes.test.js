@@ -119,6 +119,8 @@ describe("diagrams in a plan", () => {
     const { tool } = await make();
     const wrong = [{ path: "src/code.py", start_line: 1, end_line: 1, quote: "this line is not in the file" }];
     await expect(tool("propose_storyboard").run(plan(diagramScene([{ id: "a", label: "A", references: wrong }, { id: "b", label: "B" }], [{ from: "a", to: "b" }])))).rejects.toThrow(/the quote is not in lines/);
+    // The refusal also hands the model one line that is certain to pass, because it may ignore the listing.
+    await expect(tool("propose_storyboard").run(plan(diagramScene([{ id: "a", label: "A", references: wrong }, { id: "b", label: "B" }], [{ from: "a", to: "b" }])))).rejects.toThrow(/use exactly this quote: "print\('hi'\)"/);
   });
   it("says how to fix an edge that uses a box that was never listed", async () => {
     const { tool } = await make();

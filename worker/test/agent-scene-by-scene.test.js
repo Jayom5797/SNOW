@@ -204,7 +204,8 @@ describe("a scene run", () => {
   it("refuses a second scene, a scene that is not in the outline, and an outline that is not valid", async () => {
     const twice = world(sceneJob(0));
     const title = { layout: "title", seconds: 4, lines: ["NeuroSight"], narration: "Welcome." };
-    await run(twice, scripted([ask(["propose_scene", title]), ask(["propose_scene", title]), say("ok")]));
+    // Two proposals in one answer: the run ends once the first is saved, and the second in the same answer is still refused.
+    await run(twice, scripted([ask(["propose_scene", title], ["propose_scene", title])]));
     expect(twice.data.tables.agent_suggestions).toHaveLength(1);
     expect(twice.data.tables.agent_steps.filter((step) => step.tool === "propose_scene")[1].output).toMatch(/already proposed this scene/);
     await expect(run(world(sceneJob(9)), scripted([]))).rejects.toThrow(/isn't in the outline/);

@@ -173,5 +173,8 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
     if (!stuck) results.push({ text: left <= LAST_STEPS && !proposed ? `Steps left: ${left}. Stop reading now and call a propose tool with what you have already read.` : `Steps left: ${left} of ${max.maxSteps}.` });
     messages.push({ role: "user", content: results });
     if (stuck) return done("stuck");
+    // A run that makes exactly one thing (one scene) is finished the moment it is saved. Waiting for the model to say so costs a step
+    // and, as seen on preview, a model may go on to propose things it was not asked for.
+    if (proposed && max.stopAfterProposal) return done("finished");
   }
 }

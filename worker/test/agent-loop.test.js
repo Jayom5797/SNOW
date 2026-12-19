@@ -136,7 +136,14 @@ describe("runAgentLoop", () => {
     const again = await runAgentLoop(base({ converse: second.converse, tools: [refusing], limits: { maxSteps: 20, maxFailedInARow: 8 } }));
     expect(again.stopReason).toBe("stuck");
     expect(second.requests).toHaveLength(8);
-  });  it("does not count failures that are separated by a tool call that worked", async () => {
+  });  it("can finish as soon as one proposal is saved, without waiting for the model to say it is done", async () => {
+    const propose = { ...echo, name: "propose_thing", run: () => "Saved." };
+    const { converse, requests } = scripted([ask(["propose_thing", {}]), ask(["propose_thing", {}]), say("done")]);
+    const result = await runAgentLoop(base({ converse, tools: [propose], limits: { maxSteps: 20, stopAfterProposal: true } }));
+    expect(result.stopReason).toBe("finished");
+    expect(requests).toHaveLength(1);
+  });
+  it("does not count failures that are separated by a tool call that worked", async () => {
     let calls = 0;
     const flaky = { ...echo, run: () => { calls += 1; if (calls % 3 !== 0) throw new Error("no"); return "fine"; } };
     const { converse } = scripted([...Array.from({ length: 8 }, () => ask(["echo", {}])), say("done")]);
