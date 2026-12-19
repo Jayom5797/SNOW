@@ -99,6 +99,8 @@ export function staticProblems(code) {
   if (banned) problems.push(`"${banned[0]}" is not allowed in a scene.`);
   if (!/export\s+(const|function)\s+Scene\b/.test(code)) problems.push("The file must export a named component `Scene`.");
   if (/[\u2013\u2014]/.test(code)) problems.push("Do not use long dashes in the text.");
+  const late = [...code.matchAll(/\b(?:at|gap|over)=\{\s*(\d+(?:\.\d+)?)\s*\}/g)].filter((match) => (match[0].startsWith("gap") ? Number(match[1]) > 1 : Number(match[1]) > 8)).map((match) => match[0]);
+  if (late.length) problems.push(`These times are in SECONDS and the scene lasts 10: ${late.join(", ")}. Things must be on screen by 8 seconds; a gap between rows is at most 1 second.`);
   if (code.length > 30000) problems.push("The file is too long (at most 30,000 characters).");
   // Numbers typed into text: a string literal or JSX text that holds a figure which is not in the facts.
   const typed = new Set();
