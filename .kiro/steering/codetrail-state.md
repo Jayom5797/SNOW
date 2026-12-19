@@ -602,3 +602,42 @@ pm install in worker/) for worker tests and local runs.5,000 text files, 1 MiB p
 
 - **One video:** the preview, the shared page and Play all now look up every scene's narration as soon as they open (`useTourPlayback`, `usePublishedTour`), and the player keeps the next two scenes' sound or picture loading in hidden elements (`lib/preload.js`, `upcomingMedia`, `data-testid="preload"`), so a scene never waits for its turn and never shows "Loading the narration". `onevideo.local.js` plays three real clips: 3 lookups before anything plays, 2 preloaded, no stall over 700 ms, never the loading text.
 - **Video plans use Claude Sonnet 4.6** (`STORYBOARD_MODEL_ID`, set in `infra/lib/worker-stack.ts` with its Bedrock permissions); diagrams and chat stay on Haiku 4.5. Allowance for a plan: 500,000 tokens and 36 steps. The prompt now has a checklist of the rules the tool refuses (seconds, words per second, line counts and lengths, dashes, quotes). Real model on the Ghostlight Isles repository: free length 8 steps, no retry, about $0.55; 10 seconds 7 steps, no retry, about $0.44; 30 seconds 14 steps, two retries, about $1.20 (estimates at Anthropic list prices; Bedrock's own price is unverified). Haiku cost 25 to 32 cents on the same repository but failed more often. A plan therefore costs about 50 cents to $1.50: tell the user before changing it, and check Cost Explorer.
+
+
+## 64. Update 2026-12-17: SNOW scene-by-scene video flow (Remotion editor stage and `/create`)
+
+Read this first for the video work. The project is called SNOW now (CodeTrail was the earlier name). Branch `utsav`, last commit `8327db5` (pushed). `main` is not touched by this work yet.
+
+### What exists
+- **Editor stage is Remotion.** The studio's "Scene" view draws the selected scene with the same Remotion components as the export (`video/src/SceneStage.tsx`, in `frontend/src/components/studio/RemotionStage.jsx`), with an overlay (`StageOverlay.jsx`) for select, drag and resize. The old views stay as "Preview" and "Edit" (about 12 browser suites click them by name).
+- **`/create` flow** (`frontend/src/pages/CreatePage.jsx`): the brief goes to an outline run; the creator edits and confirms the outline; each scene is built in its own agent run (3 at a time); the browser puts each built scene into the tour draft (`useSceneBuilder`, never overwriting a scene the user changed). It reuses the `run_agent` job type with modes `outline` and `scene`, so no migration was needed.
+- **Check rules in code** (`shared/storyboard.js`): figures must appear, as WHOLE numbers, in text the agent read; a result bar equals its percentage; no placeholder words (TBD, TODO, N/A, "to be determined", "coming soon", "placeholder"); lines quoted in the brief are kept exactly and as ONE line (a scene whose purpose quotes a line must show it; an end scene must show the quoted "End with" line); every built scene needs a narration; a card heading must not repeat the headline; length errors say a lower target and quote the text sent.
+
+### Where the last real run stands (preview, NeuroSight brief)
+- Run 3 (`sample/remotion/neurosight-create-3/`, log `50-create-run3.log`): outline in about 10 s, 9 of 9 scenes built in 41 s, all drawn by Remotion in the editor, 13 of 13 checks. Tour: https://preview-z73y--snow.amplify.app/tours/9bc70c22-ff89-4349-ac41-231599870db8
+- That run used the worker as deployed on 2026-12-17 (length and quote fixes). It did NOT have the newest checks (whole-number match, placeholders, narration required, heading repeat) or the result/code prompt rules of commit `8327db5`.
+- Faults seen in that run: scene 5 showed "TBD"; scene 6 showed 85% and 78% that are not in the README; scenes 3 and 6 repeated the headline in the card; scene 3 had no script; scene 3 has an invented heat spot (labelled illustrative); scene 6 has no picture; scene 7 looks like it has no steps text; the outline did not use repository pictures well.
+
+### Fixed in this session (all pushed to `utsav`)
+- Scene 5 "stuck" (length errors repeated four times), scene 8 lost the dash (end line split in two), scene 4 empty (code lines were at opacity 0 at playhead 0; now shown settled in the editor and kept inside the HUD frame), plus the checks listed above.
+
+### Commands
+- **Deploy the worker (the owner runs this; the Kiro harness blocks `cdk deploy`):**
+  `cd infra; $env:AWS_PROFILE='snow'; $env:BUILDX_NO_DEFAULT_ATTESTATIONS='1'; npx cdk deploy SnowWorkerPreview --require-approval never` (about 25 s to 190 s). Login first if needed: `aws sso login --profile snow`. Worker code changes need this; app code deploys by pushing `utsav`.
+- **Real preview run (costs about $1 to $3, check Cost Explorer):** `cd backend; $env:AWS_PROFILE='snow'; $env:KEEP='1'; node test/create.preview.js https://preview-z73y--snow.amplify.app https://utsav-3vam--snow.backend.amplify.app ..\sample\remotion\neurosight-create-N`. Options `SECONDS`, `BRIEF`, `REPO`. It prints the test user and writes shots and `build.json`.
+- **Why a scene run failed:** `cd worker; $env:AWS_PROFILE='snow'; node scripts/read-scene-runs.mjs https://utsav-3vam--snow.backend.amplify.app 9` (steps and what the model sent); `node scripts/read-scene-proposal.mjs <backend> <scene number>` (the stored scene).
+- **Look at the editor without a backend:** `cd frontend; $env:PORT='5199'; npx vite` (background), then `cd backend; node test/shot-harness.mjs "http://localhost:5199/harness/stage.html" out.png 4000`; `?scene=code` loads a stored code scene.
+- **Tests:** `npx vitest run shared worker backend` from the repo root (2,052 pass), `npm test` (frontend 790, backend 228), `cd video; npx tsc --noEmit`. Browser suites for the stage and create flow: `backend/test/remotion-stage.local.js` (27), `create-flow.local.js` (32).
+
+### Rules that keep applying
+- Amazon-only models for the scene runs on Nova Pro unless changed; video plans on `/make` use Claude Sonnet 4.6 (see section 63). Never write a password, token or key as text in a test. No em dashes in UI text. Never merge on `utsav`; squash into `main` per `git-workflow.md`. Deploys of CDK stacks are run by the owner.
+- After an edit script that prints nothing, look at the result: a missing import once blanked a page while the build passed. Files use CRLF: multi-line string replaces silently miss; check with a search afterwards. `Set-Content -Encoding UTF8` adds a BOM; write with `[IO.File]::WriteAllText`.
+
+### Next steps, in order
+1. Owner deploys `SnowWorkerPreview` (commit `8327db5`), then re-run `create.preview.js` with the NeuroSight brief and check: no "TBD", no invented figures, every scene has a script, no repeated headline, the tagline is one line.
+2. Look at the scenes not yet inspected (7 steps, 8, 9) and fix what is wrong. Make the outline use real repository pictures and hint files (outline prompt and checks are deployed but were not judged).
+3. Heat spot on pictures: it is placed by the model at a guess. Either let the creator place it in the editor (the heat layer is already draggable) or drop it when the model has no basis.
+4. Open the real studio on preview with a built tour and check the Scene view, toolbar and inspector by hand (only the dev harness has been seen). Update and re-run the old browser suites (stage-edit, timeline, tours-diagram and others) once a local stack or preview can run them.
+5. Then: AI voice (Polly) for built scenes, a nav link for `/create`, live fill-in of scenes in an open editor (now a refresh), edge selection and the camera in the Scene view.
+6. The creator's own diagram designs and Claude skills become new scene types after the base is judged good (check each licence first).
+7. On the next merge to `main`: preview end-to-end (`backend/test/import.preview.js`), squash merge, realign `utsav`, owner deploys `SnowWorkerProduction`, production end-to-end (`ALLOW_PRODUCTION=1`). Production still has none of the exporter and worker changes. Delete the kept test users (`create-*@example.com`) when done.
