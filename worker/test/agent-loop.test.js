@@ -125,7 +125,18 @@ describe("runAgentLoop", () => {
     expect(requests).toHaveLength(MAX_FAILED_IN_A_ROW);
   });
 
-  it("does not count failures that are separated by a tool call that worked", async () => {
+  it("lets a run raise the allowance, for work whose checks a model needs several tries to meet", async () => {
+    const failing = { ...echo, run: () => { throw new Error("Too long."); } };
+    const { converse, requests } = scripted(Array.from({ length: 12 }, () => ask(["echo", {}])));
+    const result = await runAgentLoop(base({ converse, tools: [failing], limits: { maxSteps: 20, maxFailedInARow: 8 } }));
+    expect(result.stopReason).toBe("stuck");
+    expect(requests).toHaveLength(8);
+    const refusing = { ...echo, name: "propose_thing", run: () => { throw new Error("Too long."); } };
+    const second = scripted(Array.from({ length: 12 }, () => ask(["propose_thing", {}])));
+    const again = await runAgentLoop(base({ converse: second.converse, tools: [refusing], limits: { maxSteps: 20, maxFailedInARow: 8 } }));
+    expect(again.stopReason).toBe("stuck");
+    expect(second.requests).toHaveLength(8);
+  });  it("does not count failures that are separated by a tool call that worked", async () => {
     let calls = 0;
     const flaky = { ...echo, run: () => { calls += 1; if (calls % 3 !== 0) throw new Error("no"); return "fine"; } };
     const { converse } = scripted([...Array.from({ length: 8 }, () => ask(["echo", {}])), say("done")]);

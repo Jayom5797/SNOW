@@ -405,6 +405,13 @@ describe("figures must come from what the agent read", () => {
   it("names the figures that are nowhere", () => {
     expect(missingNumbers("98.2% accurate", CORPUS)).toEqual(["98.2"]);
   });
+  it("refuses a result row whose figure is a word, because its bar would be made up", () => {
+    const row = (text) => ({ layout: "result", seconds: 4, lines: ["R"], result: { heading: "G", rows: [{ label: "Base model", value: 70, text }] } });
+    const refused = checkScene(row("From CNNs"));
+    expect(refused.ok).toBe(false);
+    expect(refused.problems.join(" ")).toMatch(/not a figure/);
+    expect(checkScene({ ...row("96.75%"), result: { heading: "G", rows: [{ label: "Accuracy", value: 96.75, text: "96.75%" }] } }).ok).toBe(true);
+  });
   it("refuses placeholder words as a figure, a line or narration", () => {
     const row = (text) => ({ layout: "result", seconds: 4, lines: ["R"], result: { heading: "G", rows: [{ label: "Calibration error", value: 0, text }] } });
     const refused = checkScene(row("TBD"));

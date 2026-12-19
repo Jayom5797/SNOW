@@ -163,7 +163,7 @@ export async function runAgentLoop({ converse, model, system, goal, tools, limit
         refusedProposals = isError ? refusedProposals + 1 : 0;
         if (!isError) proposed = true;
       }
-      if (failedInARow >= MAX_FAILED_IN_A_ROW || refusedProposals >= MAX_REFUSED_PROPOSALS) stuck = true;
+      if (failedInARow >= (max.maxFailedInARow ?? MAX_FAILED_IN_A_ROW) || refusedProposals >= Math.max(MAX_REFUSED_PROPOSALS, max.maxFailedInARow ?? 0)) stuck = true;
       await onStep({ kind: "tool", step: steps, tool: call.name, input: JSON.stringify(call.input ?? {}), output: String(output ?? ""), isError, latencyMs: now() - ranAt });
       results.push({ toolResult: { toolUseId: call.toolUseId, content: [{ text: asData(call.name, output, max.maxToolResultChars) }, ...(image ? [{ image: { format: image.format, source: { bytes: image.bytes } } }] : [])], status: isError ? "error" : "success" } });
     }
