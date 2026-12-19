@@ -14,16 +14,16 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-const here = dirname(fileURLToPath(import.meta.url));
+export const here = dirname(fileURLToPath(import.meta.url));
 const videoDir = resolve(here, "..");
 const requireWorker = createRequire(resolve(videoDir, "..", "worker", "package.json"));
 const { BedrockRuntimeClient, ConverseCommand } = requireWorker("@aws-sdk/client-bedrock-runtime");
 const { bundle } = await import("@remotion/bundler");
 const { renderStill, selectComposition } = await import("@remotion/renderer");
 
-const MAX_ATTEMPTS = 3;
+export const MAX_ATTEMPTS = 3;
 const BUDGET_USD = 1.5;
-const FRAMES = [20, 90, 180, 270];
+export const FRAMES = [20, 90, 180, 270];
 const PESSIMISTIC = { in: 2, out: 8 }; // per million tokens, used where the real price is not known
 const MODELS = [
   { slug: "nova-pro", id: "us.amazon.nova-pro-v1:0", price: { in: 0.8, out: 3.2 } },
@@ -46,7 +46,7 @@ const apiDoc = readFileSync(join(videoDir, "src", "kit", "API.md"), "utf8");
 const data = JSON.parse(readFileSync(join(here, "data.json"), "utf8"));
 const IMAGE_ASPECT = 354 / 442;
 
-const SYSTEM = [
+export const SYSTEM = [
   "You are the scene writer of a video tool. You write ONE Remotion scene, as a single TSX file, for a short explainer video about a code repository.",
   "The scene is composed from the design kit below. You decide what goes where and when, from the scene's purpose and the repository facts you are given.",
   "",
@@ -68,7 +68,7 @@ const SYSTEM = [
   "Answer with ONE ```tsx code block and nothing else.",
 ].join("\n");
 
-const BRIEF = [
+export const BRIEF = [
   "Scene 3 of 8, about 10 seconds.",
   "Purpose: show one sample scan being answered by NeuraSight's brain MRI module: the picture itself, what the module predicted and how sure it is, and how its four CNNs and the stacking ensemble that combines them compare.",
   "The viewer is a developer or recruiter meeting the project for the first time. Make it feel designed for this content, not a slide.",
@@ -88,11 +88,11 @@ const numbersAllowed = new Set();
   else if (Array.isArray(value)) value.forEach(collect);
   else if (value && typeof value === "object") Object.values(value).forEach(collect);
 })(data);
-const extractCode = (text) => {
+export const extractCode = (text) => {
   const blocks = [...String(text).matchAll(/```(?:tsx|typescript|ts|jsx|js)?\s*\n([\s\S]*?)```/g)].map((match) => match[1]);
   return blocks.sort((a, b) => b.length - a.length)[0] ?? null;
 };
-function staticProblems(code) {
+export function staticProblems(code) {
   const problems = [];
   for (const match of code.matchAll(/(?:import|export)[^;]*?from\s+["']([^"']+)["']/g)) if (!ALLOWED_IMPORTS.has(match[1])) problems.push(`import from "${match[1]}" is not allowed. Only "react", "remotion" and "../../../src/kit".`);
   const banned = code.match(BANNED);
@@ -113,13 +113,13 @@ function staticProblems(code) {
   return problems;
 }
 
-function runTsc(dir) {
+export function runTsc(dir) {
   const result = spawnSync("npx", ["tsc", "-p", join(dir, "tsconfig.json"), "--noEmit", "--pretty", "false"], { cwd: videoDir, encoding: "utf8", shell: true });
   const out = `${result.stdout ?? ""}${result.stderr ?? ""}`.split("\n").filter((line) => /error TS/.test(line)).map((line) => line.replace(/^.*Scene\.tsx/, "Scene.tsx")).slice(0, 8);
   return out;
 }
 
-async function renderStills(dir) {
+export async function renderStills(dir) {
   const entryPoint = join(dir, "entry.tsx");
   const logs = [];
   const serveUrl = await bundle({ entryPoint, publicDir: join(here, "public") });
@@ -130,7 +130,7 @@ async function renderStills(dir) {
   return [...new Set(logs)].slice(0, 5);
 }
 
-function writeHarness(dir, code) {
+export function writeHarness(dir, code) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "Scene.tsx"), code);
   writeFileSync(
@@ -151,6 +151,9 @@ function writeHarness(dir, code) {
   writeFileSync(join(dir, "tsconfig.json"), JSON.stringify({ extends: "../../../tsconfig.json", include: ["./Scene.tsx", "./entry.tsx", "../../../src/kit/*.tsx", "../../data.json"] }, null, 2));
 }
 
+// Everything below runs only when this file is started directly, so other scripts can import the checks above.
+const isMain = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) {
 // ---- smoke test: a hand-written scene through the same checks and render, with no model call (proves the harness) ----------------
 if (process.argv.includes("--smoke")) {
   const dir = join(here, "runs", "_smoke");
@@ -233,3 +236,4 @@ for (const model of MODELS.filter((entry) => wanted.length === 0 || wanted.inclu
 }
 writeFileSync(join(here, "runs", "summary.json"), JSON.stringify({ spentEstimateUsd: Number(spent.toFixed(4)), summary }, null, 2));
 console.log(`\nDone. Estimated spend (pessimistic where the price is unknown): $${spent.toFixed(4)}. Results: video/spike/runs/`);
+}
