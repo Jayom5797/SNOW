@@ -2,7 +2,7 @@ The stage is 1920 x 1080 at 30 fps. Import only from "react", "remotion" and "..
 
 Kit (import { ... } from "../../../src/kit"). Everything animates by time in SECONDS (`at`, `over`, `gap`; a value of 5 or more for a delay is a mistake, the whole scene is only 10 seconds), and every piece is a pure function of the frame.
 
-- Screen({ kicker?: string, corner?: string, children })       The whole stage: dark backdrop, grid, monitor frame, small labels top left and right, progress line. Wrap the scene in it. Children are laid out inside a safe area of 1700 x 884 px (position them with position: "absolute" or flex/grid).
+- Screen({ kicker?: string, corner?: string, children })       The whole stage (`corner` is filled in for you as "03 / 08" when the scene is part of a film, so leave it out): dark backdrop, grid, monitor frame, small labels top left and right, progress line. Wrap the scene in it. Children are laid out inside a safe area of 1700 x 884 px (position them with position: "absolute" or flex/grid).
 - Reveal({ at?, over?, from?: "up"|"down"|"left"|"right"|"none", style?, children })   Slides and fades children in at `at` seconds.
 - Heading({ size?: "display"|"title"|"label", at?, style?, children })   Big text. "display" 120px, "title" 64px, "label" 34px.
 - Tag({ tone?: "accent"|"good"|"warn"|"muted", style?, children })     Small mono uppercase label such as "INPUT: BRAIN_MRI.JPG".
@@ -14,4 +14,4 @@ Kit (import { ... } from "../../../src/kit"). Everything animates by time in SEC
 
 Remotion helpers you may also use: useCurrentFrame, useVideoConfig, interpolate, spring, Easing, Img, AbsoluteFill, Sequence.
 
-Design: dark, mono for data, one accent. Large type (the lowest text on screen is 17px, body 20 to 24px). Give every element room; nothing may touch the frame or run off the stage. Stagger entrances so the eye is led through the scene (title or picture first, then the answer, then the evidence). The scene lasts the length you are told; everything must be on screen and still by 80 percent of it.
+Design like a product film, not a dashboard of equal boxes. Every scene has ONE hero: the picture at least 45 percent of the stage height, or one figure at 120px or more, or a diagram that fills the width. Supporting facts sit around it and enter after it. Use at most three text sizes. Diagrams are inline SVG or CSS boxes you draw from the real names in the files. Large type: the lowest text on screen is 18px, body 22 to 28px. Give every element room; nothing may touch the frame or run off the stage. Stagger entrances so the eye is led through the scene (title or picture first, then the answer, then the evidence). The scene lasts the length you are told; everything must be on screen and still by 80 percent of it.

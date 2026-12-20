@@ -22,12 +22,19 @@ export function useEntrance(at = 0, over = 0.6): number {
 
 type Style = React.CSSProperties;
 
+/** Set by the film that holds the scenes: which scene this is, how many there are, and how long this one lasts (in frames). Screen reads it
+ *  for its "03 / 08" label and its progress line, so a scene never has to invent them. Without it a scene is shown on its own. */
+export const SceneInfo = React.createContext<{ index: number; count: number; frames: number } | null>(null);
+
 /** The stage. Dark backdrop with a faint grid, the monitor frame, a small label top left and top right, and a progress line. */
 export const Screen: React.FC<{ kicker?: string; corner?: string; children?: React.ReactNode }> = ({ kicker, corner, children }) => {
   const frame = useCurrentFrame();
   const { durationInFrames, width, height } = useVideoConfig();
   const c = useColors();
-  const progress = Math.min(Math.max(frame / Math.max(durationInFrames - 1, 1), 0), 1);
+  const info = React.useContext(SceneInfo);
+  const total = info?.frames ?? durationInFrames;
+  const progress = Math.min(Math.max(frame / Math.max(total - 1, 1), 0), 1);
+  if (corner === undefined && info) corner = `${String(info.index).padStart(2, "0")} / ${String(info.count).padStart(2, "0")}`;
   const arm = 34;
   const inset = 44;
   const corners = (["left", "right"] as const).flatMap((x) =>
@@ -35,7 +42,7 @@ export const Screen: React.FC<{ kicker?: string; corner?: string; children?: Rea
       <span key={`${x}${y}`} style={{ position: "absolute", [x]: inset, [y]: inset, width: arm, height: arm, borderStyle: "solid", borderColor: alpha(c.flame, 0.55), borderWidth: 0, [`border${y === "top" ? "Top" : "Bottom"}Width`]: 2, [`border${x === "left" ? "Left" : "Right"}Width`]: 2 } as Style} />
     )),
   );
-  const label: Style = { position: "absolute", top: inset - 2, fontFamily: MONO, fontSize: 15, letterSpacing: 3, textTransform: "uppercase", color: alpha(c.flame, 0.75), whiteSpace: "nowrap" };
+  const label: Style = { position: "absolute", top: inset - 2, fontFamily: MONO, fontSize: 18, letterSpacing: 3, textTransform: "uppercase", color: alpha(c.flame, 0.8), whiteSpace: "nowrap" };
   return (
     <PaletteProvider>
       <AbsoluteFill style={{ background: `radial-gradient(1200px 700px at 50% 38%, ${alpha(c.ember, 0.14)}, transparent 70%), linear-gradient(180deg, #0a1018, #070b11)`, fontFamily: FONT, color: COLORS.text }}>
@@ -64,14 +71,14 @@ export const Reveal: React.FC<{ at?: number; over?: number; from?: "up" | "down"
 export const Tag: React.FC<{ tone?: "accent" | "good" | "warn" | "muted"; style?: Style; children?: React.ReactNode }> = ({ tone = "accent", style, children }) => {
   const c = useColors();
   const color = tone === "good" ? "#5cffb0" : tone === "warn" ? "#ffb347" : tone === "muted" ? COLORS.muted : c.flame;
-  return <span style={{ fontFamily: MONO, fontSize: 14, letterSpacing: 2.4, textTransform: "uppercase", color: alpha(color, 0.9), whiteSpace: "nowrap", ...style }}>{children}</span>;
+  return <span style={{ fontFamily: MONO, fontSize: 18, letterSpacing: 2.4, textTransform: "uppercase", color: alpha(color, 0.9), whiteSpace: "nowrap", ...style }}>{children}</span>;
 };
 
 /** A rounded pill with a border, for a short fact: "Conformal set { Glioma }". */
 export const Chip: React.FC<{ tone?: "accent" | "good" | "warn" | "muted"; style?: Style; children?: React.ReactNode }> = ({ tone = "accent", style, children }) => {
   const c = useColors();
   const color = tone === "good" ? "#5cffb0" : tone === "warn" ? "#ffb347" : tone === "muted" ? COLORS.muted : c.flame;
-  return <span style={{ display: "inline-block", fontFamily: MONO, fontSize: 17, color, border: `1px solid ${alpha(color, 0.45)}`, background: alpha(color, 0.08), borderRadius: 999, padding: "6px 16px", whiteSpace: "nowrap", ...style }}>{children}</span>;
+  return <span style={{ display: "inline-block", fontFamily: MONO, fontSize: 20, color, border: `1px solid ${alpha(color, 0.45)}`, background: alpha(color, 0.08), borderRadius: 999, padding: "6px 16px", whiteSpace: "nowrap", ...style }}>{children}</span>;
 };
 
 /** A bordered card. `title` is a small label at its top edge. It enters at `at` seconds. Place it with `style` (position, width, height). */
@@ -129,7 +136,7 @@ export const Bars: React.FC<{ rows: { label: string; value: number; text: string
         const grow = spring({ frame: frame - start, fps, config: { damping: 200 } });
         return (
           <div key={row.label} style={{ opacity: Math.min(1, grow * 3) }}>
-            <div style={{ display: "flex", justifyContent: "space-between", fontFamily: MONO, fontSize: 20, marginBottom: 8, color: COLORS.muted }}>
+            <div style={{ display: "flex", justifyContent: "space-between", fontFamily: MONO, fontSize: 24, marginBottom: 8, color: COLORS.muted }}>
               <span>{row.label}</span>
               <span style={{ color: COLORS.text }}>{row.text}</span>
             </div>

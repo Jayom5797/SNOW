@@ -52,3 +52,8 @@ video/spike/public/
 video/spike/*.log
 video/spike-smoke.log
 video/spike/*.local.mjs
+video/spike/results/
+
+# Generated SEVE-SaaS demo video export
+seve-saas-video/
+

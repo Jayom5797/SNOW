@@ -92,13 +92,13 @@ export const extractCode = (text) => {
   const blocks = [...String(text).matchAll(/```(?:tsx|typescript|ts|jsx|js)?\s*\n([\s\S]*?)```/g)].map((match) => match[1]);
   return blocks.sort((a, b) => b.length - a.length)[0] ?? null;
 };
-export function staticProblems(code) {
+export function staticProblems(code, allowedNumbers = numbersAllowed, { keep = [] } = {}) {
   const problems = [];
   for (const match of code.matchAll(/(?:import|export)[^;]*?from\s+["']([^"']+)["']/g)) if (!ALLOWED_IMPORTS.has(match[1])) problems.push(`import from "${match[1]}" is not allowed. Only "react", "remotion" and "../../../src/kit".`);
   const banned = code.match(BANNED);
   if (banned) problems.push(`"${banned[0]}" is not allowed in a scene.`);
   if (!/export\s+(const|function)\s+Scene\b/.test(code)) problems.push("The file must export a named component `Scene`.");
-  if (/[\u2013\u2014]/.test(code)) problems.push("Do not use long dashes in the text.");
+  if (/[\u2013\u2014]/.test(keep.reduce((text, line) => text.split(line).join(""), code))) problems.push("Do not use long dashes in the text.");
   const late = [...code.matchAll(/\b(?:at|gap|over)=\{\s*(\d+(?:\.\d+)?)\s*\}/g)].filter((match) => (match[0].startsWith("gap") ? Number(match[1]) > 1 : Number(match[1]) > 8)).map((match) => match[0]);
   if (late.length) problems.push(`These times are in SECONDS and the scene lasts 10: ${late.join(", ")}. Things must be on screen by 8 seconds; a gap between rows is at most 1 second.`);
   if (code.length > 30000) problems.push("The file is too long (at most 30,000 characters).");
@@ -110,7 +110,7 @@ export function staticProblems(code) {
     if (/rgba?\(|hsla?\(|gradient|translate|scale|rotate|cubic|blur|shadow|calc\(|var\(/i.test(text)) continue;
     for (const number of text.match(/\d+(?:\.\d+)?/g) ?? []) typed.add(number);
   }
-  const ungrounded = [...typed].filter((number) => number.replace(/\D/g, "").length > 1 && !numbersAllowed.has(number) && !["1920", "1080", "300"].includes(number) && number.includes("."));
+  const ungrounded = [...typed].filter((number) => number.replace(/\D/g, "").length > 1 && !allowedNumbers.has(number) && !["1920", "1080", "300"].includes(number) && number.includes("."));
   if (ungrounded.length) problems.push(`These figures are typed into the text but are not in the facts: ${ungrounded.join(", ")}. Read figures from data.`);
   return problems;
 }
