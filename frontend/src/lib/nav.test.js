@@ -58,6 +58,8 @@ describe("returnLabel", () => {
     ["/repositories/r1", "Back to the repository"],
     ["/agent-runs/j1", "Back to the helper's work"],
     ["/dashboard", "Back to the dashboard"],
+  ["/library", "Back to the library"],
+  ["/library?repo=r1&type=tour", "Back to the library"],
     ["/somewhere", "Go back"],
   ])("%s is called %s", (path, label) => expect(returnLabel(path)).toBe(label));
 });

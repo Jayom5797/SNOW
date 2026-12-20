@@ -53,6 +53,7 @@
     "/create/:jobId": { "to": "/index.html" },
     "/make": { "to": "/index.html" },
     "/make/:jobId": { "to": "/index.html" },
+    "/library": { "to": "/index.html" },
     "/diagrams": { "to": "/index.html" },
     "/diagrams/:id": { "to": "/index.html" }
   },

@@ -11,6 +11,7 @@ import ForgotPasswordPage from "./pages/ForgotPasswordPage.jsx";
 import HealthPage from "./pages/HealthPage.jsx";
 import HelpPage from "./pages/HelpPage.jsx";
 import HomePage from "./pages/HomePage.jsx";
+import LibraryPage from "./pages/LibraryPage.jsx";
 import NotFoundPage from "./pages/NotFoundPage.jsx";
 import ProfilePage from "./pages/ProfilePage.jsx";
 import RepositoryPage from "./pages/RepositoryPage.jsx";
@@ -54,7 +55,8 @@ export default function App() {
         <Route path="/create/:jobId" element={<CreatePage />} />
         <Route path="/make" element={<MakeVideoPage />} />
         <Route path="/make/:jobId" element={<MakeVideoPage />} />
-        <Route path="/diagrams" element={<DiagramsPage />} />
+        <Route path="/library" element={<LibraryPage />} />
+          <Route path="/diagrams" element={<DiagramsPage />} />
         <Route path="/diagrams/:id" element={<DiagramEditorPage />} />
         <Route path="/tours" element={<ToursPage />} />
         <Route path="/tours/:id" element={<StudioPage />} />
