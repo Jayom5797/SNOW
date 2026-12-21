@@ -125,6 +125,24 @@ describe("runAgentLoop", () => {
     expect(requests).toHaveLength(MAX_FAILED_IN_A_ROW);
   });
 
+  it("lets a run raise the allowance, for work whose checks a model needs several tries to meet", async () => {
+    const failing = { ...echo, run: () => { throw new Error("Too long."); } };
+    const { converse, requests } = scripted(Array.from({ length: 12 }, () => ask(["echo", {}])));
+    const result = await runAgentLoop(base({ converse, tools: [failing], limits: { maxSteps: 20, maxFailedInARow: 8 } }));
+    expect(result.stopReason).toBe("stuck");
+    expect(requests).toHaveLength(8);
+    const refusing = { ...echo, name: "propose_thing", run: () => { throw new Error("Too long."); } };
+    const second = scripted(Array.from({ length: 12 }, () => ask(["propose_thing", {}])));
+    const again = await runAgentLoop(base({ converse: second.converse, tools: [refusing], limits: { maxSteps: 20, maxFailedInARow: 8 } }));
+    expect(again.stopReason).toBe("stuck");
+    expect(second.requests).toHaveLength(8);
+  });  it("can finish as soon as one proposal is saved, without waiting for the model to say it is done", async () => {
+    const propose = { ...echo, name: "propose_thing", run: () => "Saved." };
+    const { converse, requests } = scripted([ask(["propose_thing", {}]), ask(["propose_thing", {}]), say("done")]);
+    const result = await runAgentLoop(base({ converse, tools: [propose], limits: { maxSteps: 20, stopAfterProposal: true } }));
+    expect(result.stopReason).toBe("finished");
+    expect(requests).toHaveLength(1);
+  });
   it("does not count failures that are separated by a tool call that worked", async () => {
     let calls = 0;
     const flaky = { ...echo, run: () => { calls += 1; if (calls % 3 !== 0) throw new Error("no"); return "fine"; } };

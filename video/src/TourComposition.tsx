@@ -12,6 +12,7 @@ import { pushCut } from "@remotion/transitions/push-cut";
 import { Backdrop } from "./Backdrop";
 import { PaletteProvider } from "./palette";
 import { Finish } from "./Finish";
+import { Hud } from "./Hud";
 import { blurIn, zoom } from "./presentations";
 import { SceneView } from "./SceneView";
 import { msToFrames, planTiming } from "./timing";
@@ -72,11 +73,16 @@ export const TourComposition: React.FC<{ video: TourVideo }> = ({ video }) => {
       </TransitionSeries.Sequence>,
     );
   });
-  // Where each change of scene happens, for the light sweep.
+  // Where each change of scene happens, for the light sweep, and which scene is showing for the monitor frame (a scene counts from the
+  // middle of the change into it).
   const overlaps: { start: number; length: number }[] = [];
   let at = 0;
+  let current = 1;
   plan.items.forEach((item, i) => {
-    if (i > 0) overlaps.push({ start: at, length: plan.overlaps[i - 1] });
+    if (i > 0) {
+      overlaps.push({ start: at, length: plan.overlaps[i - 1] });
+      if (frame >= at + plan.overlaps[i - 1] / 2) current = i + 1;
+    }
     at += item.total - (plan.overlaps[i] ?? 0);
   });
   return (
@@ -85,6 +91,9 @@ export const TourComposition: React.FC<{ video: TourVideo }> = ({ video }) => {
       {video.fx.backdrop ? <Backdrop kind={video.fx.backdrop} frame={frame} fps={video.fps} width={video.width} height={video.height} /> : null}
       <TransitionSeries>{children}</TransitionSeries>
       <Finish fx={video.fx} frame={frame} width={video.width} height={video.height} overlaps={overlaps} />
+      {video.fx.hud ? <Hud title={video.title} frame={frame} totalFrames={plan.frames} scene={current} scenes={video.scenes.length} width={video.width} height={video.height} /> : null}
+      {/* every video opens out of black and closes into it, as the pirate intro does */}
+      <AbsoluteFill style={{ background: "#02050a", opacity: Math.max(1 - frame / (0.7 * video.fps), (frame - (plan.frames - 0.8 * video.fps)) / (0.8 * video.fps), 0), pointerEvents: "none" }} />
     </AbsoluteFill>
     </PaletteProvider>
   );

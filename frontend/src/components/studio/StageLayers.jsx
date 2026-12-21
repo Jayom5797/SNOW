@@ -90,12 +90,43 @@ export default function StageLayers({ layers: all = [], where = "all", urls, ms 
           >
             {layer.kind === "image" ? (
               picture?.status === "ready" ? (
-                <img src={picture.url} alt={editable ? "" : layer.alt || ""} draggable={false} style={driftStyle(look)} />
+                <>
+                  <img src={picture.url} alt={editable ? "" : layer.alt || ""} draggable={false} style={driftStyle(look)} />
+                  {layer.heat ? (
+                    <>
+                      <span className="layer__heat" aria-hidden="true" style={{ left: `${layer.heat.x}%`, top: `${layer.heat.y}%`, width: `${layer.heat.r * 2}%` }} />
+                      <span className="layer__heat-tag">Illustrative overlay</span>
+                    </>
+                  ) : null}
+                </>
               ) : (
                 <span className="layer__placeholder">{picture?.status === "error" ? "Picture unavailable" : "Loading…"}</span>
               )
             ) : layer.kind === "shape" ? (
               <span className="layer__shape" aria-hidden="true" style={SHAPE_STYLE[layer.shape]} />
+            ) : layer.kind === "result" ? (
+              <div className="layer__block layer__block--result">
+                <div className="layer__block-head"><strong>{layer.heading}</strong>{layer.badge ? <span className="layer__badge">{layer.badge}</span> : null}</div>
+                {(layer.rows ?? []).map((row, i) => (
+                  <div key={i} className="layer__row">
+                    <div className="layer__row-text"><span>{row.label}</span><b>{row.text}</b></div>
+                    <div className="layer__bar"><span style={{ width: `${Math.min(Math.max(row.value, 0), 100)}%` }} /></div>
+                  </div>
+                ))}
+                {layer.note ? <p className="layer__note">{layer.note}</p> : null}
+              </div>
+            ) : layer.kind === "steps" ? (
+              <div className="layer__block layer__block--steps" style={{ gridTemplateColumns: `repeat(${Math.min(Math.max(layer.columns ?? Math.min((layer.items ?? []).length, 4), 2), 4)}, minmax(0, 1fr))` }}>
+                {(layer.items ?? []).map((item, i) => (
+                  <div key={i} className="layer__step"><small>STEP {String(i + 1).padStart(2, "0")}</small><strong>{item.label}</strong>{item.detail ? <span>{item.detail}</span> : null}</div>
+                ))}
+              </div>
+            ) : layer.kind === "stats" ? (
+              <div className="layer__block layer__block--stats">
+                {(layer.items ?? []).map((item, i) => (
+                  <div key={i} className="layer__stat"><b>{item.value}</b><small>{item.label}</small></div>
+                ))}
+              </div>
             ) : (
               <span className="layer__text" data-style={layer.style} data-size={layer.size} style={driftStyle(look)}>
                 {look && layer.animate?.text ? (

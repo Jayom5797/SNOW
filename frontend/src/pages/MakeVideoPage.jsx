@@ -174,6 +174,7 @@ function StartForm() {
           </div>
           {first ? <p className="acct-note" data-testid="make-first">First video: about {FIRST_VIDEO.seconds} seconds, three short scenes, with an AI voice. Change the brief if you like. A window asks you to confirm before anything starts.</p> : null}
           <p className="acct-note">The helper reads the code and plans the scenes: text cards and diagrams, each with the words to say. It only uses facts from your description and the code, so write any numbers or names you want in it. You review the plan before anything is made.</p>
+          <p className="acct-note" data-testid="make-create-link">Want to read and change the scenes first, and have each one built on its own? <Link to="/create">Create a video scene by scene</Link>.</p>
           <label className="make__auto" data-testid="make-auto">
             <input type="checkbox" checked={automatic} onChange={(event) => { setAutomatic(event.target.checked); window.localStorage.setItem(AUTO_KEY, event.target.checked ? "on" : "off"); }} />
             <span>

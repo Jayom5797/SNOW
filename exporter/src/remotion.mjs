@@ -3,6 +3,7 @@
 // database, its narration and pictures are given as signed addresses, and the code is already inside the scenes.
 import { must } from "./data.mjs";
 import { ExportError } from "./render.mjs";
+import { findHeadlessShell, machineFacts, pickBrowser, startByHand } from "./browser-ladder.mjs";
 
 // A problem the person can read and act on (too long, no longer shared). Anything else is ours, and is shown as a generic failure.
 export class RenderError extends ExportError {}
@@ -20,7 +21,8 @@ const EXPORT_SCALE = 2 / 3; // the video is laid out at 1920 x 1080 and drawn at
  * those ratios and have not been measured in the container.
  */
 export function renderLimit(fx = {}) {
-  const heavy = Boolean(fx.backdrop || fx.grain);
+  // The "depth" backdrop is plain shapes with no blur, so it does not slow the drawing the way the others do.
+  const heavy = Boolean((fx.backdrop && fx.backdrop !== "depth") || fx.grain);
   if (fx.motion_blur === "strong") return { ms: 10_000, because: "strong motion blur" };
   if (fx.motion_blur === "light") return heavy ? { ms: 18_000, because: "motion blur with a moving backdrop or film grain" } : { ms: 30_000, because: "motion blur" };
   if (heavy) return { ms: 45_000, because: "a moving backdrop or film grain" };
@@ -54,6 +56,37 @@ export async function loadTourInput({ client, storage, slug, ownerId, video }) {
   return video.publishedToInput({ title: published.title, content: published.content }, urls);
 }
 
+// Remotion's own Chrome Headless Shell is tried first. On Lambda it has timed out with no output, so the setups after it are the
+// other ways to start a browser here. The first that opens is remembered for later exports on the same warm container, and logged,
+// so the next release can name it in EXPORT_BROWSER and skip the ones that fail.
+const GL = "swangle";
+export const BROWSER_RUNGS = [
+  { name: "headless-shell", chromiumOptions: { gl: GL } },
+  { name: "headless-shell-single-process", chromiumOptions: { gl: GL, enableMultiProcessOnLinux: false } },
+  { name: "headless-shell-swiftshader", chromiumOptions: { gl: "swiftshader", enableMultiProcessOnLinux: false } },
+  { name: "sparticuz-chromium", chromiumOptions: { gl: GL, enableMultiProcessOnLinux: false }, browserExecutable: async () => (await import("@sparticuz/chromium")).default.executablePath() },
+  { name: "sparticuz-chromium-new-headless", chromiumOptions: { gl: GL, enableMultiProcessOnLinux: false }, chromeMode: "chrome-for-testing", browserExecutable: async () => (await import("@sparticuz/chromium")).default.executablePath() },
+];
+let chosen = null;
+async function chooseBrowser(log) {
+  if (chosen) return chosen;
+  // A developer's computer points Remotion at its own browser; nothing to find out then.
+  if (process.env.REMOTION_BROWSER_EXECUTABLE) return (chosen = { rung: { name: "own-browser" }, options: { browserExecutable: process.env.REMOTION_BROWSER_EXECUTABLE, chromiumOptions: { gl: GL } } });
+  const { openBrowser } = await import("@remotion/renderer");
+  const only = process.env.EXPORT_BROWSER;
+  const rungs = only ? BROWSER_RUNGS.filter((rung) => rung.name === only) : BROWSER_RUNGS;
+  const result = await pickBrowser({
+    rungs: rungs.length ? rungs : BROWSER_RUNGS,
+    open: (options) => openBrowser("chrome", { ...options, logLevel: "warn" }),
+    log: (line) => log(line),
+    onFirstFailure: async () => {
+      log(JSON.stringify({ message: "Browser diagnosis", facts: machineFacts() }));
+      const shell = findHeadlessShell();
+      log(JSON.stringify({ message: "Browser started by hand", shell, result: shell ? await startByHand(shell) : "no headless shell found" }));
+    },
+  });
+  return (chosen = result);
+}
 /**
  * @returns {Promise<{totalMs:number,width:number,height:number,frames:number,scenes:number,transition:string,seconds:number}>}
  */
@@ -71,9 +104,8 @@ export async function renderWithRemotion({ client, storage, slug, ownerId, out, 
   const allowed = Math.min(maxMs ?? Infinity, limit.ms);
   if (totalMs > allowed) throw new RenderError(`This video is ${Math.round(totalMs / 1000)} seconds long. With ${limit.because ?? "this video's settings"} the longest that can be exported is ${Math.round(allowed / 1000)} seconds. Shorten it, turn the effect off, or split it into two videos.`);
   const inputProps = { video: prepared };
-  // Remotion uses its own Chrome Headless Shell (downloaded when the image is built). Only a developer's computer points it at another browser.
-  const browserExecutable = process.env.REMOTION_BROWSER_EXECUTABLE ?? null;
-  const common = { serveUrl: BUNDLE, inputProps, browserExecutable, chromiumOptions: { gl: "swangle" }, logLevel: "warn" };
+  const picked = await chooseBrowser(log);
+  const common = { serveUrl: BUNDLE, inputProps, ...picked.options, logLevel: "warn" };
   const composition = await selectComposition({ ...common, id: "TourVideo" });
   const { cancel, cancelSignal } = makeCancelSignal();
   let last = 0;

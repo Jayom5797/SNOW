@@ -10,7 +10,7 @@
 
 export type Layer = {
   key: string;
-  kind: "text" | "image" | "shape";
+  kind: "text" | "image" | "shape" | "result" | "steps" | "stats";
   // Positions are tenths of a percent of the stage (0 to 10000).
   x: number;
   y: number;
@@ -22,6 +22,8 @@ export type Layer = {
   align?: string;
   asset?: string;
   alt?: string;
+  /** false: no frame or shadow round a picture (a logo with a transparent background). */
+  frame?: boolean;
   shape?: string;
   fill?: string;
   opacity?: number;
@@ -29,6 +31,18 @@ export type Layer = {
   start_ms?: number;
   end_ms?: number;
   animate?: Record<string, unknown>;
+  /** A hot spot drawn over a picture (percent of the picture), tagged as an illustration. */
+  heat?: { x: number; y: number; r: number; at_ms?: number };
+  /** The picture is shrunk so its bottom edge stays above this line (tenths of a percent of the stage). */
+  fit_bottom?: number;
+  /** result block */
+  heading?: string;
+  badge?: string;
+  note?: string;
+  rows?: { label: string; value: number; text: string }[];
+  /** steps block (label, detail) and stats block (value, label) */
+  items?: { label?: string; detail?: string; value?: string }[];
+  columns?: number;
 };
 
 export type CodeRef = { path: string; start_line: number; end_line: number; symbol?: string };
@@ -81,12 +95,16 @@ export type InputScene = {
 export type VideoTransition = { type: "cut" | "fade" | "slide" | "zoom" | "wipe" | "flip" | "cube" | "iris" | "clock" | "push" | "blur"; ms: number };
 /** Finishing and motion settings for the whole video (shared/tour-schema.js, `fx`). Every one is optional and off when missing. */
 export type TourFx = {
-  backdrop?: "aurora" | "grid" | "particles" | "sea";
+  backdrop?: "aurora" | "grid" | "particles" | "sea" | "depth";
   vignette?: boolean;
   grain?: boolean;
   glow?: boolean;
   leaks?: boolean;
   breathe?: boolean;
+  /** Diagram boxes show only their name, not the code they point at. */
+  clean_boxes?: boolean;
+  /** A monitor frame over every scene: the name, the scene count and a progress line. */
+  hud?: boolean;
   motion_blur?: "light" | "strong";
   accent?: "cyan" | "lantern" | "ghost" | "blood";
 };

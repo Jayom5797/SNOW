@@ -140,8 +140,8 @@ export default function HelpPage() {
   const session = useSession();
 
   return (
-    <PageShell>
-      <main className="acct">
+    <PageShell app={session.status === "signed-in"}>
+      <main id="main" tabIndex={-1} className="acct">
         {session.status === "signed-in" ? <AccountNav /> : null}
         <div className="acct__main acct__main--help">
           <h1 className="acct__title">Help</h1>

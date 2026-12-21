@@ -1,6 +1,6 @@
 import { Background, Controls, ReactFlow, ReactFlowProvider, useNodesState, useReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { diagramAddress, stripReturn } from "../../lib/nav.js";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
@@ -14,7 +14,8 @@ import { loadAllFiles } from "../../pages/RepositoryPage.jsx";
 import ReferencePicker from "../tours/ReferencePicker.jsx";
 import useLayerImages from "../../hooks/useLayerImages.js";
 import { EASE_CHOICES, MOTION_CHOICES } from "../../lib/motion.js";
-import { DRIFT_CHOICES, addImageLayer, addShapeLayer, addTextLayer, driftChoiceOf, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerTimes, setSceneLength, stackingOf, updateLayer, SHAPE_LABELS } from "../../lib/layers.js";
+import { DRIFT_CHOICES, addBlockLayer, addImageLayer, addShapeLayer, addTextLayer, driftChoiceOf, imageAssets, moveLayer, removeLayer, reorderLayer, resizeLayer, setLayerAnimation, setLayerHeat, setLayerTimes, setSceneLength, stackingOf, updateBlock, updateLayer, SHAPE_LABELS } from "../../lib/layers.js";
+import { nextBoxSpot } from "../../lib/stageGeometry.js";
 import { altFromName, checkPicture, uploadPicture } from "../../lib/pictures.js";
 import { deleteRecording, playableRecording } from "../../lib/recordings.js";
 import { formatClock } from "../../lib/recorder.js";
@@ -26,14 +27,18 @@ import { SAMPLE_DIAGRAM_NAME, sampleDiagram } from "../../lib/sampleDiagram.js";
 import { LAYER_FILLS, LAYER_SHAPES } from "../../../../shared/tour-schema.js";
 import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
+// The scene drawn by Remotion, as the video draws it. Loaded on its own: the Remotion player is large and only this view needs it.
+const RemotionStage = lazy(() => import("./RemotionStage.jsx"));
 import StageRecorder from "./StageRecorder.jsx";
 import SecondsInput from "./SecondsInput.jsx";
 import ModalPanel from "./ModalPanel.jsx";
+import { BlockFields, HeatFields } from "./BlockFields.jsx";
 
 // React Flow reads a plain number as pixels (0.3 meant no margin at all), so the margin is a percentage of the canvas.
 const FIT_PADDING = "12%";
 const wrap = (diagram) => ({ diagram, highlights: [] });
 const NONE = "none"; // not a diagram id: the hook answers "missing" without asking the server
+const NO_SEGMENTS = [];
 
 function useSnapshotFiles(snapshotId, enabled) {
   const [state, setState] = useState({ status: "idle", files: [] });
@@ -51,22 +56,23 @@ function useSnapshotFiles(snapshotId, enabled) {
   return state;
 }
 
-// The stage shows the monitor (what a viewer sees at the playhead) or the editing canvas. The last choice is remembered;
-// without one, a recorded scene opens on the monitor and a scene with nothing recorded yet opens on the canvas.
+// The stage shows one of three views. "scene" is the scene as the exported video draws it (Remotion), editable in place, and it is
+// what opens first. "preview" is the monitor with the presenter's camera, which the export does not draw. "edit" is the diagram canvas,
+// for wiring boxes together. The last choice is remembered.
 const MONITOR_KEY = "snow.studio.monitor";
 const storedView = () => {
   try {
     const value = window.localStorage.getItem(MONITOR_KEY);
-    return value === "edit" || value === "preview" ? value : null;
+    return value === "edit" || value === "preview" || value === "scene" ? value : null;
   } catch {
     return null;
   }
 };
 
-function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled, autoRecord = null, onAutoRecord, onTogglePlay = null, onPlayAll = null }) {
+function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, ms, playing, sharedWith = 0, onLive, segments, playheadMs, onAssign, onHighlight, onScene, disabled, look = { title: "", sceneCount: 1 }, autoRecord = null, onAutoRecord, onTogglePlay = null, onPlayAll = null }) {
   const [recordingOpen, setRecordingOpen] = useState(false);
   const [chosenView, setChosenView] = useState(storedView);
-  const view = chosenView ?? (scene?.recording ? "preview" : "edit");
+  const view = chosenView ?? "scene";
   const chooseView = (next) => {
     setChosenView(next);
     try {
@@ -76,6 +82,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     }
   };
   const editing = view === "edit";
+  const sceneView = view === "scene";
   // The camera frame is styling kept with the scene (the scene's own layout, or the tour's). Dragging it merges into one undo step.
   const setLayout = (next, group = `face:${scene?.key}`) => onScene((current) => ({ ...current, presenter: next }), group);
   const hasFace = scene?.recording?.kind === "video";
@@ -247,6 +254,15 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     if (made.keys.length) setSelected({ kind: "layer", key: made.keys[0] });
     else setMessage(made.reason ?? "");
   }
+  function addBlock(kind) {
+    let made = { key: null };
+    onScene((current) => {
+      made = addBlockLayer(current, kind);
+      return made.scene;
+    });
+    if (made.key) setSelected({ kind: "layer", key: made.key });
+    else setMessage(made.reason);
+  }
   function addShape(shape) {
     let made = { key: null };
     onScene((current) => {
@@ -292,6 +308,11 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     setJustAdded(made.key);
   }
   function addInMiddle() {
+    // On the Remotion scene there is no canvas to ask for the middle of: a new box goes under the lowest one.
+    if (sceneView) {
+      const spot = nextBoxSpot(content);
+      return addAt(spot.x, spot.y);
+    }
     const box = viewport.current?.getBoundingClientRect();
     const spot = box ? flow.screenToFlowPosition({ x: box.left + box.width / 2, y: box.top + box.height / 2 }) : { x: 120, y: 120 };
     addAt(spot.x - 60, spot.y - 20);
@@ -370,15 +391,21 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const words = line ? wordsOfSegment(line) : [];
   const spoken = activeWordIndex(words, ms ?? 0);
   const others = library.diagrams.filter((item) => item.id !== diagramId);
+  // The Remotion scene needs something to draw: the diagram once it has loaded, or a scene that is only pictures, text and cards.
+  const showScene = Boolean(content) || (!diagramId && ((scene.layers ?? []).length > 0 || (scene.code ?? []).length > 0));
+  const sceneSegments = useMemo(() => segments?.get?.(scene.recording?.id) ?? NO_SEGMENTS, [segments, scene.recording?.id]);
 
   return (
     <div className="stage" data-testid="studio-stage" onKeyDown={onKeyDown}>
       <div className="stage-tools" role="toolbar" aria-label="Diagram tools">
         <div className="stage-mode" role="group" aria-label="Stage view">
-          <button type="button" aria-pressed={!editing} onClick={() => chooseView("preview")} title="What a viewer sees at the playhead">
+          <button type="button" aria-pressed={sceneView} onClick={() => chooseView("scene")} title="The scene exactly as the video draws it. Click anything to change it, drag to move it.">
+            Scene
+          </button>
+          <button type="button" aria-pressed={view === "preview"} onClick={() => chooseView("preview")} title="What a viewer sees at the playhead, with the presenter's camera">
             Preview
           </button>
-          <button type="button" aria-pressed={editing} onClick={() => chooseView("edit")} title="Change the diagram, text and pictures">
+          <button type="button" aria-pressed={editing} onClick={() => chooseView("edit")} title="The diagram canvas: connect boxes and arrange them">
             Edit
           </button>
         </div>
@@ -386,8 +413,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" /></svg>
           Record
         </button>
-        {!editing && hasFace ? <CameraControls layout={layout} onChange={(next) => setLayout(next, `camera:${scene.key}`)} disabled={conflict} opens="down" /> : null}
-        {content && editing ? (
+        {view === "preview" && hasFace ? <CameraControls layout={layout} onChange={(next) => setLayout(next, `camera:${scene.key}`)} disabled={conflict} opens="down" /> : null}
+        {content && (editing || sceneView) ? (
           <>
           <button type="button" className="studio-btn studio-btn--primary studio-btn--small" onClick={addInMiddle} disabled={full || conflict} aria-label="Add a node" title="Add a node. You can also double-click the canvas.">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>
@@ -429,8 +456,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 6V4h14v2M12 4v16M9 20h6" /></svg>
           <span className="stage-btn-text">Text</span>
         </button>
-        <select className="stage-template" value="" onChange={(event) => { const value = event.target.value; if (value.startsWith("shape:")) addShape(value.slice(6)); else if (value) addTemplate(value); event.target.value = ""; }} disabled={conflict} aria-label="Add a template or a shape" title="Add a ready-made layout, or a plain box or oval, to this scene">
+        <select className="stage-template" value="" onChange={(event) => { const value = event.target.value; if (value.startsWith("shape:")) addShape(value.slice(6)); else if (value.startsWith("block:")) addBlock(value.slice(6)); else if (value) addTemplate(value); event.target.value = ""; }} disabled={conflict} aria-label="Add a template or a shape" title="Add a ready-made layout, a result card, step cards, figures, or a plain box or oval, to this scene">
           <option value="">Template</option>
+          <optgroup label="Cards">
+            <option value="block:result">Result card</option>
+            <option value="block:steps">Step cards</option>
+            <option value="block:stats">Figures</option>
+          </optgroup>
           <optgroup label="Shapes">
             <option value="shape:rect">Box</option>
             <option value="shape:ellipse">Oval</option>
@@ -456,8 +488,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
         <input ref={replaceInput} type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden aria-label="Choose a picture to replace this one" onChange={(event) => { if (event.target.files[0]) replacePicture(event.target.files[0]); event.target.value = ""; }} />
       </div>
 
-      {editing && (content || layer) ? (
-        <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : layer.kind === "shape" ? "Shape" : "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
+      {(editing || sceneView) && (content || layer) ? (
+        <div className="stage-inspector" role="region" aria-label={layer ? (layer.kind === "image" ? "Picture" : layer.kind === "shape" ? "Shape" : BLOCK_NAMES[layer.kind] ?? "Text") : node ? `Node ${node.label}` : edge ? "Connection" : "Diagram"} data-kind={layer ? "layer" : node ? "node" : edge ? "edge" : "diagram"}>
           {layer || node || edge ? (
             <button type="button" className="stage-inspector__close" onClick={() => setSelected(null)} aria-label="Close the properties" title="Close (Escape)">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -466,10 +498,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           {layer ? (
             <>
               {layer.kind === "image" ? (
+                <>
                 <label className="stage-field">
                   <span>Description</span>
                   <input type="text" value={layer.alt ?? ""} maxLength={200} placeholder="What the picture shows" onChange={(event) => onScene((current) => updateLayer(current, layer.key, { alt: event.target.value }), `layer-alt:${layer.key}`)} autoComplete="off" disabled={conflict} aria-label="Picture description" />
                 </label>
+                <HeatFields layer={layer} disabled={conflict} onHeat={(heat) => onScene((current) => setLayerHeat(current, layer.key, heat), `heat:${layer.key}`)} />
+                </>
               ) : layer.kind === "shape" ? (
                 <>
                   <label className="stage-field">
@@ -489,6 +524,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                     <input type="range" min="100" max="10000" step="100" value={layer.h} onChange={(event) => onScene((current) => updateLayer(current, layer.key, { h: Number(event.target.value) }), `layer-h:${layer.key}`)} aria-label="Height" disabled={conflict} />
                   </label>
                 </>
+              ) : BLOCK_KINDS.includes(layer.kind) ? (
+                <BlockFields layer={layer} disabled={conflict} onChange={(patch, group) => onScene((current) => updateBlock(current, layer.key, patch), group)} />
               ) : (
                 <>
                   <label className="stage-field">
@@ -501,6 +538,10 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                       <option value="plain">Plain</option>
                       <option value="card">Card</option>
                       <option value="pill">Pill</option>
+                      <option value="display">Title serif</option>
+                      <option value="glass">Glass</option>
+                      <option value="hud">Small label</option>
+                      <option value="numeral">Giant number</option>
                     </select>
                   </label>
                   <label className="stage-field">
@@ -617,7 +658,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                 </button>
                 <span className="stage-field__note" data-testid="layer-position">{stacking.behind ? "Behind the diagram" : "In front of the diagram"}</span>
                 <button type="button" className="studio-btn studio-btn--small studio-btn--danger" onClick={() => { onScene((current) => removeLayer(current, layer.key)); setSelected(null); }} disabled={conflict}>
-                  Delete {layer.kind === "image" ? "picture" : layer.kind === "shape" ? "shape" : "text"}
+                  Delete {layer.kind === "image" ? "picture" : layer.kind === "shape" ? "shape" : BLOCK_NAMES[layer.kind]?.toLowerCase() ?? "text"}
                 </button>
               </div>
             </>
@@ -717,9 +758,30 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
       ) : null}
 
       <div className="stage__viewport" ref={viewport} onDoubleClick={editing ? onDoubleClick : undefined} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
-        {!editing ? (
+        {sceneView && showScene ? (
+          <Suspense fallback={<p className="stage__empty" role="status">Loading the scene…</p>}>
+            <RemotionStage
+              scene={scene}
+              diagram={content}
+              urls={urls}
+              segments={sceneSegments}
+              look={look}
+              sceneNumber={index + 1}
+              ms={ms}
+              playing={Boolean(playing)}
+              interactive={!playing}
+              selected={selected}
+              onSelect={setSelected}
+              onMoveLayer={(key, x, y) => onScene((current) => moveLayer(current, key, x, y), `layer-move:${key}`)}
+              onResizeLayer={(key, w) => onScene((current) => resizeLayer(current, key, w), `layer-size:${key}`)}
+              onMoveNode={(key, x, y) => change((current) => moveNode(current, key, x, y), `node-move:${key}`)}
+              onAddNode={(spot) => addAt(spot.x - 60, spot.y - 20)}
+              disabled={conflict}
+            />
+          </Suspense>
+        ) : view === "preview" ? (
           <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} onTogglePlay={onTogglePlay} onPlayAll={onPlayAll} />
-        ) : content ? (
+        ) : editing && content ? (
           <>
           <ReactFlow
             nodes={flowNodes}
@@ -850,7 +912,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           onResize={(key, w) => onScene((current) => resizeLayer(current, key, w), `layer-size:${key}`)}
         />
         ) : null}
-        {words.length > 0 ? (
+        {words.length > 0 && !sceneView ? (
           <p className="player__caption stage__caption" data-testid="stage-caption" aria-hidden="true">
             {words.map((word, i) => (
               <span key={`${word.start}-${i}`} className="cap-word" data-active={i === spoken ? "true" : "false"}>
@@ -903,6 +965,9 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   );
 }
 
+// The designed blocks a plan makes. They are drawn by the video and edited by making the plan again, not here.
+const BLOCK_KINDS = ["result", "steps", "stats"];
+const BLOCK_NAMES = { result: "Result card", steps: "Step cards", stats: "Figures" };
 export default function StageWorkspace(props) {
   if (!props.scene) {
     return (

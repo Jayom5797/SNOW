@@ -3,6 +3,7 @@ import { COLORS, FONT, MONO } from "./theme";
 import { useColors } from "./palette";
 import type { Diagram, DiagramNode, Highlight } from "./types";
 import { activeHighlight } from "./viewer";
+import { useEditing } from "./editing";
 
 // The tour's diagram, as a still-life of boxes and arrows. It follows the viewer's rules (frontend/src/components/tours/CodeNode.jsx):
 // a box shows its name and under it the first code reference, connections run left to right, and while the narration points at
@@ -39,12 +40,12 @@ function wrap(text: string, maxChars: number): string[] {
 
 type Box = { node: DiagramNode; x: number; y: number; w: number; h: number; lines: string[]; code: string };
 
-function layout(diagram: Diagram): { boxes: Map<string, Box>; bounds: { x: number; y: number; w: number; h: number } } {
+function layout(diagram: Diagram, clean: boolean): { boxes: Map<string, Box>; bounds: { x: number; y: number; w: number; h: number } } {
   const boxes = new Map<string, Box>();
   for (const node of diagram.nodes) {
     const lines = wrap(node.label, Math.floor((MAX_W - 28) / CHAR_W)).slice(0, 3);
     const longest = Math.max(...lines.map((line) => line.length));
-    const code = refText(node);
+    const code = clean ? "" : refText(node);
     const w = Math.min(MAX_W, Math.max(MIN_W, Math.ceil(Math.max(longest * CHAR_W, code.length * 6.8) + 28)));
     const h = 17 + lines.length * LINE_H + (code ? 15 : 0);
     boxes.set(node.key, { node, x: node.x, y: node.y, w, h, lines, code });
@@ -83,21 +84,26 @@ const backOut = (t: number) => {
   return 1 + c3 * Math.pow(t - 1, 3) + c1 * Math.pow(t - 1, 2);
 };
 
-type Props = { diagram: Diagram; highlights: Highlight[]; ms: number; width: number; height: number; zoom?: number; intro?: boolean; glow?: boolean };
+type Props = { diagram: Diagram; highlights: Highlight[]; ms: number; width: number; height: number; zoom?: number; intro?: boolean; glow?: boolean; clean?: boolean };
 
-export const DiagramView: React.FC<Props> = ({ diagram, highlights, ms, width, height, zoom = 1, intro = true, glow = false }) => {
+export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, width, height, zoom = 1, intro: wantsIntro = true, glow = false, clean = false }) => {
   const c = useColors();
-  const { boxes, bounds } = useMemo(() => layout(diagram), [diagram]);
+  // In the editor, a settled scene shows the whole diagram at once with nothing dimmed, so every box can be pointed at.
+  const editor = useEditing();
+  const settled = Boolean(editor?.settled);
+  const highlights = settled ? [] : given;
+  const intro = wantsIntro && !settled;
+  const { boxes, bounds } = useMemo(() => layout(diagram, clean), [diagram, clean]);
   // The order the boxes arrive in: left to right, then top to bottom.
   const delays = useMemo(() => new Map([...diagram.nodes].sort((a, b) => a.x - b.x || a.y - b.y).map((node, i) => [node.key, i * NODE_STAGGER_MS])), [diagram]);
   if (diagram.nodes.length === 0) return null;
   // Fit the diagram into the stage with a margin, like the viewer's fitView, but never blow a small one up past 3.2 times.
-  const pad = 0.14;
+  const pad = 0.07;
   const scale = Math.min(((width * (1 - 2 * pad)) / bounds.w) * 1, (height * (1 - 2 * pad)) / bounds.h, 3.2) * zoom;
   const tx = (width - bounds.w * scale) / 2 - bounds.x * scale;
   const ty = (height - bounds.h * scale) / 2 - bounds.y * scale;
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} style={{ position: "absolute", inset: 0, fontFamily: FONT }} role="img" aria-label={`Diagram: ${diagram.nodes.map((n) => n.label).join(", ")}`}>
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} {...(editor ? { "data-diagram-fit": `${scale} ${tx} ${ty}` } : {})} style={{ position: "absolute", inset: 0, fontFamily: FONT }} role="img" aria-label={`Diagram: ${diagram.nodes.map((n) => n.label).join(", ")}`}>
       <defs>
         <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
           <feGaussianBlur stdDeviation="7" />
@@ -143,7 +149,7 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights, ms, width, h
           const cx = box.x + box.w / 2;
           const cy = box.y + box.h / 2;
           return (
-            <g key={box.node.key} opacity={lit * clamp01(age * 1.8)} transform={age < 1 ? `translate(${cx} ${cy + (1 - age) * 18}) scale(${0.86 + 0.14 * pop}) translate(${-cx} ${-cy})` : undefined}>
+            <g key={box.node.key} {...(editor ? { "data-node-key": box.node.key } : {})} opacity={lit * clamp01(age * 1.8)} transform={age < 1 ? `translate(${cx} ${cy + (1 - age) * 18}) scale(${0.86 + 0.14 * pop}) translate(${-cx} ${-cy})` : undefined}>
               {glow && on ? <rect x={box.x - 2} y={box.y - 2} width={box.w + 4} height={box.h + 4} rx={10} fill="none" stroke={c.flame} strokeWidth={5} opacity={0.85} filter="url(#glow)" /> : null}
               {on ? <rect x={box.x - 4} y={box.y - 4} width={box.w + 8} height={box.h + 8} rx={11} fill="none" stroke={c.flame} strokeOpacity={0.35} strokeWidth={6} /> : null}
               <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={8} fill="#1b1a18" stroke={on ? c.flame : "#ece4d440"} strokeWidth={on ? 2 : 1} />

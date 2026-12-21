@@ -18,7 +18,7 @@ function useScrolledFlag() {
   }, []);
 }
 
-export default function Header() {
+export default function Header({ variant = "site" }) {
   useScrolledFlag();
   return (
     <header className="sticky top-0 z-50 isolate overflow-x-clip">
@@ -39,18 +39,22 @@ export default function Header() {
           <Link to={{ pathname: "/", hash: "#docs" }} className="nav-link">
             Docs
           </Link>
-          <Link to="/help" className="nav-link">
-            Help
-          </Link>
+          {variant === "site" ? (
+            <Link to="/help" className="nav-link">
+              Help
+            </Link>
+          ) : null}
           <AccountButton />
-          <a
-            href="https://github.com/Utsav-Singh-35/SNOW"
-            target="_blank"
-            rel="noreferrer"
-            className="btn-sm button-cream header-github ml-2 whitespace-nowrap"
-          >
-            <span className="relative">View on GitHub</span>
-          </a>
+          {variant === "site" ? (
+            <a
+              href="https://github.com/Utsav-Singh-35/SNOW"
+              target="_blank"
+              rel="noreferrer"
+              className="btn-sm button-cream header-github ml-2 whitespace-nowrap"
+            >
+              <span className="relative">View on GitHub</span>
+            </a>
+          ) : null}
         </nav>
       </div>
     </header>

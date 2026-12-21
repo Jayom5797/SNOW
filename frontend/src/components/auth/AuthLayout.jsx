@@ -4,7 +4,7 @@ import AuthShowcase from "./AuthShowcase.jsx";
 
 export default function AuthLayout({ title, intro, children, footer, showcase = true }) {
   return (
-    <main className="auth-page">
+    <main id="main" tabIndex={-1} className="auth-page">
       <div className="auth-page__glow" aria-hidden="true" />
       <Link to="/" className="auth-page__brand">
         <BrandMark />

@@ -69,6 +69,40 @@ describe("POST /api/jobs run_agent", () => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "chat", repositoryId, goal: "How does it work?", seconds: 10 });
     expect(r.status).toBe(400);
   });
+  const OUTLINE = { title: "NeuroSight", scenes: [{ layout: "title", seconds: 4, purpose: "Open with the name" }, { layout: "statement", seconds: 5, purpose: "Say what the problem is" }, { layout: "end", seconds: 4, purpose: "Close with the name" }] };
+  it("takes an outline brief as long as a storyboard brief, and no longer", async () => {
+    const long = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "outline", repositoryId, goal: "a".repeat(801) });
+    expect(long.status).toBe(400);
+    expect(long.body.error).toMatch(/Describe the video in 1 to 800 characters/);
+    const fine = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "outline", repositoryId, goal: "a".repeat(700) });
+    expect(fine.body.error ?? "").not.toMatch(/Describe the video/);
+  });
+  it("lets an outline ask for a length, and nothing else may", async () => {
+    const outline = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "outline", repositoryId, goal: "A short video", seconds: 30 });
+    expect(outline.body.error ?? "").not.toMatch(/whole number of seconds/);
+    const scene = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "scene", repositoryId, goal: "A video", outline: OUTLINE, index: 0, seconds: 30 });
+    expect(scene.status).toBe(400);
+    expect(scene.body.error).toMatch(/whole number of seconds/);
+  });
+  it("builds a scene only from an outline, and only a scene that is in it", async () => {
+    const send = (extra) => request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "scene", repositoryId, goal: "A video", ...extra });
+    expect((await send({ index: 0 })).body.error).toMatch(/outline of the video is missing/);
+    expect((await send({ outline: { title: "x", scenes: [] }, index: 0 })).body.error).toMatch(/outline of the video is missing/);
+    expect((await send({ outline: OUTLINE, index: 3 })).body.error).toMatch(/scene that is in the outline/);
+    expect((await send({ outline: OUTLINE, index: -1 })).body.error).toMatch(/scene that is in the outline/);
+    expect((await send({ outline: OUTLINE, index: "0" })).body.error).toMatch(/scene that is in the outline/);
+    const huge = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => ({ ...scene, purpose: "p".repeat(9000) })) };
+    // Refused either by the server's own body limit or by the outline size check; both are a refusal.
+    const refused = await send({ outline: huge, index: 0 });
+    expect(refused.status).toBeGreaterThanOrEqual(400);
+    expect(refused.status).toBeLessThan(500);
+    expect((await send({ outline: OUTLINE, index: 0 })).body.error ?? "").not.toMatch(/outline|scene that is in/);
+  });
+  it("refuses an outline sent with any other kind of run", async () => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "A video", outline: OUTLINE, index: 0 });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/only sent to build a scene/);
+  });
   it("lets a storyboard ask for 10 seconds (the request goes on to the database)", async () => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "A short video", seconds: 10 });
     expect(r.body.error ?? "").not.toMatch(/whole number of seconds/);

@@ -412,6 +412,7 @@ function Studio({ tourId, sceneKey }) {
   return (
     <div className="studio-app" data-mode={inScene ? "scene" : "tour"} data-drawer={drawer ?? "none"}>
       <header className="studio-top">
+        <h1 className="visually-hidden">{`${draft.tour?.title ?? "Tour"}, in the studio`}</h1>
         <Link to={cameFrom ?? "/tours"} className="studio-icon-btn" aria-label={cameFrom ? returnLabel(cameFrom) : "Back to your tours"} title={cameFrom ? returnLabel(cameFrom) : "Your tours"} data-testid="studio-back">
           <Icon><path d="M15 5l-7 7 7 7" /></Icon>
         </Link>
@@ -446,7 +447,7 @@ function Studio({ tourId, sceneKey }) {
           <Icon><path d="M7 4.5v15l12-7.5z" /></Icon>
           <span>Preview</span>
         </Link>
-        <button type="button" className="studio-btn" onClick={() => setExportOpen(true)} data-testid="studio-export" aria-haspopup="dialog">
+        <button type="button" className="studio-btn" onClick={() => setExportOpen(true)} data-testid="studio-export" aria-haspopup="dialog" aria-label="Export">
           <Icon><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" /></Icon>
           <span>Export</span>
         </button>
@@ -579,7 +580,7 @@ function Studio({ tourId, sceneKey }) {
           )}
         </aside>
 
-        <main className="studio-center">
+        <main id="main" tabIndex={-1} className="studio-center">
           {inScene ? (
             <div className="studio-center__scroll">
               <SceneWorkflow tourId={tourId} sceneKey={sceneKey} draft={draft} library={library} />
@@ -607,6 +608,7 @@ function Studio({ tourId, sceneKey }) {
                 repositoryId={tour.repository_id}
                 library={library}
                 layout={presenterFor(content, selected)}
+                look={{ title: tour.title ?? "", fx: content?.fx, captionStyle: content?.caption_style ?? "plain", sceneCount: scenes.length }}
                 playing={playback.sceneKey === selected?.key && playback.playing}
                 onLive={setLive}
                 onTogglePlay={() => transport.current?.toggle?.()}
@@ -633,7 +635,8 @@ function Studio({ tourId, sceneKey }) {
         {!inScene ? (
           <aside className="studio-right" aria-label="Suggestions and publishing" data-open={drawer === "right"}>
             <ColumnHandle column={dockColumn} side="left" label="Resize the right panel. Arrow keys change its width, Home resets it." direction={-1} />
-            <div className="studio-tabs" role="tablist">
+            <div className="studio-tabs">
+              <div className="studio-tabs__list" role="tablist" aria-label="Side panel">
               <button type="button" role="tab" id="tab-steps" aria-selected={rightTab === "steps"} aria-controls="panel-right" onClick={() => setRightTab("steps")}>
                 Next steps
               </button>
@@ -646,6 +649,7 @@ function Studio({ tourId, sceneKey }) {
               <button type="button" role="tab" id="tab-notes" aria-selected={rightTab === "notes"} aria-controls="panel-right" onClick={() => setRightTab("notes")}>
                 {openCount(feedback.pins) > 0 ? `Notes (${openCount(feedback.pins)})` : "Notes"}
               </button>
+              </div>
               <button type="button" className="studio-tabs__fold" onClick={() => toggleDock(false)} aria-label="Hide the side panel" title="Hide the side panel">
                 <Icon><path d="M9 6l6 6-6 6" /></Icon>
               </button>
@@ -682,7 +686,7 @@ function Studio({ tourId, sceneKey }) {
           <button type="button" className="studio-timeline__fold" onClick={toggleTimeline} aria-expanded={!timelineMin} aria-label={timelineMin ? "Show the timeline tracks" : "Minimize the timeline"} title={timelineMin ? "Show the tracks" : "Minimize the timeline"}>
             <Icon><path d={timelineMin ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6"} /></Icon>
           </button>
-          <div className="studio-timeline__resize" role="separator" aria-orientation="horizontal" aria-label="Resize the timeline. Use the up and down arrow keys." tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
+          <div className="studio-timeline__resize" role="separator" aria-orientation="horizontal" aria-valuenow={timelineHeight} aria-valuemin={MIN_TIMELINE} aria-valuemax={MAX_TIMELINE} aria-valuetext={`Timeline ${timelineHeight} pixels high`} aria-label="Resize the timeline. Use the up and down arrow keys." tabIndex={0} onPointerDown={startResize} onKeyDown={resizeKey} />
           <TourTimeline scenes={scenes} edit={draft.edit} disabled={conflict} selectedKey={selected?.key ?? null} onSelect={setSelectedKey} diagrams={library.diagrams} extra={extra} onPlayback={onPlayback} live={live} transportRef={transport} />
         </section>
       ) : null}

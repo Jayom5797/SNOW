@@ -49,8 +49,11 @@
     "/tours/:id/scenes/:key": { "to": "/index.html" },
     "/t/:slug": { "to": "/index.html" },
     "/agent-runs/:jobId": { "to": "/index.html" },
+    "/create": { "to": "/index.html" },
+    "/create/:jobId": { "to": "/index.html" },
     "/make": { "to": "/index.html" },
     "/make/:jobId": { "to": "/index.html" },
+    "/library": { "to": "/index.html" },
     "/diagrams": { "to": "/index.html" },
     "/diagrams/:id": { "to": "/index.html" }
   },

@@ -85,7 +85,7 @@ describe("validateDiagramProposal", () => {
   });
 
   it("rejects edges to nodes that don't exist, to themselves, or repeated", () => {
-    expect(problemsOf({ ...good(), edges: [{ from: "api", to: "ghost" }] })).toMatch(/must both be node ids you listed/);
+    expect(problemsOf({ ...good(), edges: [{ from: "api", to: "ghost" }] })).toMatch(/"ghost" is not a node you listed/);
     expect(problemsOf({ ...good(), edges: [{ from: "api", to: "api" }] })).toMatch(/can't connect to itself/);
     expect(problemsOf({ ...good(), edges: [{ from: "api", to: "cleaner" }, { from: "api", to: "cleaner" }] })).toMatch(/listed twice/);
   });

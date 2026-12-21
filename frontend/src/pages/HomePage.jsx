@@ -31,7 +31,7 @@ export default function HomePage() {
     <div className="flex min-h-dvh flex-col font-sans">
       <Header />
       <div className="flex-1 overflow-x-clip">
-        <main
+        <main id="main" tabIndex={-1}
           data-sky="true"
           className="relative -mt-16 flex min-h-dvh flex-col items-center overflow-hidden pt-16"
         >

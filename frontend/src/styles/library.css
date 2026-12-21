@@ -1,0 +1,57 @@
+/* The Library uses the other pages' own classes (acct-panel, home-section, tour-list, tour-row, auth-field). Only what they do not have is here:
+   the filter row, the tag chips and the four kind cards, drawn with the same colours, borders and radii as the Dashboard's cards. */
+.lib-filters { display: grid; grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); gap: 16px; margin-top: 4px; }
+.lib-filters .auth-field { margin: 0; }
+.lib-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 18px; }
+.lib-tags__label { margin-right: 4px; color: var(--color-muted); font-size: 14px; }
+.lib-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 14px;
+  border: 1px solid var(--color-line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-text);
+  font: inherit;
+  font-size: 14px;
+  cursor: pointer;
+}
+.lib-chip:hover { background: var(--color-raise); }
+.lib-chip[aria-pressed="true"] { border-color: var(--color-flame); background: var(--color-raise); }
+.lib-chip__count { color: var(--color-muted); font-size: 13px; font-variant-numeric: tabular-nums; }
+.lib-clear { margin: 14px 0 0; }
+.lib-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 14px; margin: 0; padding: 0; list-style: none; }
+.lib-kind {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  grid-template-areas: "icon name" "icon count";
+  align-items: center;
+  column-gap: 14px;
+  width: 100%;
+  min-height: 44px;
+  padding: 16px;
+  border: 1px solid var(--color-line);
+  border-radius: 12px;
+  background: var(--color-panel);
+  color: var(--color-text);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.lib-kind:hover:not(:disabled) { background: var(--color-raise); }
+.lib-kind[aria-pressed="true"] { border-color: var(--color-flame); background: var(--color-raise); }
+.lib-kind:disabled { color: var(--color-muted); cursor: default; }
+.lib-kind__icon { grid-area: icon; display: grid; place-items: center; width: 44px; height: 44px; border: 1px solid var(--color-line); border-radius: 10px; color: var(--color-muted); }
+.lib-kind[aria-pressed="true"] .lib-kind__icon { color: var(--color-flame); }
+.lib-kind__icon svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.lib-kind__name { grid-area: name; font-size: 17px; font-weight: 600; }
+.lib-kind__count { grid-area: count; color: var(--color-muted); font-size: 13px; }
+.lib-when { color: var(--color-muted); font-size: 13px; white-space: nowrap; }
+.lib-plain { color: var(--color-text); font-size: 16px; font-weight: 600; }
+.lib-more { margin: 14px 0 0; color: var(--color-muted); font-size: 14px; }
+@media (max-width: 760px) {
+  .lib-filters { grid-template-columns: 1fr; }
+  .lib-kinds { grid-template-columns: 1fr; }
+}

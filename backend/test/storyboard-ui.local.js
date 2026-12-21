@@ -83,6 +83,7 @@ try {
   const bad = must(await service.from("agent_suggestions").insert({ run_id: agentRun.id, owner_id: user.id, target: "scene", title: broken.title, proposal: broken }).select("id").single(), "broken suggestion");
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 1200 } });
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
@@ -115,7 +116,7 @@ try {
   check("A scene shows what the presenter is to say", /says\s+the upload returns at once/i.test(await first.innerText()));
   check("Each scene says its kind, its length and its words", /1\. Title/.test(await first.innerText()) && /8 s/.test(await first.innerText()) && /The API answers at once/.test(await first.innerText()));
   check("A diagram scene draws its diagram and lists the code lines it cites", (await first.locator('[data-layout="diagram"] .react-flow__node').count()) === 2 && /app\/main\.py 3-5/.test(await first.innerText()));
-  check("A scene's words are drawn on a small stage, as the player will draw them", (await first.locator('[data-layout="title"] .layer').count()) === 2);
+  check("A scene's words are drawn on a small stage, as the player will draw them", (await first.locator('[data-layout="title"] .layer').count()) >= 2 && /Report maker/.test(await first.locator('[data-layout="title"]').innerText()));
   check("A plan that fails the checks can't be accepted", await page.getByTestId("suggestion").nth(1).getByRole("button", { name: "Make this a tour" }).isDisabled());
 
   // Accepting it ------------------------------------------------------------------------------------------------------------
@@ -130,7 +131,7 @@ try {
   const diagrams = must(await service.from("diagrams").select("id,name,snapshot_id,content").eq("repository_id", repo.id), "diagrams");
   check("One diagram was added, pinned to the import the helper read", diagrams.length === 1 && diagrams[0].snapshot_id === snap.id && diagrams[0].name === "Upload to report" && diagrams[0].content.nodes.length === 2);
   check("The diagram scene points at it and the others at nothing", scenes[2].diagram_id === diagrams[0].id && [0, 1, 3].every((i) => scenes[i].diagram_id === null));
-  check("The words became text layers, centered for the title", scenes[0].layers.length === 2 && scenes[0].layers.every((layer) => layer.kind === "text" && layer.align === "center") && scenes[1].layers.length === 3);
+  check("The words became text layers, centered for the title", scenes[0].layers.filter((layer) => layer.kind === "text").length === 2 && scenes[0].layers.filter((layer) => layer.kind === "text").every((layer) => layer.align === "center") && scenes[0].layers.every((layer) => layer.kind === "text" || layer.kind === "shape") && scenes[1].layers.filter((layer) => layer.kind === "text").length >= 3);
   const marked = must(await service.from("agent_suggestions").select("status").eq("id", good.id).single(), "suggestion");
   check("The narration became the scene's script", scenes[1].notes === "The upload returns at once, and the cleaning happens in the background." && scenes[0].notes === "");
   check("The suggestion is marked accepted", marked.status === "accepted");
@@ -138,7 +139,7 @@ try {
   // The result works as a tour -----------------------------------------------------------------------------------------
   await first.getByRole("link", { name: "Open the tour" }).click();
   await page.getByTestId("studio-stage").waitFor();
-  check("The tour opens in the studio with its first card on the stage", (await page.locator("[data-testid=studio-stage] .layer").count()) === 2);
+  check("The tour opens in the studio with its first card on the stage", (await page.locator("[data-testid=studio-stage] .layer").count()) >= 2 && /Report maker/.test(await page.getByTestId("studio-stage").innerText()));
   await page.goto(`${APP}/tours/${tours[0].id}/preview?chapters=1`);
   await page.getByTestId("player").waitFor();
   check("The preview starts on the title scene and says nothing about a missing diagram", (await page.getByTestId("scene-announce").innerText()) === "Scene 1 of 4: Report maker" && (await page.getByText("This diagram has no nodes yet.").count()) === 0);

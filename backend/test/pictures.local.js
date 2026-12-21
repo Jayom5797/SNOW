@@ -92,6 +92,7 @@ try {
   const withLogo = await seedRun(storyboard("assets/logo.png"));
   const withMissing = await seedRun(storyboard("assets/does-not-exist.png"));
   const context = await browser.newContext({ viewport: { width: 1280, height: 1200 } });
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
@@ -117,7 +118,7 @@ try {
   const draft = must(await service.from("tour_drafts").select("content").eq("tour_id", tourId).single(), "draft").content;
   const layer = draft.scenes[1].layers.find((item) => item.kind === "image");
   check("The tour's picture scene has an image layer", Boolean(layer) && /^[0-9a-f-]{36}$/.test(layer.asset), JSON.stringify(layer));
-  check("The image layer is centred and has a description", layer.x === 2500 && layer.w === 5000 && /logo\.png/.test(layer.alt));
+  check("The image layer is centred and has a description", layer.x * 2 + layer.w === 10000 && layer.w >= 5000 && /logo\.png/.test(layer.alt));
   const row = must(await service.from("recordings").select("kind,mime,status,size_bytes,duration_ms,owner_id,tour_id").eq("id", layer.asset).single(), "recording");
   check("The copy is a ready picture owned by the creator, in that tour", row.kind === "image" && row.mime === "image/png" && row.status === "ready" && row.size_bytes === PNG.length && row.duration_ms === 0 && row.owner_id === user.id && row.tour_id === tourId);
   const stored = readFileSync(join(STORAGE, "recordings", user.id, layer.asset));

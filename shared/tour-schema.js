@@ -238,7 +238,16 @@ function checkPresenter(value, path, errors) {
   }
   if (typeof value.mirror !== "boolean") errors.push({ path: `${path}.mirror`, message: "Mirror must be true or false." });
 }
-export const LAYER_KINDS = ["image", "text", "shape"];
+export const LAYER_KINDS = ["image", "text", "shape", "result", "steps", "stats"];
+// Three designed blocks for a scene, drawn by the video (the exported MP4 and the Video view). The classic stage shows a placeholder.
+//   result  a result card: a heading, an optional badge, up to 6 rows each with a bar and a figure, an optional note
+//   steps   numbered step cards in a grid, each with a label and an optional detail
+//   stats   a row of up to 4 big figures, each with a label
+// Figures are text ("96.75%"), never computed here. A row's `value` (0 to 100) only sets how long its bar is.
+export const LAYER_CARD_LIMITS = { heading: 60, badge: 24, label: 40, figure: 12, detail: 80, note: 120, maxRows: 6, minSteps: 2, maxSteps: 8, maxStats: 4, minColumns: 2, maxColumns: 4 };
+// A heat overlay on a picture: a soft hot spot at (x, y) with radius r, all percent of the picture. It is an ILLUSTRATION of where a
+// model might look. The video draws a small "illustrative" tag on it, so it is never taken for a real Grad-CAM from a real run.
+export const HEAT_LIMITS = { minRadius: 5, maxRadius: 50, maxDelayMs: 60000 };
 // A shape is a plain filled box or oval, for a band behind a title, a highlight block or a divider. Colours are names from the
 // product palette, never CSS, so a tour cannot carry a colour the design does not have. `h` is a tenth of a percent of the stage height.
 export const LAYER_SHAPES = ["rect", "ellipse", "triangle", "diamond", "star", "ring"];
@@ -259,12 +268,15 @@ export const CAMERA_LIMITS = { min: 3, max: 40, defaultAmount: 12 };
  *   glow          a soft glow on what the narration points at
  *   leaks         a light streak sweeping across at each change of scene
  *   breathe       a very slow push-in on scenes with no camera move of their own
+ *   clean_boxes   diagram boxes show only their name, not the code they point at (for a video that is not a code walkthrough)
+ *   hud           a monitor frame over every scene: the video's name top left, the scene count top right, a progress line along the bottom
+ *   backdrop depth is a quiet backdrop of a faint grid and two slow glows, cheap to draw (no blur), for videos that are not set in one place
  *   motion_blur   blur on moving things, as a camera shutter would (slows the export)
  *   accent        the colours of highlights, code and shapes (cyan when missing): lantern amber, ghost green, or blood red
  */
-export const FX_BACKDROPS = ["aurora", "grid", "particles", "sea"];
+export const FX_BACKDROPS = ["aurora", "grid", "particles", "sea", "depth"];
 export const FX_ACCENTS = ["lantern", "ghost", "blood"];
-export const FX_FLAGS = ["vignette", "grain", "glow", "leaks", "breathe"];
+export const FX_FLAGS = ["vignette", "grain", "glow", "leaks", "breathe", "clean_boxes", "hud"];
 export const FX_BLUR = ["light", "strong"];
 function checkFx(value, path, errors) {
   if (!isObject(value)) return errors.push({ path, message: "The effects must be an object." });
@@ -276,7 +288,7 @@ function checkFx(value, path, errors) {
 }
 export const CAPTION_STYLES = ["plain", "pop", "karaoke", "bold"];
 export const LAYER_TEXT_SIZES = ["small", "medium", "large"];
-export const LAYER_TEXT_STYLES = ["plain", "card", "pill", "display"];
+export const LAYER_TEXT_STYLES = ["plain", "card", "pill", "display", "glass", "hud", "numeral"];
 export const LAYER_TEXT_ALIGNS = ["left", "center", "right"];
 const LAYER_COMMON = ["key", "kind", "x", "y", "w", "opacity", "start_ms", "end_ms", "behind", "animate"];
 
@@ -305,7 +317,7 @@ function checkLayers(scene, path, errors) {
         if (a.text !== undefined && (layer.kind !== "text" || !MOTION_TEXT_REVEALS.includes(a.text))) errors.push({ path: `${at}.animate.text`, message: `A text reveal is for text layers and is one of: ${MOTION_TEXT_REVEALS.join(", ")}.` });
       }
     }
-    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt"] : layer.kind === "shape" ? [...LAYER_COMMON, "shape", "fill", "h"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
+    checkKeys(layer, layer.kind === "image" ? [...LAYER_COMMON, "asset", "alt", "frame", "heat", "fit_bottom"] : layer.kind === "shape" ? [...LAYER_COMMON, "shape", "fill", "h"] : layer.kind === "result" ? [...LAYER_COMMON, "heading", "badge", "rows", "note"] : layer.kind === "steps" ? [...LAYER_COMMON, "items", "columns"] : layer.kind === "stats" ? [...LAYER_COMMON, "items"] : [...LAYER_COMMON, "text", "size", "style", "align"], at, errors);
     checkKey(layer.key, `${at}.key`, "A layer key", keys, errors);
     for (const [name, min] of [["x", 0], ["y", 0], ["w", 100]]) {
       if (!isInt(layer[name]) || layer[name] < min || layer[name] > 10000) errors.push({ path: `${at}.${name}`, message: `A layer's ${name === "w" ? "width" : name} must be a whole number from ${min} to 10000.` });
@@ -318,7 +330,13 @@ function checkLayers(scene, path, errors) {
     if (isInt(layer.start_ms) && isInt(layer.end_ms) && layer.end_ms <= layer.start_ms) errors.push({ path: at, message: "A layer must end after it starts." });
     if (layer.kind === "image") {
       if (typeof layer.asset !== "string" || !UUID.test(layer.asset)) errors.push({ path: `${at}.asset`, message: "An image layer needs the id of an uploaded image." });
-      if (layer.alt !== undefined) checkText(layer.alt, `${at}.alt`, "The picture's description", { max: TOUR_LIMITS.layerAltLength }, errors);
+      if (layer.frame !== undefined && layer.frame !== false) errors.push({ path: `${at}.frame`, message: "frame can only be false (a picture with no frame, for a logo with a transparent background); leave it out otherwise." });
+  if (layer.alt !== undefined) checkText(layer.alt, `${at}.alt`, "The picture's description", { max: TOUR_LIMITS.layerAltLength }, errors);
+      if (layer.heat !== undefined) checkHeat(layer.heat, `${at}.heat`, errors);
+      // fit_bottom: the picture is shrunk, keeping its proportions, so its bottom edge stays above this line (tenths of a percent of the stage).
+      if (layer.fit_bottom !== undefined && (!isInt(layer.fit_bottom) || layer.fit_bottom < 3000 || layer.fit_bottom > 10000)) errors.push({ path: `${at}.fit_bottom`, message: "fit_bottom must be a whole number from 3000 to 10000." });
+    } else if (layer.kind === "result" || layer.kind === "steps" || layer.kind === "stats") {
+      checkCard(layer, at, errors);
     } else if (layer.kind === "shape") {
       if (!LAYER_SHAPES.includes(layer.shape)) errors.push({ path: `${at}.shape`, message: `The shape must be one of: ${LAYER_SHAPES.join(", ")}.` });
       if (!LAYER_FILLS.includes(layer.fill)) errors.push({ path: `${at}.fill`, message: `The fill must be one of: ${LAYER_FILLS.join(", ")}.` });
@@ -330,6 +348,61 @@ function checkLayers(scene, path, errors) {
       if (layer.align !== undefined && !LAYER_TEXT_ALIGNS.includes(layer.align)) errors.push({ path: `${at}.align`, message: `The text alignment must be one of: ${LAYER_TEXT_ALIGNS.join(", ")}.` });
     }
   });
+}
+function checkHeat(value, path, errors) {
+  if (!isObject(value)) return errors.push({ path, message: "A heat overlay must be an object like { x: 50, y: 40, r: 25 }." });
+  checkKeys(value, ["x", "y", "r", "at_ms"], path, errors);
+  for (const name of ["x", "y"]) if (typeof value[name] !== "number" || !(value[name] >= 0 && value[name] <= 100)) errors.push({ path: `${path}.${name}`, message: `The heat spot's ${name} must be a number from 0 to 100 (percent of the picture).` });
+  if (typeof value.r !== "number" || !(value.r >= HEAT_LIMITS.minRadius && value.r <= HEAT_LIMITS.maxRadius)) errors.push({ path: `${path}.r`, message: `The heat spot's radius must be a number from ${HEAT_LIMITS.minRadius} to ${HEAT_LIMITS.maxRadius} (percent of the picture's width).` });
+  if (value.at_ms !== undefined && (!isInt(value.at_ms) || value.at_ms < 0 || value.at_ms > HEAT_LIMITS.maxDelayMs)) errors.push({ path: `${path}.at_ms`, message: `The heat overlay's start must be a whole number of milliseconds from 0 to ${HEAT_LIMITS.maxDelayMs}.` });
+}
+// The three designed blocks: a result card, step cards, a row of figures.
+function checkCard(layer, at, errors) {
+  const C = LAYER_CARD_LIMITS;
+  const list = (name, min, max) => {
+    const items = layer[name];
+    if (!Array.isArray(items)) {
+      errors.push({ path: `${at}.${name}`, message: `A ${layer.kind} block needs a list called ${name}.` });
+      return [];
+    }
+    if (items.length < min || items.length > max) errors.push({ path: `${at}.${name}`, message: `A ${layer.kind} block needs ${min} to ${max} ${name === "rows" ? "rows" : "items"} (it has ${items.length}).` });
+    return items.slice(0, max);
+  };
+  const entry = (item, here, allowed) => {
+    if (!isObject(item)) {
+      errors.push({ path: here, message: "Each entry must be an object." });
+      return false;
+    }
+    checkKeys(item, allowed, here, errors);
+    return true;
+  };
+  if (layer.kind === "result") {
+    checkText(layer.heading, `${at}.heading`, "The heading", { min: 1, max: C.heading }, errors);
+    if (layer.badge !== undefined) checkText(layer.badge, `${at}.badge`, "The badge", { min: 1, max: C.badge }, errors);
+    if (layer.note !== undefined) checkText(layer.note, `${at}.note`, "The note", { min: 1, max: C.note }, errors);
+    list("rows", 1, C.maxRows).forEach((row, i) => {
+      const here = `${at}.rows[${i}]`;
+      if (!entry(row, here, ["label", "value", "text"])) return;
+      checkText(row.label, `${here}.label`, "The row's label", { min: 1, max: C.label }, errors);
+      checkText(row.text, `${here}.text`, "The row's figure", { min: 1, max: C.figure }, errors);
+      if (typeof row.value !== "number" || !(row.value >= 0 && row.value <= 100)) errors.push({ path: `${here}.value`, message: "A row's bar value must be a number from 0 to 100." });
+    });
+  } else if (layer.kind === "steps") {
+    if (layer.columns !== undefined && (!isInt(layer.columns) || layer.columns < C.minColumns || layer.columns > C.maxColumns)) errors.push({ path: `${at}.columns`, message: `The columns must be a whole number from ${C.minColumns} to ${C.maxColumns}.` });
+    list("items", C.minSteps, C.maxSteps).forEach((item, i) => {
+      const here = `${at}.items[${i}]`;
+      if (!entry(item, here, ["label", "detail"])) return;
+      checkText(item.label, `${here}.label`, "The step's label", { min: 1, max: C.label }, errors);
+      if (item.detail !== undefined) checkText(item.detail, `${here}.detail`, "The step's detail", { min: 1, max: C.detail }, errors);
+    });
+  } else {
+    list("items", 1, C.maxStats).forEach((item, i) => {
+      const here = `${at}.items[${i}]`;
+      if (!entry(item, here, ["value", "label"])) return;
+      checkText(item.value, `${here}.value`, "The figure", { min: 1, max: C.figure }, errors);
+      checkText(item.label, `${here}.label`, "The figure's label", { min: 1, max: C.label }, errors);
+    });
+  }
 }
 function checkDrift(value, path, errors) {
   if (!isObject(value)) return errors.push({ path, message: "Drift must be an object like { from: 100, to: 125, x: 0, y: 0 }." });

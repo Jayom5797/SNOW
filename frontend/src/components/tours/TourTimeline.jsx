@@ -300,14 +300,14 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v18M7 7l5 4M17 7l-5 4" /></svg>
           Split
         </button>
-        <button type="button" className="tl-btn" onClick={splitAtSkipped} disabled={!markable || !(selected?.cuts?.length > 0)} aria-label="Split at the skipped parts" title="Split at the skipped parts: make each part that is kept its own scene, and remove the skipped parts">
+        <button type="button" className="tl-btn" onClick={splitAtSkipped} disabled={!markable || !(selected?.cuts?.length > 0)} aria-label="Cut out: split at the skipped parts" title="Split at the skipped parts: make each part that is kept its own scene, and remove the skipped parts">
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4v16M19 4v16M9 8l6 8M15 8l-6 8" /></svg>
           Cut out
         </button>
-        <button type="button" className="tl-btn" onClick={markStart} disabled={!markable} aria-label="Start scene here" title="Start scene here: the selected scene begins at the playhead">
+        <button type="button" className="tl-btn" onClick={markStart} disabled={!markable} aria-label="Start here: the scene begins at the playhead" title="Start scene here: the selected scene begins at the playhead">
           Start here
         </button>
-        <button type="button" className="tl-btn" onClick={markEnd} disabled={!markable} aria-label="End scene here" title="End scene here: the selected scene ends at the playhead">
+        <button type="button" className="tl-btn" onClick={markEnd} disabled={!markable} aria-label="End here: the scene ends at the playhead" title="End scene here: the selected scene ends at the playhead">
           End here
         </button>
         <button type="button" className="tl-btn" onClick={() => changeSelected(resetTrim, null, "Trim removed. The whole recording plays.")} disabled={disabled || !trimmed} aria-label="Reset trim" title="Reset trim: play the whole recording again">
@@ -389,7 +389,6 @@ export default function TourTimeline({ live = null, scenes, edit, disabled = fal
                   data-testid={`clip-${clip.key}`}
                   style={{ left: left + (moving ? live.dx : 0), width: clipWidth }}
                   tabIndex={0}
-                  role="group"
                   aria-label={`Scene ${clip.index + 1}: ${label}, ${asSeconds(shownPlayed)}${scene.trim ? ", trimmed" : ""}${scene.cuts?.length ? `, ${scene.cuts.length} ${scene.cuts.length === 1 ? "part" : "parts"} cut` : ""}${clip.window.recorded ? "" : ", no recording"}. Enter selects it. Alt with the arrow keys moves it.`}
                   aria-current={isSelected ? "true" : undefined}
                   onPointerDown={(event) => startClipDrag(event, clip)}

@@ -64,6 +64,7 @@ try {
   const presenterInDb = async () => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes[0].presenter;
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone", "camera"] });
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "preview"));
   const page = await context.newPage();
   globalThis.__page = page;
   page.on("pageerror", (error) => consoleErrors.push(error.message));
@@ -194,6 +195,7 @@ try {
 
   // Phone
   const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });
+  await phone.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "preview"));
   const mobile = await phone.newPage();
   await signIn(mobile, user);
   await mobile.goto(`${APP}/tours/${tour.id}`);

@@ -290,3 +290,49 @@ describe("effects and the newer transitions and shapes", () => {
     expect(messages({ ...base, fx: { motion_blur: "extreme" } }).join()).toContain("motion blur must be one of");
   });
 });
+
+describe("designed blocks and the heat overlay", () => {
+  const at = { x: 1000, y: 2000, w: 5000 };
+  const result = { key: "r1", kind: "result", ...at, heading: "Glioma", badge: "Confident", note: "From the ensemble.", rows: [{ label: "DenseNet-121", value: 96.06, text: "96.06%" }, { label: "ResNet-50", value: 94.88, text: "94.88%" }] };
+  const steps = { key: "s1", kind: "steps", ...at, columns: 4, items: [{ label: "Quality gate", detail: "Blur and contrast" }, { label: "Ensemble" }] };
+  const stats = { key: "t1", kind: "stats", ...at, items: [{ value: "96.75%", label: "Accuracy" }] };
+  const withLayer = (layer) => tourWith({ layers: [layer] });
+  it("accepts a result card, step cards and a row of figures", () => {
+    for (const layer of [result, steps, stats]) expect(messages(withLayer(layer))).toEqual([]);
+  });
+  it("takes the same motion and timing as any layer", () => {
+    expect(messages(withLayer({ ...result, start_ms: 500, animate: { in: "slide-up", ms: 700 } }))).toEqual([]);
+  });
+  it("needs a heading and at least one row, and at most six", () => {
+    expect(messages(withLayer({ ...result, heading: "" })).join(" ")).toMatch(/heading can't be empty/);
+    expect(messages(withLayer({ ...result, rows: [] })).join(" ")).toMatch(/needs 1 to 6 rows/);
+    expect(messages(withLayer({ ...result, rows: Array.from({ length: 7 }, () => result.rows[0]) })).join(" ")).toMatch(/needs 1 to 6 rows/);
+  });
+  it("keeps a bar between 0 and 100 and the figure short", () => {
+    expect(messages(withLayer({ ...result, rows: [{ label: "a", value: 140, text: "1%" }] })).join(" ")).toMatch(/bar value must be a number from 0 to 100/);
+    expect(messages(withLayer({ ...result, rows: [{ label: "a", value: 50, text: "x".repeat(13) }] })).join(" ")).toMatch(/12 characters or fewer/);
+  });
+  it("needs two to eight steps and 2 to 4 columns", () => {
+    expect(messages(withLayer({ ...steps, items: [{ label: "One" }] })).join(" ")).toMatch(/needs 2 to 8 items/);
+    expect(messages(withLayer({ ...steps, columns: 5 })).join(" ")).toMatch(/columns must be a whole number from 2 to 4/);
+  });
+  it("needs one to four figures", () => {
+    expect(messages(withLayer({ ...stats, items: [] })).join(" ")).toMatch(/needs 1 to 4 items/);
+    expect(messages(withLayer({ ...stats, items: Array.from({ length: 5 }, () => stats.items[0]) })).join(" ")).toMatch(/needs 1 to 4 items/);
+  });
+  it("refuses a height, text or anything else these blocks do not have", () => {
+    expect(messages(withLayer({ ...result, h: 500 })).join(" ")).toMatch(/h/);
+    expect(messages(withLayer({ ...stats, text: "no" })).join(" ")).toMatch(/text/);
+    expect(messages(withLayer({ ...result, rows: [{ label: "a", value: 1, text: "1", css: "x" }] })).join(" ")).toMatch(/css/);
+  });
+  it("accepts the hud text style", () => {
+    expect(messages(withLayer({ key: "h1", kind: "text", ...at, text: "MODULE: BRAIN_MRI", size: "small", style: "hud" }))).toEqual([]);
+  });
+  it("accepts a heat overlay on a picture and checks it", () => {
+    const picture = { key: "p1", kind: "image", asset: ID, ...at };
+    expect(messages(withLayer({ ...picture, heat: { x: 50, y: 40, r: 22, at_ms: 900 } }))).toEqual([]);
+    expect(messages(withLayer({ ...picture, heat: { x: 120, y: 40, r: 22 } })).join(" ")).toMatch(/x must be a number from 0 to 100/);
+    expect(messages(withLayer({ ...picture, heat: { x: 50, y: 40, r: 80 } })).join(" ")).toMatch(/radius must be a number from 5 to 50/);
+    expect(messages(withLayer({ ...picture, heat: { x: 50, y: 40, r: 20, css: 1 } })).join(" ")).toMatch(/css/);
+  });
+});

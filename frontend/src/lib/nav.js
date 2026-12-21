@@ -54,6 +54,7 @@ export function returnLabel(path) {
   if (/^\/repositories\//.test(base)) return "Back to the repository";
   if (/^\/agent-runs\//.test(base)) return "Back to the helper's work";
   if (base === "/dashboard") return "Back to the dashboard";
+  if (base === "/library") return "Back to the library";
   return "Go back";
 }
 

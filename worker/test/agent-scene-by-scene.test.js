@@ -1,0 +1,241 @@
+// Making a video scene by scene: the outline run, and one run for each scene built from the outline the creator confirmed.
+// Checked with a scripted model and a fake database: what each run is told, what it may propose, what is refused and why, and that a
+// scene is built from the confirmed outline and nothing else.
+import { describe, expect, it } from "vitest";
+import { runAgent } from "../src/agent/run-agent.js";
+import { createFakeData } from "./helpers/fake-data.js";
+
+const OWNER = "user-1";
+const REPO = "0a1b2c3d-0000-4000-8000-000000000005";
+const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.from("png body")]);
+const FILES = {
+  "README.md": "# NeuroSight\nThe brain ensemble reaches 96.75% accuracy.\nA sample glioma scan is answered at 99.08% confidence.\n" + "NeuroSight is a research prototype for medical image decision support. It reads a scan, answers with a calibrated confidence, and explains where it looked. ".repeat(3),
+  "app/model.py": ["def predict(image):", "    scores = ensemble(image)", "    return calibrate(scores)", ""].join("\n"),
+  "data/glioma.png": PNG,
+};
+const language = (path) => (path.endsWith(".png") ? "image" : path.endsWith(".md") ? "markdown" : "python");
+
+function world(input, { jobStatus = "running" } = {}) {
+  const data = createFakeData({
+    repositories: [{ id: REPO, owner_id: OWNER, github_owner: "acme", github_name: "neuro" }],
+    snapshots: [{ id: "snap-1", repository_id: REPO, owner_id: OWNER, status: "ready", completed_at: "2026-01-01", file_count: 3 }],
+    snapshot_files: Object.keys(FILES).map((path, i) => ({ id: i + 1, snapshot_id: "snap-1", path, language: language(path), support_level: "file", line_count: 4, size_bytes: 10 })),
+    symbols: [],
+    symbol_edges: [],
+    jobs: [{ id: "job-1", owner_id: OWNER, status: jobStatus }],
+  });
+  const storage = { get: async (key) => { const found = FILES[key.replace("snapshots/snap-1/", "")]; if (found === undefined) throw new Error("no such object"); return Buffer.from(found); } };
+  const job = { id: "job-1", owner_id: OWNER, type: "run_agent", input: { agent: "tour_builder", repository_id: REPO, ...input } };
+  return { data, storage, job, report: async () => {} };
+}
+const say = (text) => ({ output: { message: { role: "assistant", content: [{ text }] } }, stopReason: "end_turn", usage: { inputTokens: 500, outputTokens: 50 } });
+const ask = (...calls) => ({ output: { message: { role: "assistant", content: calls.map(([name, input], i) => ({ toolUse: { toolUseId: `t${i}`, name, input } })) } }, stopReason: "tool_use", usage: { inputTokens: 500, outputTokens: 50 } });
+const scripted = (responses) => {
+  const queue = [...responses];
+  const requests = [];
+  return { requests, converse: async (request) => { requests.push(request); const next = queue.shift(); if (!next) throw new Error("script ran out"); return next; } };
+};
+const READ = ask(["read_file_range", { path: "README.md" }]);
+const run = (w, bedrock) => runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: bedrock.converse });
+
+const OUTLINE = {
+  title: "NeuroSight",
+  look: "calm",
+  scenes: [
+    { layout: "title", seconds: 4, purpose: "Open with the name and what the platform is" },
+    { layout: "result", seconds: 6, purpose: "Show one sample scan answered with its confidence", picture: { path: "data/glioma.png" }, hints: ["README.md"] },
+    { layout: "code", seconds: 6, purpose: "Show the function that turns scores into an answer", hints: ["app/model.py"] },
+    { layout: "end", seconds: 4, purpose: "Close with the name, using the creator's closing line exactly" },
+  ],
+};
+const BRIEF = 'An explainer for NeuroSight. End with: "NeuroSight \u2014 Turning medical images into meaningful insights."';
+
+describe("the outline run", () => {
+  const outlineJob = (extra = {}) => ({ goal: BRIEF, mode: "outline", ...extra });
+  it("is told it writes an outline, gets the tool for it, and stores one outline for the creator to confirm", async () => {
+    const w = world(outlineJob());
+    const bedrock = scripted([ask(["get_overview", {}]), ask(["read_file_range", { path: "README.md" }]), ask(["propose_outline", OUTLINE]), say("Outline saved.")]);
+    const result = await run(w, bedrock);
+    expect(result).toMatchObject({ suggestions: 1, stop_reason: "finished" });
+    expect(bedrock.requests[0].system[0].text).toContain("outline writer");
+    expect(bedrock.requests[0].toolConfig.tools.map((tool) => tool.toolSpec.name)).toContain("propose_outline");
+    expect(bedrock.requests[0].toolConfig.tools.map((tool) => tool.toolSpec.name)).not.toContain("propose_storyboard");
+    const [suggestion] = w.data.tables.agent_suggestions;
+    expect(suggestion).toMatchObject({ owner_id: OWNER, target: "scene", title: "NeuroSight" });
+    expect(suggestion.proposal).toMatchObject({ kind: "outline", title: "NeuroSight", look: "calm" });
+    expect(suggestion.proposal.scenes).toHaveLength(4);
+    expect(suggestion.proposal.scenes[1].hints).toEqual(["README.md"]);
+  });
+  it("sends back an outline with a picture or a file that is not in the repository, and says which", async () => {
+    const w = world(outlineJob());
+    const wrong = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 1 ? { ...scene, picture: { path: "data/missing.png" }, hints: ["docs/nothing.md"] } : scene)) };
+    const bedrock = scripted([READ, ask(["propose_outline", wrong]), ask(["propose_outline", OUTLINE]), say("ok")]);
+    const result = await run(w, bedrock);
+    expect(result.suggestions).toBe(1);
+    const [first] = w.data.tables.agent_steps.filter((step) => step.tool === "propose_outline");
+    expect(first.is_error).toBe(true);
+    expect(first.output).toMatch(/"data\/missing.png" is not a picture in this repository/);
+    expect(first.output).toMatch(/"docs\/nothing.md" is not a file in this repository/);
+  });
+  it("sends back a plan with too few scenes, and a second outline is refused", async () => {
+    const w = world(outlineJob());
+    const bedrock = scripted([READ, ask(["propose_outline", { title: "x", scenes: OUTLINE.scenes.slice(0, 2) }]), ask(["propose_outline", OUTLINE]), ask(["propose_outline", OUTLINE]), say("done")]);
+    await run(w, bedrock);
+    const steps = w.data.tables.agent_steps.filter((step) => step.tool === "propose_outline");
+    expect(steps[0].output).toMatch(/Give 3 to 10 scenes/);
+    expect(steps[2].output).toMatch(/already proposed an outline/);
+    expect(w.data.tables.agent_suggestions).toHaveLength(1);
+  });
+  it("keeps the whole video inside a length the creator asked for", async () => {
+    const w = world(outlineJob({ seconds: 10 }));
+    const bedrock = scripted([READ, ask(["propose_outline", OUTLINE]), say("ok")]);
+    await run(w, bedrock);
+    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/add up to 20 seconds. Keep the whole video to 10/);
+    expect(bedrock.requests[0].system[0].text).toContain("about 10 seconds long");
+  });
+});
+
+describe("an outline has to come from the repository", () => {
+  const outlineJob = () => ({ goal: BRIEF, mode: "outline" });
+  const steps = (w) => w.data.tables.agent_steps.filter((step) => step.tool === "propose_outline");
+  it("is refused when nothing has been read yet, and says what to read", async () => {
+    const w = world(outlineJob());
+    const result = await run(w, scripted([ask(["propose_outline", OUTLINE]), say("ok")]));
+    expect(result.suggestions).toBe(0);
+    expect(steps(w)[0].output).toMatch(/Read the repository before you propose/);
+  });
+  it("is accepted once the README has been read", async () => {
+    const w = world(outlineJob());
+    expect((await run(w, scripted([ask(["propose_outline", OUTLINE]), READ, ask(["propose_outline", OUTLINE]), say("ok")]))).suggestions).toBe(1);
+  });
+  it("needs a result, stats or steps scene to say where its figures are", async () => {
+    const w = world(outlineJob());
+    const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "result", seconds: scene.seconds, purpose: scene.purpose } : scene)) };
+    await run(w, scripted([READ, ask(["propose_outline", bare]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/scene 2: a result scene needs "hints"/);
+  });
+  it("needs a picture scene to name its picture", async () => {
+    const w = world(outlineJob());
+    const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "picture", seconds: scene.seconds, purpose: scene.purpose } : scene)) };
+    await run(w, scripted([READ, ask(["propose_outline", bare]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/scene 3: a picture scene needs "picture"/);
+  });
+});
+
+describe("a scene run", () => {
+  const sceneJob = (index, extra = {}) => ({ goal: BRIEF, mode: "scene", outline: OUTLINE, index, ...extra });
+  const RESULT_SCENE = { layout: "result", seconds: 6, lines: ["Brain MRI"], narration: "A sample glioma scan, answered with a calibrated confidence.", picture: { path: "data/glioma.png", heat: { x: 50, y: 40, r: 20 } }, result: { heading: "Glioma", badge: "Confident", rows: [{ label: "Calibrated confidence", value: 99.08, text: "99.08%" }] } };
+  it("is told which scene to build, with the outline around it, and stores one built scene", async () => {
+    const w = world(sceneJob(1));
+    const bedrock = scripted([ask(["read_file_range", { path: "README.md" }]), ask(["propose_scene", RESULT_SCENE]), say("Built.")]);
+    const result = await run(w, bedrock);
+    expect(result).toMatchObject({ suggestions: 1, stop_reason: "finished" });
+    const first = bedrock.requests[0].messages[0].content[0].text;
+    expect(first).toContain('Build scene 2 of 4 only: layout "result"');
+    expect(first).toContain("1. title, about 4 s: Open with the name");
+    expect(first).toContain("Use the picture data/glioma.png.");
+    expect(bedrock.requests[0].system[0].text).toContain("scene builder");
+    expect(bedrock.requests[0].toolConfig.tools.map((tool) => tool.toolSpec.name)).toContain("propose_scene");
+    const [suggestion] = w.data.tables.agent_suggestions;
+    expect(suggestion.proposal).toMatchObject({ kind: "built-scene" });
+    expect(suggestion.proposal.scene).toMatchObject({ layout: "result", picture: { path: "data/glioma.png", heat: { x: 50, y: 40, r: 20 } } });
+    expect(suggestion.proposal.scene.result.rows[0].text).toBe("99.08%");
+  });
+  it("records a short goal (the database keeps at most 1000 characters) and still sends the model everything", async () => {
+    const long = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => ({ ...scene, purpose: "p".repeat(200) })) };
+    const brief = "b".repeat(780);
+    const w = world(sceneJob(1, { outline: long, goal: brief }));
+    const bedrock = scripted([say("nothing to build")]);
+    await run(w, bedrock);
+    const [stored] = w.data.tables.agent_runs;
+    expect(stored.goal.length).toBeLessThanOrEqual(1000);
+    expect(stored.goal).toMatch(/^Scene 2 of 4 \(result\)/);
+    const sent = bedrock.requests[0].messages[0].content[0].text;
+    expect(sent.length).toBeGreaterThan(1000);
+    expect(sent).toContain(brief);
+    expect(sent).toContain("Build scene 2 of 4 only");
+  });
+  it("sends back a figure it did not read, then accepts the same scene once the file has been read", async () => {
+    const w = world(sceneJob(1));
+    const invented = { ...RESULT_SCENE, result: { ...RESULT_SCENE.result, rows: [{ label: "Calibrated confidence", value: 97.4, text: "97.40%" }] } };
+    const bedrock = scripted([ask(["propose_scene", invented]), ask(["read_file_range", { path: "README.md" }]), ask(["propose_scene", RESULT_SCENE]), say("ok")]);
+    const result = await run(w, bedrock);
+    expect(result.suggestions).toBe(1);
+    const [first] = w.data.tables.agent_steps.filter((step) => step.tool === "propose_scene");
+    expect(first.is_error).toBe(true);
+    expect(first.output).toMatch(/"97.40" is not in anything you have read/);
+  });
+  it("does not take a line number in a file listing for a figure that was read", async () => {
+    // app/long.py has 40 lines of plain assignments, so the listing shows "12: ..." and "37: ...". None of them is a measured figure.
+    FILES["app/long.py"] = Array.from({ length: 40 }, () => `value = "ok"`).join("\n");
+    try {
+      const w = world(sceneJob(1));
+      const row = (text, value) => ({ ...RESULT_SCENE, result: { ...RESULT_SCENE.result, rows: [{ label: "Calibrated confidence", value, text }] } });
+      const bedrock = scripted([ask(["read_file_range", { path: "app/long.py" }]), ask(["propose_scene", row("37%", 37)]), say("ok")]);
+      await run(w, bedrock);
+      const [refused] = w.data.tables.agent_steps.filter((step) => step.tool === "propose_scene");
+      expect(refused.is_error).toBe(true);
+      expect(refused.output).toMatch(/"37" is not in anything you have read/);
+    } finally {
+      delete FILES["app/long.py"];
+    }
+  });  it("cuts a headline that the model keeps sending too long, after telling it twice", async () => {
+    const w = world(sceneJob(0));
+    const long = { layout: "title", seconds: 4, lines: ["NeuroSight explains medical image analysis with calibrated confidence and visible evidence for every answer"], narration: "Welcome." };
+    await run(w, scripted([ask(["propose_scene", long]), ask(["propose_scene", long]), ask(["propose_scene", long])]));
+    const steps = w.data.tables.agent_steps.filter((step) => step.tool === "propose_scene");
+    expect(steps.map((step) => step.is_error)).toEqual([true, true, false]);
+    expect(w.data.tables.agent_suggestions[0].proposal.scene.lines[0].length).toBeLessThanOrEqual(70);
+  });  it("builds a code scene with the real lines kept inside it", async () => {
+    const w = world(sceneJob(2));
+    const code = { layout: "code", seconds: 6, lines: ["How a score becomes an answer"], narration: "The model scores the image and then calibrates the scores.", code: [{ path: "app/model.py", from: 1, to: 3, label: "predict" }] };
+    const bedrock = scripted([ask(["read_file_range", { path: "app/model.py" }]), ask(["propose_scene", code]), say("ok")]);
+    await run(w, bedrock);
+    const stored = w.data.tables.agent_suggestions[0].proposal.scene;
+    expect(stored.code_steps[0]).toMatchObject({ path: "app/model.py", focus_from: 1, focus_to: 3 });
+    expect(stored.code_steps[0].text).toContain("return calibrate(scores)");
+  });
+  it("keeps the closing line the brief quoted, with its dash, and refuses a dash in any other scene", async () => {
+    const line = "NeuroSight \u2014 Turning medical images into meaningful insights.";
+    const end = world(sceneJob(3));
+    await run(end, scripted([ask(["propose_scene", { layout: "end", seconds: 4, lines: [line], narration: "That is NeuroSight." }]), say("ok")]));
+    expect(end.data.tables.agent_suggestions[0].proposal.scene.lines[0]).toBe(line);
+    const other = world(sceneJob(0));
+    await run(other, scripted([ask(["propose_scene", { layout: "title", seconds: 4, lines: ["Fast \u2014 and safe"], narration: "Hello." }]), say("ok")]));
+    expect(other.data.tables.agent_steps.find((step) => step.tool === "propose_scene").output).toMatch(/do not use dashes/);
+    expect(other.data.tables.agent_suggestions ?? []).toHaveLength(0);
+  });
+  it("refuses a closing scene that splits or rewords the quoted line, and says the line to use", async () => {
+    const line = "NeuroSight \u2014 Turning medical images into meaningful insights.";
+    const split = world(sceneJob(3));
+    await run(split, scripted([ask(["propose_scene", { layout: "end", seconds: 4, lines: ["NeuroSight", "Turning medical images into meaningful insights."], narration: "That is NeuroSight." }]), say("ok")]));
+    expect(split.data.tables.agent_suggestions ?? []).toHaveLength(0);
+    expect(split.data.tables.agent_steps.find((step) => step.tool === "propose_scene").output).toContain(`"${line}"`);
+  });
+  it("requires a line quoted in the scene's own purpose, in any layout", async () => {
+    const line = "Every answer shows where it looked";
+    const outline = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 0 ? { ...scene, purpose: `Open with the words "${line}" exactly` } : scene)) };
+    const wrong = world(sceneJob(0, { outline, goal: "An explainer for NeuroSight." }));
+    await run(wrong, scripted([ask(["propose_scene", { layout: "title", seconds: 4, lines: ["NeuroSight"], narration: "Hello." }]), say("ok")]));
+    expect(wrong.data.tables.agent_suggestions ?? []).toHaveLength(0);
+    const right = world(sceneJob(0, { outline, goal: "An explainer for NeuroSight." }));
+    await run(right, scripted([ask(["propose_scene", { layout: "title", seconds: 4, lines: [line], narration: "Hello." }]), say("ok")]));
+    expect(right.data.tables.agent_suggestions[0].proposal.scene.lines[0]).toBe(line);
+  });
+  it("refuses a second scene, a scene that is not in the outline, and an outline that is not valid", async () => {
+    const twice = world(sceneJob(0));
+    const title = { layout: "title", seconds: 4, lines: ["NeuroSight"], narration: "Welcome." };
+    // Two proposals in one answer: the run ends once the first is saved, and the second in the same answer is still refused.
+    await run(twice, scripted([ask(["propose_scene", title], ["propose_scene", title])]));
+    expect(twice.data.tables.agent_suggestions).toHaveLength(1);
+    expect(twice.data.tables.agent_steps.filter((step) => step.tool === "propose_scene")[1].output).toMatch(/already proposed this scene/);
+    await expect(run(world(sceneJob(9)), scripted([]))).rejects.toThrow(/isn't in the outline/);
+    await expect(run(world(sceneJob(0, { outline: { title: "x", scenes: [] } })), scripted([]))).rejects.toThrow(/outline can't be built/);
+  });
+  it("is checked against the repository: a scene's picture must be a real image", async () => {
+    const w = world(sceneJob(1));
+    const bedrock = scripted([ask(["read_file_range", { path: "README.md" }]), ask(["propose_scene", { ...RESULT_SCENE, picture: { path: "README.md" } }]), say("ok")]);
+    await run(w, bedrock);
+    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_scene").output).toMatch(/not a picture in this repository/);
+  });
+});

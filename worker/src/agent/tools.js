@@ -4,7 +4,8 @@
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
 import { buildOverview } from "./overview.js";
-import { LAYOUTS, LOOKS, STORYBOARD_LIMITS, checkNarration, checkStoryboard } from "../../../shared/storyboard.js";
+import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
+import { LAYER_CARD_LIMITS } from "../../../shared/tour-schema.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, minLines: 60, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
 
@@ -26,7 +27,7 @@ const MIN_QUOTE = 4;
  * Checks a diagram proposal against the imported code. Returns the cleaned proposal or a list of
  * problems the agent can read and fix. `lineCount(path)` and `lines(path)` describe the snapshot.
  */
-export function validateDiagramProposal(input, { hasFile, linesOf }) {
+export function validateDiagramProposal(input, { hasFile, linesOf, referencesOptional = false }) {
   const problems = [];
   const name = typeof input?.name === "string" ? input.name.trim() : "";
   if (!name || name.length > 120) problems.push("name must be 1 to 120 characters.");
@@ -44,7 +45,9 @@ export function validateDiagramProposal(input, { hasFile, linesOf }) {
     const label = typeof node?.label === "string" ? node.label.trim() : "";
     if (!label || label.length > 80) problems.push(`${where}: label must be 1 to 80 characters.`);
     const references = Array.isArray(node?.references) ? node.references : [];
-    if (references.length < 1 || references.length > LIMITS.maxNodeReferences) problems.push(`${where}: give 1 to ${LIMITS.maxNodeReferences} references, each with a path, line range and an exact quote.`);
+    // A code tour needs every box to point at code. A box in a video may be an idea (a model, a stage) that has no line of its own; any
+    // reference it does give is still checked below.
+    if ((references.length < 1 && !referencesOptional) || references.length > LIMITS.maxNodeReferences) problems.push(`${where}: give 1 to ${LIMITS.maxNodeReferences} references, each with a path, line range and an exact quote.`);
     const cleanRefs = [];
     references.slice(0, LIMITS.maxNodeReferences).forEach((reference, refIndex) => {
       const at = `${where}, reference ${refIndex + 1}`;
@@ -62,7 +65,10 @@ export function validateDiagramProposal(input, { hasFile, linesOf }) {
       if (!haystack.includes(quote) && !haystack.includes(squash(withoutLineNumbers(given)))) {
         // Show what those lines really say, so the next try can copy one of them instead of guessing.
         const real = lines.slice(start - 1, end).filter((line) => line.trim()).slice(0, 12).map((line) => `  ${line.trim().slice(0, 140)}`).join("\n");
-        return problems.push(`${at}: the quote is not in lines ${start} to ${end} of ${path}. Quote ONE short line, copied exactly, without line numbers. These lines really say:\n${real}`);
+        // One line that is certain to pass, to copy as it is: the first real line long enough to be a quote.
+        const safe = lines.slice(start - 1, end).map((line) => line.trim()).find((line) => line.length >= Math.max(MIN_QUOTE, 8) && !/^["'#]/.test(line));
+        const copy = safe ? `\nTo be sure, use exactly this quote: ${JSON.stringify(safe.slice(0, 100))}` : "";
+        return problems.push(`${at}: the quote is not in lines ${start} to ${end} of ${path}. Quote ONE short line, copied exactly, without line numbers. These lines really say:\n${real}${copy}`);
       }
       cleanRefs.push({ path, start_line: start, end_line: end, ...(typeof reference.symbol === "string" && reference.symbol.length <= 512 ? { symbol: reference.symbol } : {}) });
     });
@@ -72,7 +78,10 @@ export function validateDiagramProposal(input, { hasFile, linesOf }) {
   edges.slice(0, 40).forEach((edge, index) => {
     const from = edge?.from;
     const to = edge?.to;
-    if (!ids.has(from) || !ids.has(to)) return problems.push(`edge ${index + 1}: from "${from}" and to "${to}" must both be node ids you listed.`);
+    if (!ids.has(from) || !ids.has(to)) {
+      const missing = [from, to].filter((id) => !ids.has(id)).map((id) => `"${id}"`).join(" and ");
+      return problems.push(`edge ${index + 1}: ${missing} ${missing.includes(" and ") ? "are" : "is"} not a node you listed. Add a node with that id to "nodes"${referencesOptional ? " (a box for an idea or a model may have no references)" : ""}, or remove the edge.`);
+    }
     if (from === to) return problems.push(`edge ${index + 1}: a node can't connect to itself.`);
     if (cleanEdges.some((other) => other.from === from && other.to === to)) return problems.push(`edge ${index + 1}: ${from} to ${to} is listed twice.`);
     const label = typeof edge.label === "string" ? edge.label.trim().slice(0, 80) : "";
@@ -93,10 +102,44 @@ const obj = (properties, required = []) => ({ type: "object", properties, requir
 const safeWord = (text) => String(text ?? "").replace(/[^A-Za-z0-9_.-]/g, "").slice(0, 80);
 
 /**
+ * What to tell the model when it names a file that is not there: the files that really sit in that folder (or the nearest folder
+ * that has any), and files elsewhere with the same name. A model that has guessed "src/server/raid.ts" needs the real names in front
+ * of it, not only the advice to list files, or it guesses again until the run is stopped as stuck.
+ */
+export function suggestPaths(path, allPaths, { max = 15 } = {}) {
+  const wanted = String(path ?? "");
+  const parts = wanted.split("/");
+  const name = parts.pop() ?? "";
+  const sameName = name ? allPaths.filter((p) => p.split("/").pop() === name).slice(0, 5) : [];
+  let folder = parts.join("/");
+  let inFolder = [];
+  while (true) {
+    const prefix = folder ? `${folder}/` : "";
+    // Direct children only: a folder with a thousand files below it is not a useful answer.
+    inFolder = allPaths.filter((p) => p.startsWith(prefix) && !p.slice(prefix.length).includes("/"));
+    if (inFolder.length > 0 || !folder) break;
+    folder = folder.split("/").slice(0, -1).join("/");
+  }
+  const lines = [];
+  if (sameName.length) lines.push(`A file with that name is at: ${sameName.join(", ")}.`);
+  if (inFolder.length) lines.push(`Files in ${folder || "the top folder"}: ${inFolder.slice(0, max).join(", ")}${inFolder.length > max ? `, and ${inFolder.length - max} more` : ""}.`);
+  return lines.join(" ");
+}
+/**
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null }) {
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null, brief = "", purpose = "" }) {
+  // Everything the agent has read so far, as text. A figure on screen must occur in it (see the storyboard's `grounded` check), so a
+  // number the model made up is sent back instead of reaching a video. The agent's own proposals are not part of it.
+  let corpus = "";
+  const remember = (output) => {
+    const text = typeof output === "string" ? output : typeof output?.text === "string" ? output.text : "";
+    // The line numbers a file listing puts in front of each line, and the "lines 1 to 150 of 515" header, are not facts about the project.
+    // Left in, any number up to a few hundred would count as "read", and a made up 85% passed because line 85 exists.
+    const content = text.replace(/(^|\n)[ \t]*\d+: ?/g, "$1").replace(/\blines \d+ to \d+ of \d+/gi, "");
+    if (content && corpus.length < 4_000_000) corpus += `\n${content}`;
+  };
   const fileRows = must(await client.from("snapshot_files").select("path,language,support_level,line_count,size_bytes").eq("snapshot_id", snapshotId).order("path").limit(5000), "load files");
   const files = new Map(fileRows.map((row) => [row.path, row]));
   const texts = new Map();
@@ -127,7 +170,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
       schema: obj({ path: { type: "string" }, start_line: { type: "integer" }, end_line: { type: "integer" } }, ["path"]),
       run: async ({ path, start_line = 1, end_line }) => {
         const row = files.get(path);
-        if (!row) throw new Error(`There is no file "${path}". Use list_files.`);
+        if (!row) throw new Error(`There is no file "${path}". ${suggestPaths(path, [...files.keys()])} Use list_files for more.`.replace(/\s+/g, " "));
         if (row.language === "image") throw new Error(`"${path}" is an image.`);
         const lines = await loadLines(path);
         const start = Math.max(1, Number.parseInt(start_line, 10) || 1);
@@ -198,7 +241,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
     },
   ];
 
-  if (mode === "storyboard") {
+  if (mode === "storyboard" || mode === "outline" || mode === "scene") {
     // The helper can see the project: which pictures the repository has, and what one of them looks like.
     let viewed = 0;
     const imageRows = () => fileRows.filter((row) => row.language === "image");
@@ -230,13 +273,59 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         },
       },
     );
-    const diagramSchema = tools.find((tool) => tool.name === "propose_diagram").schema;
+    // Checks ONE scene against the repository and fills in what only the repository can give: a picture must be a real image, a code
+    // scene keeps the lines themselves (a short window of the file around the lines in focus, so the finished tour does not depend on the
+    // repository), and a diagram's references are checked against the lines they cite. Used for a whole plan and for a scene on its own.
+    const resolveOne = async (scene, where) => {
+      if (scene.picture && files.get(scene.picture.path)?.language !== "image") return { ok: false, problems: [`${where}: "${scene.picture.path}" is not a picture in this repository. Use list_images for the real paths.`] };
+      if (scene.layout === "picture") return { ok: true, scene };
+      if (scene.layout === "code") {
+        const problems = [];
+        const steps = [];
+        for (const [i, step] of scene.code.entries()) {
+          const row = files.get(step.path);
+          if (!row || row.language === "image") {
+            problems.push(`${where}, code step ${i + 1}: there is no code file "${step.path}". Use list_files for the real paths.`);
+            continue;
+          }
+          const lines = await loadLines(step.path);
+          if (step.to > lines.length) {
+            problems.push(`${where}, code step ${i + 1}: "${step.path}" has only ${lines.length} lines (you asked for ${step.from} to ${step.to}).`);
+            continue;
+          }
+          const window = (before, after) => {
+            const start = Math.max(1, step.from - before);
+            const end = Math.min(lines.length, step.to + after);
+            return { start, text: lines.slice(start - 1, end).join("\n").replace(/\t/g, "    ") };
+          };
+          let shown = window(3, 3);
+          if (shown.text.length > STORYBOARD_LIMITS.codeTextLength) shown = window(0, 0);
+          if (shown.text.length > STORYBOARD_LIMITS.codeTextLength) {
+            problems.push(`${where}, code step ${i + 1}: those lines are too long to show (${shown.text.length} characters, at most ${STORYBOARD_LIMITS.codeTextLength}). Pick fewer or shorter lines.`);
+            continue;
+          }
+          if (shown.text.trim() === "") {
+            problems.push(`${where}, code step ${i + 1}: lines ${step.from} to ${step.to} of "${step.path}" are empty.`);
+            continue;
+          }
+          steps.push({ path: step.path, language: String(row.language ?? "text").slice(0, 30), label: step.label ?? scene.lines[0].slice(0, 80), start_line: shown.start, text: shown.text, focus_from: step.from, focus_to: step.to });
+        }
+        return steps.length === scene.code.length ? { ok: true, scene: { ...scene, code_steps: steps } } : { ok: false, problems };
+      }
+      if (scene.layout !== "diagram") return { ok: true, scene };
+      for (const node of Array.isArray(scene.diagram?.nodes) ? scene.diagram.nodes : []) for (const reference of Array.isArray(node?.references) ? node.references : []) if (typeof reference?.path === "string" && files.has(reference.path) && files.get(reference.path).language !== "image") await loadLines(reference.path);
+      const checked = validateDiagramProposal(scene.diagram, { hasFile: (path) => files.has(path) && files.get(path).language !== "image", linesOf: (path) => texts.get(path) ?? [], referencesOptional: true });
+      return checked.ok ? { ok: true, scene: { ...scene, diagram: checked.proposal } } : { ok: false, problems: checked.problems.map((problem) => `${where} diagram: ${problem}`) };
+    };    const diagramSchema = tools.find((tool) => tool.name === "propose_diagram").schema;
     let stored = 0;
     const storyboardTool = {
       name: "propose_storyboard",
       description:
         `Propose ONE storyboard for a short video. ${STORYBOARD_LIMITS.minScenes} to ${STORYBOARD_LIMITS.maxScenes} scenes, ${Math.min(STORYBOARD_LIMITS.maxTotalSeconds, maxSeconds ?? STORYBOARD_LIMITS.maxTotalSeconds)} seconds in total at most. Each scene has a layout: "title" (first scene only: a headline and an optional line under it), "statement" (a headline and up to 3 short lines), ` +
-        `"diagram" (one caption line and a diagram with real code references, like propose_diagram; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}), "code" (real lines of a code file shown on screen, with one caption line and "code": 1 to ${STORYBOARD_LIMITS.maxCodeSteps} steps of {path, from, to, label?}: the lines in focus, at most ${STORYBOARD_LIMITS.maxCodeFocusLines}, read first with read_file_range; the video moves from one step to the next while the narration goes on; at most ${STORYBOARD_LIMITS.maxCodeScenes}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
+        `"result" (a headline, and a card with the outcome of one case: "result": {heading, badge?, rows: 1 to ${LAYER_CARD_LIMITS.maxRows} of {label, value, text}, note?} where text is the figure as written, like "96.75%", and value is the same number as the bar length 0 to 100; with an optional "picture": {"path", "heat": {x, y, r}} from list_images, where heat marks, in percent of the picture, the spot to light up as an ILLUSTRATION that the video labels as such; use it for a prediction, a score, a before and after), ` +
+        `"steps" (a headline and "steps": ${LAYER_CARD_LIMITS.minSteps} to ${LAYER_CARD_LIMITS.maxSteps} of {label, detail?}, shown as numbered cards, for a pipeline or a list of stages), "stats" (a headline and "stats": 1 to ${LAYER_CARD_LIMITS.maxStats} of {value, label}, big figures that count up; use only figures you read); at most ${STORYBOARD_LIMITS.maxBlocks} result, steps and stats scenes in all, and they are the best way to show real numbers. ` +
+        `EVERY number you put on screen or in the narration must appear in a file you read (read the README and any results file first). A number that is not in what you read is sent back. Do not round, convert or invent. ` +
+        `"diagram" (one caption line and a diagram like propose_diagram: nodes with id and label, edges between the ids you listed; a node for real code has references with an exact quote, a node for an idea named in the brief may have none; at most ${STORYBOARD_LIMITS.maxDiagrams}), "picture" (a picture from the repository, found with list_images and looked at with view_image, with one or two caption lines and "picture": {"path": ...}; at most ${STORYBOARD_LIMITS.maxPictures}), "code" (real lines of a code file shown on screen, with one caption line and "code": 1 to ${STORYBOARD_LIMITS.maxCodeSteps} steps of {path, from, to, label?}: the lines in focus, at most ${STORYBOARD_LIMITS.maxCodeFocusLines}, read first with read_file_range; the video moves from one step to the next while the narration goes on; at most ${STORYBOARD_LIMITS.maxCodeScenes}) or "end" (last scene only: a name, a sentence, and an optional address). "lines" are the words on screen. "seconds" is how long the scene shows (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}). ` +
         `Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}: "calm" for a thoughtful walk through (slow fades, gentle drift on pictures), "lively" for a normal explainer, "punchy" for a fast, energetic pitch (quick entrances, camera push, slide between scenes). Match it to the brief; if the brief says nothing, use "lively". ` +
         `Each scene also has a "narration": what the presenter says aloud over that scene, 1 to 3 plain sentences (at most ${STORYBOARD_LIMITS.narration} characters and about three words for every second the scene lasts). ` +
         "A proposal with a mistake is returned to you with what to fix.",
@@ -244,71 +333,105 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         {
           title: { type: "string" },
           look: { type: "string", enum: LOOKS },
-          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, narration: { type: "string" }, diagram: diagramSchema, picture: obj({ path: { type: "string" } }, ["path"]), code: { type: "array", items: obj({ path: { type: "string" }, from: { type: "integer" }, to: { type: "integer" }, label: { type: "string" } }, ["path", "from", "to"]) } }, ["layout", "seconds", "lines"]) },
+          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, lines: { type: "array", items: { type: "string" } }, narration: { type: "string" }, diagram: diagramSchema, picture: obj({ path: { type: "string" }, heat: obj({ x: { type: "number" }, y: { type: "number" }, r: { type: "number" } }, ["x", "y", "r"]) }, ["path"]), result: obj({ heading: { type: "string" }, badge: { type: "string" }, note: { type: "string" }, rows: { type: "array", items: obj({ label: { type: "string" }, value: { type: "number" }, text: { type: "string" } }, ["label", "value", "text"]) } }, ["heading", "rows"]), steps: { type: "array", items: obj({ label: { type: "string" }, detail: { type: "string" } }, ["label"]) }, stats: { type: "array", items: obj({ value: { type: "string" }, label: { type: "string" } }, ["value", "label"]) }, code: { type: "array", items: obj({ path: { type: "string" }, from: { type: "integer" }, to: { type: "integer" }, label: { type: "string" } }, ["path", "from", "to"]) } }, ["layout", "seconds", "lines"]) },
         },
         ["title", "scenes"],
       ),
       run: async (input) => {
         if (stored >= 1) throw new Error("You have already proposed a storyboard. Finish with a short summary.");
-        const shape = checkStoryboard(input, { maxSeconds, needDiagram });
+        const shape = checkStoryboard(input, { maxSeconds, needDiagram, grounded: (text) => missingNumbers(text, corpus), verbatim: quotedStrings(brief) });
         if (!shape.ok) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
         const problems = [];
         const scenes = [];
         for (const [index, scene] of shape.storyboard.scenes.entries()) {
-          if (scene.layout === "picture") {
-            if (files.get(scene.picture.path)?.language !== "image") problems.push(`scene ${index + 1}: "${scene.picture.path}" is not a picture in this repository. Use list_images for the real paths.`);
-            else scenes.push(scene);
-            continue;
-          }
-          if (scene.layout === "code") {
-            // The scene keeps the lines themselves (a short window of the file around the lines in focus), so the finished tour does not depend on the repository.
-            const steps = [];
-            for (const [i, step] of scene.code.entries()) {
-              const row = files.get(step.path);
-              if (!row || row.language === "image") {
-                problems.push(`scene ${index + 1}, code step ${i + 1}: there is no code file "${step.path}". Use list_files for the real paths.`);
-                continue;
-              }
-              const lines = await loadLines(step.path);
-              if (step.to > lines.length) {
-                problems.push(`scene ${index + 1}, code step ${i + 1}: "${step.path}" has only ${lines.length} lines (you asked for ${step.from} to ${step.to}).`);
-                continue;
-              }
-              const window = (before, after) => {
-                const start = Math.max(1, step.from - before);
-                const end = Math.min(lines.length, step.to + after);
-                return { start, text: lines.slice(start - 1, end).join("\n").replace(/\t/g, "    ") };
-              };
-              let shown = window(3, 3);
-              if (shown.text.length > STORYBOARD_LIMITS.codeTextLength) shown = window(0, 0);
-              if (shown.text.length > STORYBOARD_LIMITS.codeTextLength) {
-                problems.push(`scene ${index + 1}, code step ${i + 1}: those lines are too long to show (${shown.text.length} characters, at most ${STORYBOARD_LIMITS.codeTextLength}). Pick fewer or shorter lines.`);
-                continue;
-              }
-              if (shown.text.trim() === "") {
-                problems.push(`scene ${index + 1}, code step ${i + 1}: lines ${step.from} to ${step.to} of "${step.path}" are empty.`);
-                continue;
-              }
-              steps.push({ path: step.path, language: String(row.language ?? "text").slice(0, 30), label: step.label ?? scene.lines[0].slice(0, 80), start_line: shown.start, text: shown.text, focus_from: step.from, focus_to: step.to });
-            }
-            if (steps.length === scene.code.length) scenes.push({ ...scene, code_steps: steps });
-            continue;
-          }          if (scene.layout !== "diagram") {
-            scenes.push(scene);
-            continue;
-          }
-          for (const node of Array.isArray(scene.diagram?.nodes) ? scene.diagram.nodes : []) for (const reference of Array.isArray(node?.references) ? node.references : []) if (typeof reference?.path === "string" && files.has(reference.path) && files.get(reference.path).language !== "image") await loadLines(reference.path);
-          const checked = validateDiagramProposal(scene.diagram, { hasFile: (path) => files.has(path) && files.get(path).language !== "image", linesOf: (path) => texts.get(path) ?? [] });
-          if (checked.ok) scenes.push({ ...scene, diagram: checked.proposal });
-          else problems.push(...checked.problems.map((problem) => `scene ${index + 1} diagram: ${problem}`));
-        }
-        if (problems.length > 0) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${problems.slice(0, 12).join("\n- ")}`);
+          const made = await resolveOne(scene, `scene ${index + 1}`);
+          if (made.ok) scenes.push(made.scene);
+          else problems.push(...made.problems);
+        }        if (problems.length > 0) throw new Error(`The storyboard was not saved. Fix these and propose again:\n- ${problems.slice(0, 12).join("\n- ")}`);
         stored += 1;
         await onProposal({ target: "scene", title: shape.storyboard.title.slice(0, 120), proposal: { kind: "storyboard", title: shape.storyboard.title, look: shape.storyboard.look, scenes } });
         return `Saved the storyboard "${shape.storyboard.title}" for the creator to review (${scenes.length} scenes).`;
       },
     };
-    tools.splice(tools.findIndex((tool) => tool.name === "propose_diagram"), 1, storyboardTool);
+    // The outline: only what each scene is for. Small, so it is rarely sent back, and the creator can change it before anything is built.
+    const outlineTool = {
+      name: "propose_outline",
+      description:
+        `Propose the OUTLINE of a short video: what each scene is, not its words. ${OUTLINE_LIMITS.minScenes} to ${OUTLINE_LIMITS.maxScenes} scenes, ${Math.min(STORYBOARD_LIMITS.maxTotalSeconds, maxSeconds ?? STORYBOARD_LIMITS.maxTotalSeconds)} seconds in total at most. ` +
+        `Each scene has a "layout": ${LAYOUTS.map((name) => `"${name}"`).join(", ")} ("title" only first, "end" only last), "seconds" (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}) and a "purpose": one sentence, ${OUTLINE_LIMITS.minPurpose} to ${OUTLINE_LIMITS.purpose} characters, saying what the scene shows or says, using what you read (name the case, the figures or the part of the code it is about; do not write the words that go on screen). ` +
+        `A scene may name "picture": {"path"} (an image from list_images it should show) and "hints": up to ${OUTLINE_LIMITS.hints} files worth reading for it (for example the results file for a result scene). ` +
+        `Vary the layouts so the video is not a row of text: "result", "steps" and "stats" are for real figures and stages, "diagram" for how parts connect, "code" only for real code, "picture" for a screenshot or scan. At most ${STORYBOARD_LIMITS.maxDiagrams} diagram scenes, ${STORYBOARD_LIMITS.maxCodeScenes} code scenes, ${STORYBOARD_LIMITS.maxPictures} with a picture and ${STORYBOARD_LIMITS.maxBlocks} result, steps and stats scenes in all. ` +
+        `Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}. A proposal with a mistake is returned to you with what to fix.`,
+      schema: obj(
+        {
+          title: { type: "string" },
+          look: { type: "string", enum: LOOKS },
+          scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, purpose: { type: "string" }, picture: obj({ path: { type: "string" } }, ["path"]), hints: { type: "array", items: { type: "string" } } }, ["layout", "seconds", "purpose"]) },
+        },
+        ["title", "scenes"],
+      ),
+      run: async (input) => {
+        if (stored >= 1) throw new Error("You have already proposed an outline. Finish with a short summary.");
+        // An outline written from the brief alone says only what the brief said. It has to come from the repository: something must have
+        // been read first (the README, a results file, the code), so the scenes can point at real files and real pictures.
+        if (corpus.length < 400) throw new Error("Read the repository before you propose: call get_overview, then read_file_range on the README and on any results or docs file, and call list_images if the brief wants pictures. Then propose again.");
+        const checked = checkOutline(input, { maxSeconds });
+        const problems = checked.ok ? [] : [...checked.problems];
+        if (checked.ok) {
+          // Where the builder will find the figures or the picture must be said. (The creator may change a layout later and fill this in
+          // themselves, so the rule is the helper's, not the format's.)
+          checked.outline.scenes.forEach((scene, index) => {
+            if (["result", "stats", "steps"].includes(scene.layout) && !(scene.hints?.length)) problems.push(`scene ${index + 1}: a ${scene.layout} scene needs "hints": the file that has its figures or stages (the README, a results file, the code).`);
+            if (scene.layout === "picture" && !scene.picture) problems.push(`scene ${index + 1}: a picture scene needs "picture": {"path"} from list_images. If the repository has no suitable image, use another layout.`);
+          });
+          checked.outline.scenes.forEach((scene, index) => {
+            if (scene.picture && files.get(scene.picture.path)?.language !== "image") problems.push(`scene ${index + 1}: "${scene.picture.path}" is not a picture in this repository. Use list_images for the real paths.`);
+            for (const hint of scene.hints ?? []) if (!files.has(hint)) problems.push(`scene ${index + 1}: "${hint}" is not a file in this repository. Use list_files for the real paths.`);
+          });
+        }
+        if (problems.length > 0) throw new Error(`The outline was not saved. Fix these and propose again:\n- ${problems.slice(0, 12).join("\n- ")}`);
+        stored += 1;
+        await onProposal({ target: "scene", title: checked.outline.title.slice(0, 120), proposal: { kind: "outline", ...checked.outline } });
+        return `Saved the outline "${checked.outline.title}" for the creator to review (${checked.outline.scenes.length} scenes).`;
+      },
+    };
+    // One scene, with its words. It is told which scene to build (see sceneGoal), so it can read only what that scene needs.
+    const sceneSchema = storyboardTool.schema.properties.scenes.items;
+    const layoutHelp = storyboardTool.description.slice(storyboardTool.description.indexOf("Each scene has a layout"), storyboardTool.description.indexOf("Also choose a"));
+    // A model that is told twice that a line is too long and sends it again unchanged gets its lines cut for it (see shortenScene), so one
+    // stubborn headline does not cost the creator a whole scene.
+    let refusals = 0;
+    const sceneTool = {
+      name: "propose_scene",
+      description:
+        `Propose the ONE scene you were asked to build, with its words. ${layoutHelp}` +
+        `Use the layout you were given and about the seconds you were given. The scene also has a "narration": what the presenter says over it, 1 to 3 plain sentences (at most ${STORYBOARD_LIMITS.narration} characters, about three words for every second). ` +
+        "A scene with a mistake is returned to you with what to fix. When it is saved, you are done.",
+      schema: sceneSchema,
+      run: async (input) => {
+        if (stored >= 1) throw new Error("You have already proposed this scene. Finish with a short summary.");
+        const candidate = refusals >= 2 ? shortenScene(input, { keep: quotedStrings(brief) }) : input;
+        const shape = checkScene(candidate, { needNarration: true, grounded: (text) => missingNumbers(text, corpus), verbatim: quotedStrings(brief) });
+        if (!shape.ok) {
+          refusals += 1;
+          throw new Error(`The scene was not saved. Fix these and propose again:\n- ${shape.problems.slice(0, 12).join("\n- ")}`);
+        }
+        // Words the creator quoted are theirs and go on screen as ONE line, exactly. A scene whose purpose quotes a line must show it;
+        // an end scene with no quote in its purpose must show a line the brief quoted (the "End with" line).
+        const own = quotedStrings(purpose);
+        const wanted = own.length ? own : shape.scene.layout === "end" ? quotedStrings(brief) : [];
+        const shown = new Set(shape.scene.lines);
+        const absent = own.length ? own.filter((line) => !shown.has(line)) : wanted.length && !wanted.some((line) => shown.has(line)) ? wanted.slice(0, 1) : [];
+        if (absent.length) refusals += 1;
+        if (absent.length) throw new Error(`The scene was not saved. The creator's own words must appear exactly, as ONE line, not split or reworded:\n- ${absent.map((line) => `"${line}"`).join("\n- ")}`);
+        const made = await resolveOne(shape.scene, "the scene");
+        if (!made.ok) throw new Error(`The scene was not saved. Fix these and propose again:\n- ${made.problems.slice(0, 12).join("\n- ")}`);
+        stored += 1;
+        await onProposal({ target: "scene", title: String(made.scene.lines[0] ?? "Scene").slice(0, 120), proposal: { kind: "built-scene", scene: made.scene } });
+        return `Saved the scene "${made.scene.lines[0]}" (${made.scene.layout}, ${made.scene.seconds} seconds).`;
+      },
+    };
+    tools.splice(tools.findIndex((tool) => tool.name === "propose_diagram"), 1, mode === "outline" ? outlineTool : mode === "scene" ? sceneTool : storyboardTool);
   }
   // A map of the repository: folders, the start of the README, the biggest files and what they define. It is a tool, not part of the first
   // message, so repository text still only ever arrives as a tool result. It is last in the list so the other tools keep their order.
@@ -323,6 +446,16 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         return overview;
       },
     });
+  }
+  // Whatever a read tool returns is what the agent has read. The proposal tools are left out: their words are the agent's own.
+  for (const tool of tools) {
+    if (tool.name.startsWith("propose_")) continue;
+    const run = tool.run;
+    tool.run = async (input) => {
+      const output = await run(input);
+      remember(output);
+      return output;
+    };
   }
   return { tools, files };
 }

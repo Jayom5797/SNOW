@@ -18,6 +18,16 @@ function heardAt(ms: number, from: number, cuts: Cut[]): number {
   return Math.max(0, clamped - from - cut);
 }
 
+/**
+ * The editor's playhead is a time in the recording. This is the matching time in the scene as the video plays it: before the trim is 0,
+ * and the cut parts take no time. A scene with no recording is a card, whose times are already scene time.
+ */
+export function sceneTime(scene: Pick<InputScene, "trim" | "cuts" | "recordingMs">, recordingMs: number): number {
+  if (scene.recordingMs == null) return Math.max(recordingMs, 0);
+  const from = scene.trim?.start_ms ?? 0;
+  const to = Math.min(scene.trim?.end_ms ?? scene.recordingMs, scene.recordingMs);
+  return heardAt(recordingMs, from, sortedCuts(scene.cuts, from, to));
+}
 /** One scene, worked out for a video. Exported for tests. */
 export function resolveScene(scene: InputScene): VideoScene {
   const hasVoice = scene.recordingMs != null && scene.voiceUrl != null;

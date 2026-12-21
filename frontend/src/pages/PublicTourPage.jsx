@@ -25,7 +25,7 @@ export default function PublicTourPage() {
 
   return (
     <PageShell>
-      <main className="public-tour">
+      <main id="main" tabIndex={-1} className="public-tour">
         {tour.status === "loading" ? <p role="status">Loading the tour...</p> : null}
         {tour.status === "error" ? (
           <div role="alert">
