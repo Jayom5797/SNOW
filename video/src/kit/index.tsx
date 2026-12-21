@@ -1,8 +1,10 @@
 import React from "react";
-import { AbsoluteFill, Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
+import { AbsoluteFill, Easing, Img, interpolate, spring, useVideoConfig } from "remotion";
 import { COLORS, FONT, MONO, alpha } from "../theme";
 import { PaletteProvider, useColors } from "../palette";
 import { useLayoutProbe } from "./probe";
+import { SceneClock, useSceneFrame } from "./clock";
+export { SceneClock, useSceneFrame };
 
 // The design kit a scene is written with. A scene is a Remotion component that composes these pieces on a 1920 x 1080 stage, so the
 // look (palette, type, frame, motion) stays the product's own and the model only decides WHAT goes WHERE and WHEN. Every piece is a
@@ -16,7 +18,7 @@ const useSec = () => {
 
 /** Progress 0 to 1 of an entrance that starts at `at` seconds and takes `over` seconds. */
 export function useEntrance(at = 0, over = 0.6): number {
-  const frame = useCurrentFrame();
+  const frame = useSceneFrame();
   const sec = useSec();
   return interpolate(frame, [sec(at), sec(at + over)], [0, 1], { extrapolateLeft: "clamp", extrapolateRight: "clamp", easing: Easing.out(Easing.cubic) });
 }
@@ -29,7 +31,7 @@ export const SceneInfo = React.createContext<{ index: number; count: number; fra
 
 /** The stage. Dark backdrop with a faint grid, the monitor frame, a small label top left and top right, and a progress line. */
 export const Screen: React.FC<{ kicker?: string; corner?: string; children?: React.ReactNode }> = ({ kicker, corner, children }) => {
-  const frame = useCurrentFrame();
+  const frame = useSceneFrame();
   const { durationInFrames, width, height } = useVideoConfig();
   const c = useColors();
   const info = React.useContext(SceneInfo);
@@ -100,7 +102,7 @@ export const Panel: React.FC<{ title?: string; at?: number; style?: Style; child
 export const Picture: React.FC<{ src: string; aspect: number; tag?: string; at?: number; heat?: { x: number; y: number; r: number; at?: number }; height?: number; style?: Style }> = ({ src, aspect, tag, at = 0, heat, height, style }) => {
   const t = useEntrance(at, 0.7);
   const h = useEntrance(heat?.at ?? at + 1, 1.2);
-  const frame = useCurrentFrame();
+  const frame = useSceneFrame();
   const { fps } = useVideoConfig();
   const pulse = 1 + Math.sin((frame / fps) * 3) * 0.05;
   const c = useColors();
@@ -129,7 +131,7 @@ export const BigNumber: React.FC<{ value: number; decimals?: number; suffix?: st
 /** Horizontal bars. Each row is { label, value (0 to 100, the bar length), text (what is written at the right, the real figure) }.
  *  Rows fill one after the other from `at` seconds, `gap` seconds apart. */
 export const Bars: React.FC<{ rows: { label: string; value: number; text: string }[]; at?: number; gap?: number; style?: Style }> = ({ rows, at = 0, gap = 0.25, style }) => {
-  const frame = useCurrentFrame();
+  const frame = useSceneFrame();
   const { fps } = useVideoConfig();
   const c = useColors();
   return (

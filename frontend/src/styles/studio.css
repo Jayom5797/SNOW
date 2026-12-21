@@ -839,3 +839,7 @@
 .so-box[data-kind="node"] { border-radius: 8px; }
 .so-handle { position: absolute; right: -7px; bottom: -7px; width: 14px; height: 14px; box-sizing: border-box; border: 2px solid #141413; border-radius: 3px; background: var(--color-flame); cursor: nwse-resize; touch-action: none; }
 .so-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+/* A designed scene (task 50) runs inside a sandboxed iframe that fills the stage. The frame has no cookies, storage or network. */
+.sandboxed-scene { position: absolute; inset: 0; background: #070b11; }
+.sandboxed-scene iframe { display: block; width: 100%; height: 100%; border: 0; background: #070b11; }
+.sandboxed-scene__note { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 4px 10px; font-size: 13px; color: var(--color-muted, #aab); background: #0008; border-radius: 999px; }

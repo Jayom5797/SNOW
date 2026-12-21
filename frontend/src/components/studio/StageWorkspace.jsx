@@ -29,6 +29,8 @@ import StageLayers from "./StageLayers.jsx";
 import StageMonitor from "./StageMonitor.jsx";
 // The scene drawn by Remotion, as the video draws it. Loaded on its own: the Remotion player is large and only this view needs it.
 const RemotionStage = lazy(() => import("./RemotionStage.jsx"));
+// A designed scene (written as code by a model) runs only in a sandboxed iframe, never in this page (lib/sceneSandbox.js).
+const SandboxedScene = lazy(() => import("./SandboxedScene.jsx"));
 import StageRecorder from "./StageRecorder.jsx";
 import SecondsInput from "./SecondsInput.jsx";
 import ModalPanel from "./ModalPanel.jsx";
@@ -758,7 +760,15 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
       ) : null}
 
       <div className="stage__viewport" ref={viewport} onDoubleClick={editing ? onDoubleClick : undefined} onDragOver={(event) => { if ([...event.dataTransfer.types].includes("Files")) event.preventDefault(); }} onDrop={(event) => { if (event.dataTransfer.files.length) { event.preventDefault(); addPictures(event.dataTransfer.files); } }}>
-        {sceneView && showScene ? (
+        {sceneView && showScene && scene.composition ? (
+          <Suspense fallback={<p className="stage__empty" role="status">Loading the designed scene</p>}>
+            <div className="monitor" data-testid="designed-stage">
+              <div className="monitor__screen rstage">
+                <SandboxedScene composition={scene.composition} pictureUrls={urls} durationMs={scene.duration_ms ?? scene.recording?.duration_ms ?? 3000} ms={ms} index={index + 1} count={look.sceneCount ?? 1} />
+              </div>
+            </div>
+          </Suspense>
+        ) : sceneView && showScene ? (
           <Suspense fallback={<p className="stage__empty" role="status">Loading the scene…</p>}>
             <RemotionStage
               scene={scene}

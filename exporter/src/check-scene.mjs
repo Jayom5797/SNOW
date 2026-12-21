@@ -84,7 +84,7 @@ export async function compileScene(code) {
  * Draws compiled scene code at the judged frames and returns what the browser said and what the probe measured. Does NOT read the text:
  * the tests call it directly with hostile code to prove the page itself holds, whatever the text check misses.
  */
-export async function drawScene({ js, facts = {}, images = {}, frames = 300, serveUrl, browser = {}, index = 1, count = 1, timeoutMs = 30000, allow = [], jail = true, keepStill = null }) {
+export async function drawScene({ js, facts = {}, images = {}, frames = 300, serveUrl, browser = {}, index = 1, count = 1, timeoutMs = 30000, allow = [], jail = true, keepStill = null, unsafe = false }) {
   const { renderStill, selectComposition } = await import("@remotion/renderer");
   const logs = [];
   const layouts = {};
@@ -93,7 +93,7 @@ export async function drawScene({ js, facts = {}, images = {}, frames = 300, ser
     if (probe) layouts[probe.frame] = probe.report;
     else logs.push(`${log.type}: ${String(log.text).slice(0, 300)}`);
   };
-  const inputProps = { js, images, data: facts, frames, index, count, allow };
+  const inputProps = { js, images, data: facts, frames, index, count, allow, ...(unsafe ? { unsafe: true } : {}) };
   const common = { serveUrl, inputProps, logLevel: "error", timeoutInMilliseconds: timeoutMs, ...browser, chromiumOptions: { ...browser.chromiumOptions, flags: { ...browser.chromiumOptions?.flags, ...(jail ? JAIL_FLAGS : {}) } } };
   let problems;
   try {

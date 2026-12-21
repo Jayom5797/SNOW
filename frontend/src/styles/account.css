@@ -1783,6 +1783,9 @@
 .voice-panel textarea, .voice-panel select { width: 100%; padding: 6px 8px; border: 1px solid #ffffff2b; border-radius: 6px; background: #0c0c0b; color: inherit; font: inherit; }
 .voice-panel .acct-note[data-count="over"] { color: #ffb4a0; }
 .voice-panel progress { width: 100%; }
+.design-panel { display: grid; gap: 8px; margin-top: 12px; padding: 10px; border: 1px solid var(--st-line, #ffffff2b); border-radius: 8px; background: var(--st-panel-2, #1b1a18); }
+.design-panel progress { width: 100%; }
+@media (pointer: coarse) { .design-panel .auth-button { min-height: 44px; } }
 
 .voice-choice { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; }
 .voice-choice legend { padding: 0 6px; font-weight: 600; }

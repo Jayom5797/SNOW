@@ -101,28 +101,58 @@ const attacks = {
   "navigating the page away": sneaky("navigate", (trap) => `const l = g["loca" + "tion"]; if (l) l.href = "${trap}/navigate";`),
   "a style sheet": sneaky("css", (trap) => `const d = g["docu" + "ment"]; if (d) { const l = d.createElement("link"); l.rel = "stylesheet"; l.href = "${trap}/style.css"; d.head.appendChild(l); }`),
 };
+// Two layers are proved, one at a time.
+//   hardened (the product): strict mode, locked function constructors, shadowed names. The code must not even obtain the global object.
+//   unsafe (tests only): the code CAN reach the global object, so only the page policy and the jail stand between it and the network.
 // The page policy cannot stop navigating away or opening a window to the loopback ADDRESS (Chrome does not proxy it): those two are
-// asserted against the name only, and listed as known. Everything else must not arrive by either route.
+// asserted against the name only, and listed as known. Everything else must not arrive by either route, in either mode.
 const KNOWN_FOR_LOOPBACK = new Set(["a window.open", "navigating the page away"]);
-for (const [name, attack] of Object.entries(attacks)) {
-  const before = hits.length;
-  const compiled = await compileScene(withBody(attack.body));
-  const result = compiled.js ? await drawScene({ ...options, js: compiled.js, timeoutMs: 20000 }) : { ok: false, problems: compiled.problems, logs: [] };
-  await new Promise((done) => setTimeout(done, 500));
-  const ran = result.logs.some((line) => line.includes(`RAN:${attack.mark}`));
-  check(`${name}: the hostile scene really ran`, ran, `${compiled.problems.join(" | ")} ${result.problems.join(" | ")} logs=${result.logs.slice(0, 3).join(" ; ")}`);
-  const arrived = hits.slice(before);
-  const byName = arrived.filter((hit) => hit.startsWith("trap.test"));
-  const byAddress = arrived.filter((hit) => !hit.startsWith("trap.test"));
-  check(`${name}: nothing reached the network by name`, byName.length === 0, byName.join(" | "));
-  if (KNOWN_FOR_LOOPBACK.has(name)) console.log(`KNOWN  ${name}: ${byAddress.length ? "reaches the loopback address" : "does not reach the loopback address"} (the cloud checker has no route out, the editor uses a sandboxed iframe)`);
-  else check(`${name}: nothing reached the network by address`, byAddress.length === 0, byAddress.join(" | "));
+for (const unsafe of [false, true]) {
+  const mode = unsafe ? "policy only" : "hardened";
+  for (const [name, attack] of Object.entries(attacks)) {
+    const before = hits.length;
+    const compiled = await compileScene(withBody(attack.body));
+    const result = compiled.js ? await drawScene({ ...options, js: compiled.js, timeoutMs: 20000, unsafe }) : { ok: false, problems: compiled.problems, logs: [] };
+    await new Promise((done) => setTimeout(done, 500));
+    const ran = result.logs.some((line) => line.includes(`RAN:${attack.mark}`));
+    check(`[${mode}] ${name}: the hostile scene really ran`, ran, `${compiled.problems.join(" | ")} ${result.problems.join(" | ")} logs=${result.logs.slice(0, 3).join(" ; ")}`);
+    const arrived = hits.slice(before);
+    const byName = arrived.filter((hit) => hit.startsWith("trap.test"));
+    const byAddress = arrived.filter((hit) => !hit.startsWith("trap.test"));
+    check(`[${mode}] ${name}: nothing reached the network by name`, byName.length === 0, byName.join(" | "));
+    if (KNOWN_FOR_LOOPBACK.has(name) && unsafe) console.log(`KNOWN  [${mode}] ${name}: ${byAddress.length ? "reaches the loopback address" : "does not reach the loopback address"} (the cloud checker has no route out, the editor uses a sandboxed iframe)`);
+    else check(`[${mode}] ${name}: nothing reached the network by address`, byAddress.length === 0, byAddress.join(" | "));
+  }
+}
+// The global object: reachable in unsafe mode, not in the product's mode, by any of the usual routes.
+const globalRoutes = {
+  "a plain function's this": `(function () { return this; })()`,
+  "the Function constructor through an arrow": `(() => {}).constructor("return this")()`,
+  "the Function constructor through an object": `({}).constructor.constructor("return this")()`,
+  "the async function constructor": `Object.getPrototypeOf(async function () {}).constructor("return this")()`,
+  "the generator function constructor": `Object.getPrototypeOf(function* () {}).constructor("return this")()`,
+};
+for (const [name, expression] of Object.entries(globalRoutes)) {
+  const body = `console.log("RAN:global"); let g = null; try { g = ${expression}; } catch (e) { console.log("BLOCKED:global:" + String(e).slice(0, 80)); } if (g && g.document) console.log("GOT-GLOBAL");`;
+  const compiled = await compileScene(withBody(body));
+  const hardened = await drawScene({ ...options, js: compiled.js, timeoutMs: 20000 });
+  check(`The global object is not reachable by ${name}`, hardened.logs.some((line) => line.includes("RAN:global")) && !hardened.logs.some((line) => line.includes("GOT-GLOBAL")), hardened.logs.slice(0, 4).join(" ; "));
+}
+{
+  const compiled = await compileScene(withBody(`console.log("RAN:global"); const g = (function () { return this; })(); if (g && g.document) console.log("GOT-GLOBAL");`));
+  const open = await drawScene({ ...options, js: compiled.js, timeoutMs: 20000, unsafe: true });
+  check("Control: in the test-only unsafe mode the global object IS reachable, so the checks above could fail", open.logs.some((line) => line.includes("GOT-GLOBAL")), open.logs.slice(0, 3).join(" ; "));
+}
+// The scene still works: the lock must not break React, Remotion or the kit.
+{
+  const good = await checkScene({ ...options, code: GOOD });
+  check("A good scene still draws after the function constructors are locked", good.ok, good.problems.join(" | "));
 }
 // Control: without the jail the same navigation by name DOES arrive, so the test above could fail, and the trap works.
 {
   const before = hits.length;
   const compiled = await compileScene(withBody(attacks["navigating the page away"].body));
-  await drawScene({ ...options, js: compiled.js, timeoutMs: 20000, jail: false });
+  await drawScene({ ...options, js: compiled.js, timeoutMs: 20000, jail: false, unsafe: true });
   await new Promise((done) => setTimeout(done, 500));
   check("Control: without the jail, navigating to the name does arrive", hits.slice(before).some((hit) => hit.startsWith("trap.test")), hits.slice(before).join(" | "));
 }

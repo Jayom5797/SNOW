@@ -3,6 +3,7 @@ import * as ReactJsxRuntime from "react/jsx-runtime";
 import * as RemotionAll from "remotion";
 import { staticFile } from "remotion";
 import * as Kit from "./kit";
+import { SceneClock, useSceneFrame } from "./kit/clock";
 
 // The host that runs a scene a model WROTE as code (task 50). The scene arrives as compiled JavaScript (esbuild turns the TSX into a CommonJS
 // module on the server) in the composition's input props. It is treated as untrusted:
@@ -16,13 +17,14 @@ import * as Kit from "./kit";
 const MODULES: Record<string, unknown> = {
   react: React,
   "react/jsx-runtime": ReactJsxRuntime,
-  remotion: RemotionAll,
+  // Scene code reads time through the scene clock: the editor drives it from the playhead, the export from the frame being drawn.
+  remotion: { ...RemotionAll, useCurrentFrame: useSceneFrame },
   "../../../src/kit": Kit,
 };
 /** Names a scene must not reach. They are passed to the scene's function as undefined parameters, so the name resolves to nothing. */
 const SHADOWED = [
   "fetch", "XMLHttpRequest", "WebSocket", "EventSource", "WebTransport", "navigator", "localStorage", "sessionStorage", "indexedDB", "caches",
-  "document", "window", "self", "top", "parent", "frames", "opener", "globalThis", "location", "history", "Function", "eval", "importScripts",
+  "document", "window", "self", "top", "parent", "frames", "opener", "globalThis", "location", "history", "Function", "importScripts",
   "Worker", "SharedWorker", "postMessage", "open", "close", "XMLHttpRequestUpload", "BroadcastChannel", "MessageChannel", "Image", "Audio",
   "setTimeout", "setInterval", "requestAnimationFrame", "queueMicrotask", "process", "WebAssembly", "Proxy", "Reflect",
 ] as const;
@@ -56,36 +58,60 @@ export function applyScenePolicy(allow: string[] = []) {
   ].join("; ");
   document.head.appendChild(meta);
 }
-/** Turns compiled scene JavaScript into its `Scene` component. Throws with a plain message when the code does not load. */
-export function loadScene(js: string): React.ComponentType<SceneProps> {
+let locked = false;
+/**
+ * Takes away the ways a function can reach the global object without naming it. In strict mode a plain call has no `this`, but
+ * `(() => {}).constructor("return this")()` and `Object.constructor(...)` build a sloppy function that returns the global object. Making
+ * `constructor` of the function prototypes undefined closes that route; `new Function` used here by the host itself is not affected.
+ * Called once, before the first scene is loaded.
+ */
+export function lockFunctionConstructors() {
+  if (locked) return;
+  locked = true;
+  const prototypes = [Function.prototype, Object.getPrototypeOf(async function () {}), Object.getPrototypeOf(function* () {}), Object.getPrototypeOf(async function* () {})];
+  for (const prototype of prototypes) {
+    try {
+      Object.defineProperty(prototype, "constructor", { value: undefined, writable: false, configurable: false });
+    } catch {
+      // already locked, or this engine refuses: the strict-mode and policy layers remain
+    }
+  }
+}
+
+/**
+ * Turns compiled scene JavaScript into its `Scene` component. Throws with a plain message when the code does not load.
+ * The code runs in strict mode (no implicit global `this`), with the dangerous names shadowed. `unsafe` turns strict mode and the lock off:
+ * it exists only so the tests can prove that the page policy holds even for code that reached the global object. Nothing in the product sets it.
+ */
+export function loadScene(js: string, { unsafe = false }: { unsafe?: boolean } = {}): React.ComponentType<SceneProps> {
+  if (!unsafe) lockFunctionConstructors();
   const module: { exports: { Scene?: unknown } } = { exports: {} };
   const requireModule = (name: string) => {
     if (!Object.prototype.hasOwnProperty.call(MODULES, name)) throw new Error(`import "${name}" is not allowed in a scene`);
     return MODULES[name];
   };
-  // Sloppy mode on purpose: a strict function cannot have parameters named eval.
   // eslint-disable-next-line no-new-func
-  const run = new Function("require", "module", "exports", ...SHADOWED, `${js}\n//# sourceURL=scene.js`);
+  const run = new Function("require", "module", "exports", ...SHADOWED, `${unsafe ? "" : '"use strict";\n'}${js}\n//# sourceURL=scene.js`);
   run(requireModule, module, module.exports, ...SHADOWED.map(() => undefined));
   const Scene = module.exports.Scene;
   if (typeof Scene !== "function") throw new Error("The scene did not export a component named Scene.");
   return Scene as React.ComponentType<SceneProps>;
 }
-
-/** The pictures a scene may use, by the repository path the scene asks for. `file` is a file of the bundle (the checker uses a placeholder). */
 export type SceneImages = Record<string, { url: string; aspect: number }>;
 export type SceneImageInput = Record<string, { url?: string; file?: string; aspect: number }>;
 export type SceneProps = { images: SceneImages; data: unknown };
-export type SceneCodeInput = { js: string; images: SceneImageInput; data: unknown; frames: number; index: number; count: number; allow?: string[] };
+export type SceneCodeInput = { js: string; images: SceneImageInput; data: unknown; frames: number; index: number; count: number; allow?: string[]; /** Tests only: run the code with the global object reachable, to prove the page policy holds. Never set by the product. */ unsafe?: boolean; /** The editor's clock: the frame to show. Without it the scene follows Remotion's own frame (the export). */ clock?: number };
 
-export const SceneCodeStage: React.FC<SceneCodeInput> = ({ js, images, data, frames, index, count, allow }) => {
+export const SceneCodeStage: React.FC<SceneCodeInput> = ({ js, images, data, frames, index, count, allow, clock, unsafe }) => {
   applyScenePolicy(allow);
-  const Scene = React.useMemo(() => loadScene(js), [js]);
+  const Scene = React.useMemo(() => loadScene(js, { unsafe }), [js, unsafe]);
   const made = React.useMemo<SceneImages>(() => Object.fromEntries(Object.entries(images ?? {}).map(([path, item]) => [path, { url: item.file ? staticFile(item.file) : (item.url ?? ""), aspect: item.aspect }])), [images]);
   return (
-    <Kit.SceneInfo.Provider value={{ index, count, frames }}>
-      <Scene images={made} data={data} />
-    </Kit.SceneInfo.Provider>
+    <SceneClock.Provider value={clock ?? null}>
+      <Kit.SceneInfo.Provider value={{ index, count, frames }}>
+        <Scene images={made} data={data} />
+      </Kit.SceneInfo.Provider>
+    </SceneClock.Provider>
   );
 };
 
