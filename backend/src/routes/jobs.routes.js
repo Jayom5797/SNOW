@@ -21,6 +21,7 @@ jobsRouter.post("/jobs", requireUser, async (request, response) => {
   if (type === "transcribe_scene") return startTranscription(request, response);
   if (type === "run_agent") return startAgent(request, response);
   if (type === "synthesize_scene") return startVoice(request, response);
+  if (type === "write_scene_code") return startDesign(request, response);
   if (type === "export_video") return startExport(request, response);
   if (type !== "import_repo") {
     response.status(400).json({ error: "That kind of job isn't supported." });
@@ -241,6 +242,8 @@ async function startAgent(request, response) {
 const MAX_ACTIVE_VOICES = 2;
 const MAX_VOICES_PER_DAY = 60;
 const SCENE_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+// The most designed scenes a tour may hold (shared/tour-schema.js, TOUR_LIMITS.maxCompositions: the deployed API is built from backend/ alone).
+const MAX_DESIGNED_SCENES = 8;
 
 // Starts a made voice for one scene: its script (the scene's notes in the creator's draft) is read aloud by a speech service.
 // The worker reads the script from the draft itself, so only the tour, the scene and a voice from the list travel in the job.
@@ -313,7 +316,71 @@ async function startVoice(request, response) {
   response.status(202).json({ id: jobId });
 }
 
-// ---- Exporting a published video as an MP4 ----------------------------------------------------------------------------------------------
+// ---- Designing a scene as code (task 50) -------------------------------------------------------------------------------------------------
+// A model writes one built scene as a Remotion scene from the scene's own facts and a checker measures it (worker/src/write-scene-code.js).
+// Each run costs a few cents of Bedrock (open models the account's credits cover) and some checker time, so it is limited like the voices:
+// one at a time, and a number a day. Only the tour and the scene travel in the job; the worker reads the scene from the creator's draft.
+const MAX_ACTIVE_DESIGNS = 1;
+const MAX_DESIGNS_PER_DAY = 40;
+async function startDesign(request, response) {
+  const { tourId, sceneKey } = request.body ?? {};
+  if (typeof tourId !== "string" || !UUID.test(tourId) || typeof sceneKey !== "string" || !SCENE_KEY.test(sceneKey)) {
+    response.status(400).json({ error: "Choose a scene of one of your tours." });
+    return;
+  }
+  const db = request.db;
+  const draft = await db.from("tour_drafts").select("id,content").eq("tour_id", tourId).maybeSingle();
+  if (draft.error) return sendDataError(response, draft.error);
+  const scene = draft.data?.content?.scenes?.find((item) => item.key === sceneKey);
+  if (!scene) {
+    response.status(404).json({ error: "That scene wasn't found." });
+    return;
+  }
+  if (!Array.isArray(scene.layers) || scene.layers.length === 0) {
+    response.status(409).json({ error: "This scene has no text or picture to design yet. Build it first, then design it." });
+    return;
+  }
+  const designed = (draft.data.content.scenes ?? []).filter((item) => item.key !== sceneKey && item.composition).length;
+  if (designed >= MAX_DESIGNED_SCENES) {
+    response.status(409).json({ error: `A tour can have at most ${MAX_DESIGNED_SCENES} designed scenes. Switch one back to the simple version first.` });
+    return;
+  }
+  const active = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "write_scene_code")
+    .in("status", ["queued", "running"])
+    .gte("created_at", new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString());
+  if (active.error) return sendDataError(response, active.error);
+  if ((active.count ?? 0) >= MAX_ACTIVE_DESIGNS) {
+    response.status(429).json({ error: "A scene is already being designed. Wait for it to finish." });
+    return;
+  }
+  const today = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "write_scene_code")
+    .gte("created_at", new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString());
+  if (today.error) return sendDataError(response, today.error);
+  if ((today.count ?? 0) >= MAX_DESIGNS_PER_DAY) {
+    response.status(429).json({ error: `You've designed ${MAX_DESIGNS_PER_DAY} scenes today, which is the daily limit. Try again tomorrow.` });
+    return;
+  }
+  const created = await db.from("jobs").insert({ type: "write_scene_code", input: { tour_id: tourId, scene_key: sceneKey } }).select("id").single();
+  if (created.error) return sendDataError(response, created.error);
+  const jobId = created.data.id;
+  try {
+    if (usesS3()) await putObject(`jobs/${jobId}.json`, JSON.stringify({ jobId }));
+    else runJobLocally(jobId);
+  } catch (error) {
+    console.error("Could not start the worker:", error);
+    await db.from("jobs").update({ status: "cancelled" }).eq("id", jobId);
+    response.status(502).json({ error: "The design couldn't be started. Try again in a moment." });
+    return;
+  }
+  response.status(202).json({ id: jobId });
+}
+// ---- Exporting a published video as an MP4 --------------------------------------------------------------------------------------------------
 // The exporter opens the tour's public page like a visitor and draws it frame by frame, so only a tour that is shared by link (unlisted or
 // public) and has a published version can be exported. The job row names the tour, its link name and the version; the exporter reads
 // nothing else from the request.

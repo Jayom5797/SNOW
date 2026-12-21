@@ -13,6 +13,7 @@
 //                 presenter?: {shape, corner, size, mirror},   // overrides the tour default
 //                 layers?: [ image or text laid over the diagram, see checkLayers ],
 //                 cuts?: [ {start_ms, end_ms} ],   // stretches of the recording the player skips (pauses, filler words)
+//                 composition?: {source, js, facts, pictures, model?},   // a designed scene written as code (task 50), see checkComposition
 //                 trim?: {start_ms, end_ms},   // the part of the recording that plays; times of
 //                                              // highlights, transcript and pointer stay in recording time
 //                 highlights: [ {at_ms, nodes: [key], edges: [key]} ] } ] }
@@ -54,6 +55,13 @@ export const TOUR_LIMITS = {
   codeTextLength: 4000,
   codeLabelLength: 80,
   codeLanguageLength: 30,
+  // A designed scene (task 50): the TSX a model wrote, the JavaScript it compiles to, and the facts it may show. The whole draft is limited
+  // to 512 KB by the database, so these are sized so that the most a tour may hold (8 scenes) stays near 300 KB.
+  maxCompositions: 8,
+  compositionSourceLength: 12000,
+  compositionJsLength: 20000,
+  compositionFactsLength: 6000,
+  maxCompositionPictures: 12,
 };
 
 export const PRESENTER_OPTIONS = {
@@ -434,6 +442,38 @@ function checkCode(value, path, errors) {
     }
   });
 }
+/**
+ * A designed scene: a model wrote it as code from the scene's facts (task 50). `source` is the TSX (what "ask the AI to change this" edits),
+ * `js` is the checked, compiled version that is drawn, `facts` is everything the scene may show, and `pictures` maps a repository path to one
+ * of the tour's own picture assets (by id, never by address) with its width divided by its height.
+ * The code is untrusted: it only ever runs in a sandbox (video/src/SceneHost.tsx and the editor's iframe), and a scene keeps its ordinary
+ * layers as well, which are drawn wherever the sandbox is not available.
+ */
+function checkComposition(value, path, errors) {
+  if (!isObject(value)) return errors.push({ path, message: "A designed scene must be an object." });
+  checkKeys(value, ["source", "js", "facts", "pictures", "model"], path, errors);
+  if (typeof value.source !== "string" || value.source.length < 1 || value.source.length > TOUR_LIMITS.compositionSourceLength) errors.push({ path: `${path}.source`, message: `The scene's code must be 1 to ${TOUR_LIMITS.compositionSourceLength} characters.` });
+  if (typeof value.js !== "string" || value.js.length < 1 || value.js.length > TOUR_LIMITS.compositionJsLength) errors.push({ path: `${path}.js`, message: `The scene's compiled code must be 1 to ${TOUR_LIMITS.compositionJsLength} characters.` });
+  if (!isObject(value.facts)) errors.push({ path: `${path}.facts`, message: "The facts of a designed scene must be an object." });
+  else if (JSON.stringify(value.facts).length > TOUR_LIMITS.compositionFactsLength) errors.push({ path: `${path}.facts`, message: `The facts of a designed scene must be at most ${TOUR_LIMITS.compositionFactsLength} characters.` });
+  if (value.model !== undefined) checkText(value.model, `${path}.model`, "The model name", { max: 80 }, errors);
+  if (value.pictures !== undefined) {
+    if (!isObject(value.pictures)) return errors.push({ path: `${path}.pictures`, message: "The pictures of a designed scene must be an object." });
+    const entries = Object.entries(value.pictures);
+    if (entries.length > TOUR_LIMITS.maxCompositionPictures) errors.push({ path: `${path}.pictures`, message: `A designed scene can use at most ${TOUR_LIMITS.maxCompositionPictures} pictures.` });
+    for (const [name, item] of entries) {
+      const at = `${path}.pictures[${JSON.stringify(name).slice(0, 60)}]`;
+      if (name.length < 1 || name.length > TOUR_LIMITS.pathLength) errors.push({ path: at, message: "A picture name must be 1 to " + TOUR_LIMITS.pathLength + " characters." });
+      if (!isObject(item)) {
+        errors.push({ path: at, message: "A picture must be an object like { asset, aspect }." });
+        continue;
+      }
+      checkKeys(item, ["asset", "aspect"], at, errors);
+      if (typeof item.asset !== "string" || !UUID.test(item.asset)) errors.push({ path: `${at}.asset`, message: "A picture must name one of your pictures by its id." });
+      if (typeof item.aspect !== "number" || !Number.isFinite(item.aspect) || item.aspect < 0.1 || item.aspect > 10) errors.push({ path: `${at}.aspect`, message: "A picture's width divided by its height must be a number from 0.1 to 10." });
+    }
+  }
+}
 function checkCamera(value, path, errors) {
   if (!isObject(value)) return errors.push({ path, message: "The camera move must be an object like { move: \"push-in\", amount: 12 }." });
   checkKeys(value, ["move", "amount"], path, errors);
@@ -446,9 +486,10 @@ function checkScene(scene, index, sceneKeys, errors, options) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice", "camera", "code"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice", "camera", "code", "composition"], path, errors);
   if (scene.camera !== undefined) checkCamera(scene.camera, `${path}.camera`, errors);
   if (scene.code !== undefined) checkCode(scene.code, `${path}.code`, errors);
+  if (scene.composition !== undefined) checkComposition(scene.composition, `${path}.composition`, errors);
   // A made voice is always labelled: the narration of this scene was written by a speech service, not recorded by the creator.
   if (scene.voice !== undefined) {
     if (!isObject(scene.voice)) errors.push({ path: `${path}.voice`, message: "The voice label must be an object like { source: \"ai\", name: \"Joanna\" }." });
@@ -572,6 +613,8 @@ export function validateTour(content, options = {}) {
   if (content.scenes.length > TOUR_LIMITS.maxScenes) errors.push({ path: "scenes", message: `A tour can have at most ${TOUR_LIMITS.maxScenes} scenes.` });
   const sceneKeys = new Set();
   content.scenes.forEach((scene, index) => checkScene(scene, index, sceneKeys, errors, options));
+  const designed = content.scenes.filter((scene) => isObject(scene) && scene.composition !== undefined).length;
+  if (designed > TOUR_LIMITS.maxCompositions) errors.push({ path: "scenes", message: `A tour can have at most ${TOUR_LIMITS.maxCompositions} designed scenes.` });
   return { ok: errors.length === 0, errors };
 }
 

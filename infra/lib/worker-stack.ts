@@ -193,7 +193,7 @@ export class WorkerStack extends Stack {
       architecture: lambda.Architecture.X86_64,
       memorySize: 2048,
       ephemeralStorageSize: Size.gibibytes(1),
-      timeout: Duration.minutes(2),
+      timeout: Duration.minutes(3),
       vpc: checkerVpc,
       vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
       securityGroups: [checkerSecurityGroup],

@@ -194,3 +194,22 @@ describe("POST /api/jobs for a transcript", () => {
     expect(response.body.error).toMatch(/saved recording/);
   });
 });
+describe("POST /api/jobs to design a scene", () => {
+  const start = (body) => request(app).post("/api/jobs").set("Authorization", `Bearer ${token}`).send({ type: "write_scene_code", ...body });
+  it("needs a signed-in user", async () => {
+    await request(app).post("/api/jobs").send({ type: "write_scene_code", tourId: "00000000-0000-4000-8000-000000000000", sceneKey: "scene-1" }).expect(401);
+  });
+  it.each([[undefined, "scene-1"], ["nope", "scene-1"], ["00000000-0000-4000-8000-000000000000", undefined], ["00000000-0000-4000-8000-000000000000", "../x"], ["00000000-0000-4000-8000-000000000000", ""]])("rejects the tour %s and scene %s", async (tourId, sceneKey) => {
+    const response = await start({ tourId, sceneKey });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(/scene of one of your tours/);
+  });
+});
+describe("the limit of designed scenes", () => {
+  it("is the same in the API as in the tour format", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { TOUR_LIMITS } = await import("../../shared/tour-schema.js");
+    const source = readFileSync(new URL("../src/routes/jobs.routes.js", import.meta.url), "utf8");
+    expect(Number(/const MAX_DESIGNED_SCENES = (\d+);/.exec(source)?.[1])).toBe(TOUR_LIMITS.maxCompositions);
+  });
+});
