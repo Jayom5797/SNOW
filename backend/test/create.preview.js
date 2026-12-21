@@ -42,7 +42,7 @@ if (brief.length > 800) throw new Error(`The brief is ${brief.length} characters
 
 const admin = createServerAdmin({ baseUrl: `${backendUrl}/auth`, awsCredentialsProvider: fromIni({ profile: process.env.AWS_PROFILE ?? "snow" }) });
 const email = `create-${Date.now()}@example.com`;
-const password = `Cr-${randomBytes(12).toString("base64url")}`;
+const password = `${randomBytes(12).toString("base64url")}Aa1`;
 const started = Date.now();
 const since = () => `${((Date.now() - started) / 1000).toFixed(0).padStart(5)} s`;
 const results = [];
