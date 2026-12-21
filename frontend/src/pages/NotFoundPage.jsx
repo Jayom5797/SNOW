@@ -28,7 +28,7 @@ export default function NotFoundPage() {
   }
 
   return (
-    <main className="original-404">
+    <main id="main" tabIndex={-1} className="original-404">
       <iframe
         ref={frameRef}
         src="/404.html"

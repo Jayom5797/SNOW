@@ -3,18 +3,11 @@ import useDocumentTitle from "../../hooks/useDocumentTitle.js";
 import useSession from "../../hooks/useSession.js";
 import { backend } from "../../lib/backend.js";
 import { AuthUnavailable } from "../auth/AuthLayout.jsx";
+import { ACCOUNT_LINKS, APP_LINKS } from "../../lib/appNav.js";
 import PageShell from "../PageShell.jsx";
 
-const LINKS = [
-  { to: "/dashboard", label: "Dashboard" },
-  { to: "/library", label: "Library" },
-  { to: "/make", label: "Make a video" },
-  { to: "/tours", label: "Tours" },
-  { to: "/diagrams", label: "Diagrams" },
-  { to: "/profile", label: "Profile", secondary: true },
-  { to: "/settings", label: "Settings", secondary: true },
-  { to: "/help", label: "Help", secondary: true },
-];
+// The same lists the account menu and the Library's rail use (lib/appNav.js).
+const LINKS = [...APP_LINKS.map(({ to, label }) => ({ to, label })), ...ACCOUNT_LINKS.map(({ to, label }) => ({ to, label, secondary: true }))];
 
 export function AccountNav() {
   return (
@@ -62,8 +55,8 @@ export default function AccountLayout({ title, intro, children, wide = false }) 
   }
 
   return (
-    <PageShell>
-      <main className={wide ? "acct acct--wide" : "acct"}>
+    <PageShell app>
+      <main id="main" tabIndex={-1} className={wide ? "acct acct--wide" : "acct"}>
         <AccountNav />
         <div className="acct__main">
           <h1 className="acct__title">{title}</h1>

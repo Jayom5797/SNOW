@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from "react";
-import { Navigate, useLocation, useSearchParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { AuthUnavailable } from "../components/auth/AuthLayout.jsx";
 import LibraryView from "../components/library/LibraryView.jsx";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
@@ -11,7 +11,7 @@ import "../styles/library.css";
 
 // Everything the person has made, in one place. Like the studio it fills the window and has no site header; the folder, kind, tag and
 // search live in the address, so a view can be bookmarked and the Back button works.
-function Library() {
+function Library({ user, onSignOut }) {
   const data = useLibrary();
   const [params, setParams] = useSearchParams();
   useDocumentTitle("Library");
@@ -28,12 +28,13 @@ function Library() {
     },
     [setParams],
   );
-  return <LibraryView data={data} scope={scope} onScope={onScope} />;
+  return <LibraryView data={data} scope={scope} onScope={onScope} user={user} onSignOut={onSignOut} />;
 }
 
 export default function LibraryPage() {
   const session = useSession();
   const location = useLocation();
+  const navigate = useNavigate();
   if (!backend) return <AuthUnavailable />;
   if (session.status === "signed-out") return <Navigate to="/signin" replace state={{ from: location.pathname }} />;
   if (session.status === "error") {
@@ -51,5 +52,13 @@ export default function LibraryPage() {
       </div>
     );
   }
-  return <Library />;
+  return (
+    <Library
+      user={session.user}
+      onSignOut={async () => {
+        await session.signOut();
+        navigate("/");
+      }}
+    />
+  );
 }

@@ -1,5 +1,7 @@
-import { useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { Link } from "react-router-dom";
+import { ACCOUNT_LINKS, APP_LINKS } from "../../lib/appNav.js";
+import { displayName, initialOf } from "../../lib/account.js";
 import { TYPES, TYPE_LABELS, TYPE_SINGULAR, ago, buildFolders, buildItems, buildTags, countByType, filterItems, recent, writeScope } from "../../lib/library.js";
 
 // The Library as a workspace: an icon rail, a sidebar with the repositories as folders (or the tags in use), the kinds of item as cards,
@@ -27,15 +29,55 @@ const ICONS = {
   tag: <Icon><path d="M3 12V4h8l10 10-8 8z" /><circle cx="7.5" cy="8.5" r="1.2" /></Icon>,
 };
 
-const RAIL = [
-  { to: "/dashboard", label: "Home", icon: "home" },
-  { to: "/library", label: "Library", icon: "library", current: true },
-  { to: "/tours", label: "Tours", icon: "tour" },
-  { to: "/diagrams", label: "Diagrams", icon: "diagram" },
-  { to: "/make", label: "Make", icon: "video" },
-];
+// The signed-in person's account menu in the rail: the same links as the account menu of the other pages, and Sign out.
+function RailAccount({ user, onSignOut }) {
+  const [open, setOpen] = useState(false);
+  const root = useRef(null);
+  const button = useRef(null);
+  const menuId = useId();
+  useEffect(() => {
+    if (!open) return undefined;
+    const outside = (event) => {
+      if (!root.current?.contains(event.target)) setOpen(false);
+    };
+    const escape = (event) => {
+      if (event.key === "Escape") {
+        setOpen(false);
+        button.current?.focus();
+      }
+    };
+    document.addEventListener("pointerdown", outside);
+    document.addEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("pointerdown", outside);
+      document.removeEventListener("keydown", escape);
+    };
+  }, [open]);
+  const name = user ? displayName(user) : "Account";
+  return (
+    <div className="lib-account" ref={root} onBlur={(event) => { if (open && !root.current?.contains(event.relatedTarget)) setOpen(false); }}>
+      <button ref={button} type="button" className="lib-rail__item" aria-expanded={open} aria-controls={menuId} onClick={() => setOpen((value) => !value)}>
+        <span className="lib-initial" aria-hidden="true">{user ? initialOf(user) : "?"}</span>
+        <span>Account</span>
+        <span className="lib-sr">menu</span>
+      </button>
+      {open ? (
+        <div className="lib-account__panel" id={menuId}>
+          <p className="lib-account__who">
+            <strong>{name}</strong>
+            {user?.email && user.email !== name ? <span>{user.email}</span> : null}
+          </p>
+          {ACCOUNT_LINKS.map((link) => (
+            <Link key={link.to} to={link.to}>{link.label}</Link>
+          ))}
+          {onSignOut ? <button type="button" onClick={onSignOut}>Sign out</button> : null}
+        </div>
+      ) : null}
+    </div>
+  );
+}
 
-export default function LibraryView({ data, scope, onScope }) {
+export default function LibraryView({ data, scope, onScope, user = null, onSignOut = null }) {
   const searchId = useId();
   const [open, setOpen] = useState(false);
   const [limit, setLimit] = useState(ROWS_SHOWN);
@@ -63,12 +105,13 @@ export default function LibraryView({ data, scope, onScope }) {
         <Link to="/" className="lib-rail__mark" aria-label="SNOW home">
           <img src="/brand/snow-logo-mark.png" alt="" width="28" height="28" />
         </Link>
-        {RAIL.map((entry) => (
-          <Link key={entry.to} to={entry.to} className="lib-rail__item" aria-current={entry.current ? "page" : undefined}>
+        {APP_LINKS.map((entry) => (
+          <Link key={entry.to} to={entry.to} className="lib-rail__item" aria-current={entry.to === "/library" ? "page" : undefined}>
             {ICONS[entry.icon]}
-            <span>{entry.label}</span>
+            <span>{entry.short}</span>
           </Link>
         ))}
+        <RailAccount user={user} onSignOut={onSignOut} />
       </nav>
 
       <aside className="lib-side" aria-label="Folders and tags" data-open={open}>
@@ -139,7 +182,7 @@ export default function LibraryView({ data, scope, onScope }) {
         </div>
       </aside>
 
-      <main className="lib-main">
+      <main id="main" tabIndex={-1} className="lib-main">
         <header className="lib-head">
           <h2>{scopeName}</h2>
           <div className="lib-head__actions">

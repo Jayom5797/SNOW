@@ -24,7 +24,7 @@ export default function DiagramPreview({ diagram, label = "Diagram", highlight =
     return <p className="diagram-preview__empty">This diagram has no nodes yet.</p>;
   }
   return (
-    <div className="diagram-preview" data-clickable={onNodeClick ? "true" : "false"} data-highlighting={lit ? "true" : "false"} role="img" aria-label={`${label}: ${nodes.map((node) => node.data.label).join(", ")}`}>
+    <div className="diagram-preview" data-clickable={onNodeClick ? "true" : "false"} data-highlighting={lit ? "true" : "false"} role="group" aria-label={`${label}: ${nodes.map((node) => node.data.label).join(", ")}`}>
       <ReactFlow
         nodes={nodes}
         edges={edges}
@@ -35,6 +35,8 @@ export default function DiagramPreview({ diagram, label = "Diagram", highlight =
         nodesDraggable={false}
         nodesConnectable={false}
         elementsSelectable={false}
+        nodesFocusable={Boolean(onNodeClick)}
+        edgesFocusable={false}
         onNodeClick={onNodeClick ? (_event, node) => onNodeClick(node.id) : undefined}
         panOnDrag={false}
         zoomOnScroll={false}

@@ -1804,6 +1804,7 @@
 .make__prompt { display: grid; gap: 6px; padding: 12px; border: 1px solid #ffffff1f; border-radius: 12px; background: #161615; }
 .make__prompt textarea { width: 100%; border: 0; background: transparent; resize: vertical; }
 .make__prompt textarea:focus { outline: 0; }
+.make__prompt textarea:focus-visible { outline: 2px solid var(--color-flame); outline-offset: -2px; border-radius: 8px; }
 .make__ready { display: grid; justify-items: start; gap: 4px; }
 .bot { display: inline-grid; line-height: 0; }
 
@@ -1948,3 +1949,37 @@ progress::-moz-progress-bar { background: var(--color-flame); border-radius: 99p
   .outline__actions .auth-button { flex: 1 1 30%; }
   .build__state { justify-content: flex-start; }
 }
+
+/* Links inside a sentence are underlined, so they do not depend on colour alone (WCAG 1.4.1). Links that are rows, cards or buttons are not. */
+.acct-panel p a,
+.acct-section p a,
+.help-item a,
+.help-more a {
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+/* One width for every signed-in page: the container above (1080 px) holds the panels edge to edge; only forms and long text keep a narrower
+   measure inside it. The Tours panels used to stop at 760 px and leave the right side empty. */
+.acct-sections--wide { max-width: none; }
+
+/* On a phone, a link that stands alone (the brand, a tour's name, a repository, a footer link) is a 44 px target, as a button is. A link inside a
+   sentence keeps the height of its line. */
+@media (max-width: 800px) {
+  .page-shell header a.relative,
+  .home-tours__title,
+  .acct-repos li > a,
+  .acct-repos li a[href^="https://github.com"],
+  .site-footer a,
+  .site-footer__logo {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+  }
+  .home-tours__title { padding: 4px 0; }
+}
+
+/* The name of a row (a tour, a diagram, a repository) looks the same everywhere: cream, semibold, underlined on hover. Cyan is kept for the one
+   thing to do next and for links inside a sentence. */
+.tour-row__main a { color: var(--color-text); font-weight: 600; text-decoration: none; }
+.tour-row__main a:hover { color: var(--color-text); text-decoration: underline; text-underline-offset: 3px; }

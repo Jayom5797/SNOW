@@ -42,7 +42,7 @@ export default function HealthPage() {
   }, [loadHealth]);
 
   return (
-    <main className="health-page">
+    <main id="main" tabIndex={-1} className="health-page">
       <div className="health-page__glow" aria-hidden="true" />
       <section className="health-card">
         <div className="health-card__header">

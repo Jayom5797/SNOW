@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import useSession from "../hooks/useSession.js";
+import { ACCOUNT_LINKS, APP_LINKS } from "../lib/appNav.js";
 import { displayName, initialOf } from "../lib/account.js";
 
 function AccountMenu({ user, onSignOut }) {
@@ -62,11 +63,11 @@ function AccountMenu({ user, onSignOut }) {
             <strong>{name}</strong>
             {user.email && user.email !== name ? <span>{user.email}</span> : null}
           </p>
-          <Link to="/dashboard">Dashboard</Link>
-          <Link to="/tours">Tours</Link>
-          <Link to="/profile">Profile</Link>
-          <Link to="/settings">Settings</Link>
-          <Link to="/help">Help</Link>
+          {[...APP_LINKS, ...ACCOUNT_LINKS].map((link) => (
+            <Link key={link.to} to={link.to}>
+              {link.label}
+            </Link>
+          ))}
           <button type="button" onClick={onSignOut}>
             Sign out
           </button>

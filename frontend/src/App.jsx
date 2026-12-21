@@ -1,6 +1,8 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { Route, Routes, useLocation } from "react-router-dom";
 import TourGuide from "./components/onboarding/TourGuide.jsx";
+import SkipLink from "./components/SkipLink.jsx";
+import { pageKey } from "./lib/appNav.js";
 import DashboardPage from "./pages/DashboardPage.jsx";
 import DiagramEditorPage from "./pages/DiagramEditorPage.jsx";
 import AgentRunPage from "./pages/AgentRunPage.jsx";
@@ -40,10 +42,30 @@ function ScrollToTop() {
   return null;
 }
 
+// After a page change, keyboard and screen reader users start at the new page's content, not on the link they pressed (which is gone).
+// Choosing a scene of the same tour, or a step of the same video, is not a page change, and a control the person already put focus in
+// is left alone.
+function RouteFocus() {
+  const { pathname } = useLocation();
+  const previous = useRef(pageKey(pathname));
+  useEffect(() => {
+    const key = pageKey(pathname);
+    if (key === previous.current) return undefined;
+    previous.current = key;
+    const frame = requestAnimationFrame(() => {
+      const main = document.getElementById("main");
+      if (main && !main.contains(document.activeElement)) main.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [pathname]);
+  return null;
+}
 export default function App() {
   return (
     <>
+      <SkipLink />
       <ScrollToTop />
+      <RouteFocus />
       <TourGuide />
       <Routes>
         <Route path="/" element={<HomePage />} />

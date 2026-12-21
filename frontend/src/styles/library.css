@@ -128,3 +128,24 @@
   .lib-table td { display: flex; gap: 8px; margin-top: 4px; font-size: 13px; }
   .lib-table td::before { content: attr(data-label); min-width: 84px; color: var(--st-muted); }
 }
+
+/* the account menu in the rail: the same links as the account menu of the other pages, and Sign out */
+button.lib-rail__item { width: 100%; border: 0; background: transparent; font: inherit; font-size: 11px; line-height: 1.2; cursor: pointer; }
+.lib-account { position: relative; margin-top: auto; }
+.lib-initial { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--color-flame); color: #0c0c0b; font: 600 13px/1 inherit; }
+.lib-account__panel { position: fixed; left: 84px; bottom: 12px; z-index: 10; display: grid; min-width: 230px; gap: 2px; padding: 8px; border: 1px solid var(--st-line); border-radius: 12px; background: var(--st-panel-2); box-shadow: 0 16px 40px #000a; }
+.lib-account__who { display: grid; gap: 2px; margin: 0 0 6px; padding: 6px 10px 10px; border-bottom: 1px solid var(--st-line); overflow-wrap: anywhere; }
+.lib-account__who span { color: var(--st-muted); font-size: 12px; }
+.lib-account__panel a, .lib-account__panel button { display: flex; align-items: center; min-height: 40px; padding: 0 10px; border: 0; border-radius: 8px; background: transparent; color: var(--color-text); font: 500 14px/1 inherit; text-align: left; text-decoration: none; cursor: pointer; }
+.lib-account__panel a:hover, .lib-account__panel button:hover { background: #ffffff0f; }
+@media (max-width: 800px) {
+  .lib-account { flex: 1; margin-top: 0; }
+  .lib-account__panel { position: fixed; left: 12px; right: 12px; top: 64px; bottom: auto; }
+  .lib-account__panel a, .lib-account__panel button { min-height: 44px; }
+}
+
+@media (max-width: 800px) {
+  .lib-item { min-height: 44px; }
+  .lib-item a { display: inline-flex; align-items: center; min-height: 44px; }
+  .lib-detail { margin-top: 0; }
+}

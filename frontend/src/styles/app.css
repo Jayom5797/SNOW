@@ -669,3 +669,58 @@ path.art-line { fill: none; stroke: #ece4d466; stroke-width: 2; }
 .auth-field textarea { width: 100%; min-height: 84px; padding: 10px 14px; border: 1px solid #ece4d433; border-radius: 10px; background: var(--color-ink); color: var(--color-text); font: inherit; font-size: 15px; line-height: 1.4; resize: vertical; }
 .auth-field textarea:disabled { opacity: 0.6; }
 .auth-field textarea:focus-visible, .auth-field input:focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
+
+/* ---- Accessibility baseline, for every page --------------------------------------------------------------------------------------------- */
+/* The skip link: first in the page, invisible until it has focus, then a plain button in the top left corner. */
+.skip-link {
+  position: fixed;
+  left: -9999px;
+  top: 12px;
+  z-index: 1000;
+  padding: 12px 18px;
+  border-radius: 8px;
+  background: var(--color-core);
+  color: #0c0c0b;
+  font: 600 14px/1.2 var(--font-sans, system-ui, sans-serif);
+  text-decoration: none;
+}
+.skip-link:focus { left: 12px; }
+/* One focus ring for anything that can be reached with the keyboard. `:where` keeps it at the lowest priority, so a screen's own, more specific
+   ring (the studio's, the diagram canvas') still wins where it is set. */
+:where(a[href], button, input, select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible {
+  outline: 2px solid var(--color-flame);
+  outline-offset: 2px;
+}
+/* A page's <main> takes focus from code after a page change; it is not a control, so it shows no ring. */
+main[tabindex="-1"]:focus { outline: none; }
+@media (forced-colors: active) {
+  :where(a[href], button, input, select, textarea, summary, [role="tab"], [role="button"], [tabindex]:not([tabindex="-1"])):focus-visible { outline-color: Highlight; }
+  .skip-link { border: 2px solid ButtonText; }
+}
+/* Whoever asked their system for less motion gets none that moves: no entrances, no easing, no smooth scrolling. */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+/* The footer of the signed-in pages. */
+.app-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 24px;
+  width: min(1080px, calc(100% - 48px));
+  margin: 0 auto;
+  padding: 16px 0 28px;
+  border-top: 1px solid var(--color-line);
+  color: var(--color-muted);
+  font-size: 14px;
+}
+.app-footer__name { margin: 0; color: var(--color-text); font-weight: 600; }
+.app-footer nav { display: flex; flex-wrap: wrap; gap: 0 4px; }
+.app-footer a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--color-muted); text-decoration: none; }
+.app-footer a:hover { color: var(--color-core); text-decoration: underline; text-underline-offset: 3px; }
