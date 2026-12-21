@@ -35,6 +35,9 @@ RUN cd /opt/video \
   && npx esbuild src/node.ts --bundle --platform=node --format=esm --external:@code-hike/lighter --outfile=${LAMBDA_TASK_ROOT}/src/video-node.mjs \
   && rm -rf /opt/video/node_modules \
   && chmod -R a+rX /opt/bundle
+# The scene checker (src/check-scene.mjs) imports ../../shared/scene-code.js, which from /var/task/src is /var/shared. It is a plain ES module.
+COPY shared/scene-code.js /var/shared/scene-code.js
+RUN echo '{"type":"module"}' > /var/shared/package.json
 COPY exporter/src ${LAMBDA_TASK_ROOT}/src
 # Lambda runs the function as an unprivileged user with only /tmp writable.
 ENV HOME=/tmp

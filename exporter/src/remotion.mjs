@@ -68,7 +68,7 @@ export const BROWSER_RUNGS = [
   { name: "sparticuz-chromium-new-headless", chromiumOptions: { gl: GL, enableMultiProcessOnLinux: false }, chromeMode: "chrome-for-testing", browserExecutable: async () => (await import("@sparticuz/chromium")).default.executablePath() },
 ];
 let chosen = null;
-async function chooseBrowser(log) {
+export async function chooseBrowser(log) {
   if (chosen) return chosen;
   // A developer's computer points Remotion at its own browser; nothing to find out then.
   if (process.env.REMOTION_BROWSER_EXECUTABLE) return (chosen = { rung: { name: "own-browser" }, options: { browserExecutable: process.env.REMOTION_BROWSER_EXECUTABLE, chromiumOptions: { gl: GL } } });
