@@ -2,6 +2,7 @@ import React from "react";
 import { AbsoluteFill, Easing, Img, interpolate, spring, useCurrentFrame, useVideoConfig } from "remotion";
 import { COLORS, FONT, MONO, alpha } from "../theme";
 import { PaletteProvider, useColors } from "../palette";
+import { useLayoutProbe } from "./probe";
 
 // The design kit a scene is written with. A scene is a Remotion component that composes these pieces on a 1920 x 1080 stage, so the
 // look (palette, type, frame, motion) stays the product's own and the model only decides WHAT goes WHERE and WHEN. Every piece is a
@@ -32,6 +33,8 @@ export const Screen: React.FC<{ kicker?: string; corner?: string; children?: Rea
   const { durationInFrames, width, height } = useVideoConfig();
   const c = useColors();
   const info = React.useContext(SceneInfo);
+  const content = React.useRef<HTMLDivElement>(null);
+  useLayoutProbe(content);
   const total = info?.frames ?? durationInFrames;
   const progress = Math.min(Math.max(frame / Math.max(total - 1, 1), 0), 1);
   if (corner === undefined && info) corner = `${String(info.index).padStart(2, "0")} / ${String(info.count).padStart(2, "0")}`;
@@ -53,7 +56,7 @@ export const Screen: React.FC<{ kicker?: string; corner?: string; children?: Rea
         <div style={{ position: "absolute", left: inset + arm + 18, right: inset + arm + 18, bottom: inset + 6, height: 2, background: alpha(c.flame, 0.14) }}>
           <div style={{ width: `${progress * 100}%`, height: "100%", background: c.flame, boxShadow: `0 0 8px ${alpha(c.flame, 0.7)}` }} />
         </div>
-        <div style={{ position: "absolute", left: 110, right: 110, top: 100, bottom: 96, width: width - 220, height: height - 196 }}>{children}</div>
+        <div ref={content} style={{ position: "absolute", left: 110, right: 110, top: 100, bottom: 96, width: width - 220, height: height - 196 }}>{children}</div>
       </AbsoluteFill>
     </PaletteProvider>
   );
@@ -85,16 +88,16 @@ export const Chip: React.FC<{ tone?: "accent" | "good" | "warn" | "muted"; style
 export const Panel: React.FC<{ title?: string; at?: number; style?: Style; children?: React.ReactNode }> = ({ title, at = 0, style, children }) => {
   const t = useEntrance(at, 0.6);
   return (
-    <div style={{ background: alpha(COLORS.panel, 0.82), border: `1px solid ${COLORS.line}`, borderRadius: 14, padding: 28, boxSizing: "border-box", opacity: t, transform: `translateY(${(1 - t) * 24}px)`, boxShadow: "0 24px 60px #0008", ...style }}>
+    <div data-kit-block="panel" style={{ background: alpha(COLORS.panel, 0.82), border: `1px solid ${COLORS.line}`, borderRadius: 14, padding: 28, boxSizing: "border-box", opacity: t, transform: `translateY(${(1 - t) * 24}px)`, boxShadow: "0 24px 60px #0008", ...style }}>
       {title ? <Tag tone="muted" style={{ display: "block", marginBottom: 14 }}>{title}</Tag> : null}
       {children}
     </div>
   );
 };
 
-/** A picture from the repository in a frame. `aspect` is the picture's width divided by its height (so the frame fits it exactly).
+/** A picture from the repository in a frame. With `height` (px) the frame is that tall and as wide as the picture needs; without it, it fills the width it is given. `aspect` is the picture's width divided by its height (so the frame fits it exactly).
  *  `heat` adds an animated hot spot at x, y (percent of the picture) with radius r (percent); it is always tagged as an illustration. */
-export const Picture: React.FC<{ src: string; aspect: number; tag?: string; at?: number; heat?: { x: number; y: number; r: number; at?: number }; style?: Style }> = ({ src, aspect, tag, at = 0, heat, style }) => {
+export const Picture: React.FC<{ src: string; aspect: number; tag?: string; at?: number; heat?: { x: number; y: number; r: number; at?: number }; height?: number; style?: Style }> = ({ src, aspect, tag, at = 0, heat, height, style }) => {
   const t = useEntrance(at, 0.7);
   const h = useEntrance(heat?.at ?? at + 1, 1.2);
   const frame = useCurrentFrame();
@@ -104,7 +107,7 @@ export const Picture: React.FC<{ src: string; aspect: number; tag?: string; at?:
   return (
     <div style={{ opacity: t, transform: `scale(${0.96 + 0.04 * t})`, ...style }}>
       {tag ? <Tag style={{ display: "block", marginBottom: 10 }}>{tag}</Tag> : null}
-      <div style={{ position: "relative", aspectRatio: `${aspect}`, width: "100%", background: "#000", border: `1px solid ${alpha(c.flame, 0.35)}`, borderRadius: 12, overflow: "hidden", boxShadow: `0 0 50px ${alpha(c.flame, 0.14)}` }}>
+      <div data-kit-block="picture" style={{ position: "relative", aspectRatio: `${aspect}`, ...(height ? { height, width: Math.round(height * aspect) } : { width: "100%" }), maxWidth: "100%", background: "#000", border: `1px solid ${alpha(c.flame, 0.35)}`, borderRadius: 12, overflow: "hidden", boxShadow: `0 0 50px ${alpha(c.flame, 0.14)}` }}>
         <Img src={src} style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover" }} />
         {heat ? (
           <div style={{ position: "absolute", left: `${heat.x}%`, top: `${heat.y}%`, width: `${heat.r * 2}%`, aspectRatio: "1", transform: `translate(-50%, -50%) scale(${(0.4 + 0.6 * h) * pulse})`, opacity: h * 0.85, borderRadius: "50%", background: "radial-gradient(circle, #ff3b30cc 0%, #ff9f0aaa 35%, #ffd60a55 60%, transparent 72%)", mixBlendMode: "screen" }} />
@@ -150,7 +153,23 @@ export const Bars: React.FC<{ rows: { label: string; value: number; text: string
   );
 };
 
-/** A heading. size "display" (the big title), "title" or "label". */
+/** Lays its children side by side, filling the scene area. `weights` is how much room each child gets (default equal); `space` in px. Children
+ *  are sized by the layout, never by pixel positions, so nothing can run off the stage. Use this instead of position: "absolute". */
+export const Split: React.FC<{ weights?: number[]; space?: number; align?: "start" | "center" | "stretch"; style?: Style; children?: React.ReactNode }> = ({ weights, space = 48, align = "stretch", style, children }) => {
+  const items = React.Children.toArray(children);
+  return (
+    <div style={{ position: "absolute", inset: 0, display: "flex", flexDirection: "row", gap: space, alignItems: align === "start" ? "flex-start" : align === "center" ? "center" : "stretch", ...style }}>
+      {items.map((child, i) => (
+        <div key={i} style={{ flex: `${weights?.[i] ?? 1} 1 0`, minWidth: 0, minHeight: 0, display: "flex", flexDirection: "column" }}>{child}</div>
+      ))}
+    </div>
+  );
+};
+/** Stacks its children top to bottom with `space` px between them. Inside a Split column, or on its own it fills the scene area. A child with
+ *  `grow` (see the style: flex: 1) takes the remaining height. */
+export const Stack: React.FC<{ space?: number; justify?: "start" | "center" | "end" | "between"; align?: "start" | "center" | "stretch"; style?: Style; children?: React.ReactNode }> = ({ space = 28, justify = "start", align = "stretch", style, children }) => (
+  <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column", gap: space, justifyContent: justify === "start" ? "flex-start" : justify === "end" ? "flex-end" : justify === "between" ? "space-between" : "center", alignItems: align === "start" ? "flex-start" : align === "center" ? "center" : "stretch", ...style }}>{children}</div>
+);/** A heading. size "display" (the big title), "title" or "label". */
 export const Heading: React.FC<{ size?: "display" | "title" | "label"; at?: number; style?: Style; children?: React.ReactNode }> = ({ size = "title", at = 0, style, children }) => {
   const t = useEntrance(at, 0.7);
   const px = size === "display" ? 120 : size === "title" ? 64 : 34;
