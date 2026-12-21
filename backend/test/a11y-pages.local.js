@@ -13,6 +13,10 @@ if (!chromePath) throw new Error("Chrome was not found. Set CHROME_PATH to its e
 const PAGES = [
   ["Dashboard", "/dashboard"],
   ["Library", "/library"],
+  ["Library, narrowed", "/library?repo=r-api&type=tour&q=up"],
+  ["Library, empty", "/library", "empty"],
+  ["Library, load failed", "/library", "error"],
+  ["Library, many rows", "/library", "many"],
   ["Make a video", "/make"],
   ["Tours", "/tours"],
   ["Diagrams", "/diagrams"],
@@ -31,10 +35,12 @@ if (shots) mkdirSync(shots, { recursive: true });
 const browser = await chromium.launch({ executablePath: chromePath, headless: true });
 const report = [];
 try {
-  for (const [name, path] of PAGES) {
+  for (const [name, path, scenario] of PAGES) {
     if (only && !name.toLowerCase().includes(only)) continue;
     for (const [size, width, height] of SIZES) {
-      const page = await browser.newPage({ viewport: { width, height } });
+      const context = await browser.newContext({ viewport: { width, height } });
+      if (scenario) await context.addInitScript((value) => localStorage.setItem("audit-scenario", value), scenario);
+      const page = await context.newPage();
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error).slice(0, 160)));
       await page.route("**/api/**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
@@ -47,10 +53,10 @@ try {
       const violations = await axeCheck(page);
       const label = `${name} (${size})`;
       report.push({ label, violations, mains, h1, errors, url: page.url().replace(BASE, "") });
-      console.log(`${violations.length === 0 && errors.length === 0 ? "PASS" : "FAIL"}  ${label}  [main ${mains}, h1 ${h1}]${page.url().replace(BASE, "") !== path ? `  -> ended on ${page.url().replace(BASE, "")}` : ""}${errors.length ? `  page error: ${errors[0]}` : ""}`);
+      console.log(`${violations.length === 0 && errors.length === 0 ? "PASS" : "FAIL"}  ${label}  [main ${mains}, h1 ${h1}]${page.url().replace(BASE, "") !== path && !path.includes("?") ? `  -> ended on ${page.url().replace(BASE, "")}` : ""}${errors.length ? `  page error: ${errors[0]}` : ""}`);
       if (violations.length) console.log(formatViolations(violations));
       if (shots) await page.screenshot({ path: join(shots, `${name.toLowerCase().replace(/[^a-z0-9]+/g, "-")}-${size}.png`) });
-      await page.close();
+      await context.close();
     }
   }
 } finally {

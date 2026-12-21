@@ -162,16 +162,14 @@ export function readScope(search, folders = []) {
     type: TYPES.includes(type) ? type : null,
     tag: params.get("tag")?.slice(0, 40) || null,
     query: (params.get("q") ?? "").slice(0, 80),
-    view: params.get("view") === "tags" ? "tags" : "folders",
   };
 }
 /** The address-bar text for a scope (without the leading "?"). Empty values are left out. */
-export function writeScope({ repositoryId, type, tag, query, view }) {
+export function writeScope({ repositoryId, type, tag, query }) {
   const params = new URLSearchParams();
   if (repositoryId) params.set("repo", repositoryId);
   if (type) params.set("type", type);
   if (tag) params.set("tag", tag);
   if (query) params.set("q", query);
-  if (view === "tags") params.set("view", "tags");
   return params.toString();
 }

@@ -58,8 +58,8 @@ try {
   check("The account menu still has Sign out", await page.locator(".account-menu__panel").getByRole("button", { name: "Sign out" }).isVisible());
   await page.keyboard.press("Escape");
   await open("/library");
-  const rail = (await page.locator("nav.lib-rail > a.lib-rail__item").allInnerTexts()).map((text) => text.trim());
-  check("The Library's rail has the same five pages, with short names", rail.length === 5 && rail[1] === "Library" && rail.join(",") === "Home,Library,Make,Tours,Diagrams", rail.join(", "));
+  const libraryTop = (await page.locator(".acct-nav").getByRole("link").allInnerTexts()).map((text) => text.trim());
+  check("The Library has the same top bar as every other page, with Library current", JSON.stringify(libraryTop) === JSON.stringify([...LABELS, ...ACCOUNT]) && (await page.locator(".acct-nav a[aria-current='page']").innerText()) === "Library" && (await page.locator("nav.lib-rail").count()) === 0);
 
   // ---- the signed-in header and footer ----
   await open("/tours");
@@ -84,9 +84,9 @@ try {
   const widths = {};
   for (const path of ["/dashboard", "/tours", "/diagrams", "/library"]) {
     await open(path);
-    widths[path] = await page.evaluate(() => Math.round((document.querySelector(".acct") ?? document.querySelector(".lib-main")).getBoundingClientRect().width));
+    widths[path] = await page.evaluate(() => Math.round(document.querySelector(".acct").getBoundingClientRect().width));
   }
-  check("The dashboard, tours and diagrams use the same container width", widths["/dashboard"] === widths["/tours"] && widths["/tours"] === widths["/diagrams"], JSON.stringify(widths));
+  check("The dashboard, library, tours and diagrams use the same container width", new Set(Object.values(widths)).size === 1, JSON.stringify(widths));
   await open("/tours");
   const panelWidth = await page.locator(".acct-sections--wide, .acct-panel").first().evaluate((element) => Math.round(element.getBoundingClientRect().width));
   check("The Tours panels fill that container instead of stopping short of it", panelWidth >= widths["/tours"] - 4, `${panelWidth} of ${widths["/tours"]}`);
@@ -129,17 +129,6 @@ try {
   const longest = await calmPage.evaluate(() => Math.max(0, ...[...document.querySelectorAll("*")].map((element) => { const css = getComputedStyle(element); return Math.max(...css.transitionDuration.split(",").map((value) => parseFloat(value) * (value.includes("ms") ? 1 : 1000)), ...css.animationDuration.split(",").map((value) => parseFloat(value) * (value.includes("ms") ? 1 : 1000))); })));
   check("With reduced motion asked for, no transition or animation lasts more than a blink", longest <= 20, `${longest} ms`);
   await calm.close();
-
-  // ---- the account menu in the Library ----
-  await open("/library");
-  const account = page.locator(".lib-account");
-  await account.getByRole("button", { name: /Account/ }).click();
-  const railMenu = (await account.locator(".lib-account__panel").getByRole("link").allInnerTexts()).map((text) => text.trim());
-  check("The Library has an account menu with Profile, Settings and Help", JSON.stringify(railMenu) === JSON.stringify(ACCOUNT), railMenu.join(", "));
-  const inView = await account.locator(".lib-account__panel").evaluate((element) => { const box = element.getBoundingClientRect(); return box.left >= 0 && box.bottom <= innerHeight && box.right <= innerWidth; });
-  check("The menu is fully on screen, not cut off by the rail", inView);
-  await page.keyboard.press("Escape");
-  check("Escape closes it and gives focus back to its button", (await account.locator(".lib-account__panel").count()) === 0 && (await page.evaluate(() => document.activeElement?.textContent?.includes("Account") ?? false)));
 
   // ---- a phone ----
   await page.setViewportSize({ width: 360, height: 780 });

@@ -1,11 +1,11 @@
-// The navigation of the signed-in app, in ONE place. The top bar of the account pages, the account menu and the Library's rail all read these
-// lists, so a page can never be reachable from one and missing from another.
+// The navigation of the signed-in app, in ONE place. The top bar of the account pages and the account menu read these lists, so a page can
+// never be reachable from one and missing from the other.
 export const APP_LINKS = [
-  { to: "/dashboard", label: "Dashboard", short: "Home", icon: "home" },
-  { to: "/library", label: "Library", short: "Library", icon: "library" },
-  { to: "/make", label: "Make a video", short: "Make", icon: "video" },
-  { to: "/tours", label: "Tours", short: "Tours", icon: "tour" },
-  { to: "/diagrams", label: "Diagrams", short: "Diagrams", icon: "diagram" },
+  { to: "/dashboard", label: "Dashboard" },
+  { to: "/library", label: "Library" },
+  { to: "/make", label: "Make a video" },
+  { to: "/tours", label: "Tours" },
+  { to: "/diagrams", label: "Diagrams" },
 ];
 export const ACCOUNT_LINKS = [
   { to: "/profile", label: "Profile" },

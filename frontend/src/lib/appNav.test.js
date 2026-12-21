@@ -12,9 +12,6 @@ describe("the app's navigation lists", () => {
     expect(APP_LINKS.map((link) => link.label)).toEqual(["Dashboard", "Library", "Make a video", "Tours", "Diagrams"]);
     expect(ACCOUNT_LINKS.map((link) => link.label)).toEqual(["Profile", "Settings", "Help"]);
   });
-  it("gives each main link a short name and an icon for the rail", () => {
-    expect(APP_LINKS.every((link) => link.short && link.icon)).toBe(true);
-  });
 });
 
 describe("which page a path belongs to", () => {

@@ -32,13 +32,25 @@ const DATA = {
   diagrams: [
     { id: "33333333-3333-4333-8333-333333333333", name: "Invoice pipeline", repository_id: "r-api", snapshot_id: "s1", updated_at: iso(1), revision: 1, repository: repo("billing-api"), content: { nodes: [{ key: "a", label: "Upload", x: 0, y: 0, references: [] }, { key: "b", label: "Bill", x: 240, y: 0, references: [] }], edges: [{ key: "e1", from: "a", to: "b" }] } },
   ],
-  recordings: [{ id: "m1", kind: "audio", status: "ready", size_bytes: 90000, duration_ms: 65000, created_at: iso(3), scene_key: "scene-2", tour_id: "11111111-1111-4111-8111-111111111111", tour: { title: "How an upload is billed", repository_id: "r-api" } }],
+  recordings: [{ id: "m2", kind: "image", status: "ready", size_bytes: 340000, created_at: iso(4), scene_key: "scene-1", tour_id: "22222222-2222-4222-8222-222222222222", tour: { title: "Web app walk-through", repository_id: "r-web" } }, { id: "m1", kind: "audio", status: "ready", size_bytes: 90000, duration_ms: 65000, created_at: iso(3), scene_key: "scene-2", tour_id: "11111111-1111-4111-8111-111111111111", tour: { title: "How an upload is billed", repository_id: "r-api" } }],
 };
 const USER = { id: "user-1", email: "maya@example.com", name: "Maya Rivera", emailVerified: true, createdAt: iso(60) };
 
+// A test can pick a situation by setting localStorage "audit-scenario" before the page loads:
+//   "empty"  nobody has anything yet      "error"  every read fails      "many"  35 tours (for "Show more")
+//   "full"   a second repository's worth of tags and kinds, so every filter has something to show
+const scenario = () => globalThis.localStorage?.getItem("audit-scenario") ?? "";
+const MANY = Array.from({ length: 30 }, (_, i) => ({ id: `99999999-9999-4999-8999-${String(i).padStart(12, "0")}`, title: `Tour number ${i + 1}`, visibility: "private", slug: `mmm${i}`, updated_at: iso(10 + i), repository_id: "r-web", repository: repo("web-app"), draft: [scenes(1, 0)] }));
+function rowsFor(table) {
+  const mode = scenario();
+  if (mode === "empty") return [];
+  if (mode === "many" && table === "tours") return [...DATA.tours, ...MANY];
+  return DATA[table] ?? [];
+}
 function builder(table) {
-  let rows = [...(DATA[table] ?? [])];
-  const run = () => ({ data: rows, error: null });
+  let rows = [...rowsFor(table)];
+  const failing = scenario() === "error" && ["tours", "diagrams", "recordings"].includes(table);
+  const run = () => (failing ? { data: null, error: { message: "audit: read failed" } } : { data: rows, error: null });
   const api = {
     select: () => api,
     order: () => api,
@@ -56,8 +68,8 @@ function builder(table) {
     update: () => api,
     upsert: () => api,
     delete: () => api,
-    single: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
-    maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
+    single: () => Promise.resolve(failing ? run() : { data: rows[0] ?? null, error: null }),
+    maybeSingle: () => Promise.resolve(failing ? run() : { data: rows[0] ?? null, error: null }),
     then: (resolve, reject) => Promise.resolve(run()).then(resolve, reject),
   };
   return api;

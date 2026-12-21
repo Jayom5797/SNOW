@@ -116,14 +116,14 @@ describe("how things are written", () => {
 describe("the scope in the address", () => {
   const folders = buildFolders([R1, R2], items);
   it("reads a scope and drops values that are not valid", () => {
-    expect(readScope("?repo=r1&type=diagram&tag=Private&q=up&view=tags", folders)).toEqual({ repositoryId: "r1", type: "diagram", tag: "Private", query: "up", view: "tags" });
-    expect(readScope("?repo=gone&type=nope&view=other", folders)).toEqual({ repositoryId: null, type: null, tag: null, query: "", view: "folders" });
+    expect(readScope("?repo=r1&type=diagram&tag=Private&q=up", folders)).toEqual({ repositoryId: "r1", type: "diagram", tag: "Private", query: "up" });
+    expect(readScope("?repo=gone&type=nope&view=tags", folders)).toEqual({ repositoryId: null, type: null, tag: null, query: "" });
     expect(readScope("", folders).repositoryId).toBeNull();
     expect(readScope(`?q=${"x".repeat(300)}`, folders).query).toHaveLength(80);
   });
   it("writes only what is set, and what it writes reads back the same", () => {
-    expect(writeScope({ repositoryId: null, type: null, tag: null, query: "", view: "folders" })).toBe("");
-    const scope = { repositoryId: "r2", type: "tour", tag: "Has narration", query: "web tour", view: "tags" };
+    expect(writeScope({ repositoryId: null, type: null, tag: null, query: "" })).toBe("");
+    const scope = { repositoryId: "r2", type: "tour", tag: "Has narration", query: "web tour" };
     expect(readScope(writeScope(scope), folders)).toEqual(scope);
   });
   it("knows exactly four kinds of item", () => {
