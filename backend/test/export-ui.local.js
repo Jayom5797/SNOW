@@ -61,6 +61,7 @@ try {
   const card = (key, title, words) => ({ key, title, notes: "", recording: null, highlights: [], diagram_id: null, duration_ms: 2000, layers: [{ key: "layer-1", kind: "text", text: words, size: "large", style: "plain", align: "center", x: 1000, y: 4000, w: 8000 }] });
   const draft = must(await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 2, scenes: [card("scene-1", "First", "First card"), card("scene-2", "Second", "Second card")] } }).select("id").single(), "draft");
   const context = await browser.newContext({ viewport: { width: 1360, height: 900 }, acceptDownloads: true });
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   page.on("console", (message) => {
     if (message.type() === "error" && !/Failed to load resource|favicon/.test(message.text())) consoleErrors.push(message.text());

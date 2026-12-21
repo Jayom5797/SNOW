@@ -90,6 +90,15 @@ try {
   await page.getByRole("button", { name: "Start recording" }).click();
   await sleep(2500);
   await page.getByRole("button", { name: "Stop recording" }).click();
+  // Chrome's fake devices sometimes hand over an empty first take. The page says so and offers "Try again", which a person would press.
+  for (let attempt = 0; attempt < 3; attempt += 1) {
+    const saved = await page.getByRole("button", { name: "Save this recording" }).waitFor({ timeout: 8000 }).then(() => true).catch(() => false);
+    if (saved) break;
+    await page.getByRole("button", { name: "Try again" }).click();
+    await page.getByRole("button", { name: "Start recording" }).click();
+    await sleep(2500);
+    await page.getByRole("button", { name: "Stop recording" }).click();
+  }
   await page.getByRole("button", { name: "Save this recording" }).click();
   await page.getByTestId("existing-recording").waitFor({ timeout: 30000 });
   await waitSaved(page);

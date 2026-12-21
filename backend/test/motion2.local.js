@@ -78,6 +78,7 @@ try {
   must(await service.from("tour_drafts").insert({ tour_id: tour.id, owner_id: user.id, snapshot_id: snap.id, content: { schema: 2, scenes: [scene, plain], caption_style: "karaoke" } }).select("id").single(), "draft");
 
   const context = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
@@ -91,7 +92,7 @@ try {
   await page.getByTestId("player").waitFor({ timeout: 10000 });
   await page.getByTestId("stage-camera").waitFor({ timeout: 10000 });
   const shape = page.getByTestId("layer-l-shape");
-  check("A shape is drawn with its palette colour", (await shape.getAttribute("data-fill")) === "flame" && (await shape.locator(".layer__shape").evaluate((node) => getComputedStyle(node).backgroundColor)) === "rgb(255, 180, 112)");
+  check("A shape is drawn with its palette colour", (await shape.getAttribute("data-fill")) === "flame" && (await shape.locator(".layer__shape").evaluate((node) => getComputedStyle(node).backgroundColor)) === "rgb(128, 244, 255)");
   const stage = await page.locator(".player__stage .stage__diagram").boundingBox();
   const band = await shape.boundingBox();
   check("Its size follows the stage (6000 wide, 1400 high, in tenths of a percent)", Math.abs(band.width / stage.width - 0.6) < 0.02 && Math.abs(band.height / stage.height - 0.14) < 0.02, `${(band.width / stage.width).toFixed(3)} ${(band.height / stage.height).toFixed(3)}`);

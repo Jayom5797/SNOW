@@ -50,7 +50,11 @@ const countCall = (kind, name) =>
 async function totals() {
   const result = await service.from("stuck_counts").select("kind, key, n");
   if (result.error) return null;
-  return Object.fromEntries(result.data.map((row) => [`${row.kind}:${row.key}`, row.n]));
+  // One row per day, kind and key. The total of a stop is the sum over the days; reading only one row compared a day with another day as soon as the table
+  // held rows from two days.
+  const sums = {};
+  for (const row of result.data) sums[`${row.kind}:${row.key}`] = (sums[`${row.kind}:${row.key}`] ?? 0) + row.n;
+  return sums;
 }
 
 const guide = (page) => page.getByTestId("guide-card");
