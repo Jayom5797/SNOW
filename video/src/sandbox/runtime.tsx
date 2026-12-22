@@ -11,8 +11,8 @@ import { SceneCodeStage, type SceneCodeInput } from "../SceneHost";
 // The iframe is sandboxed without allow-same-origin: this page has no cookies, no storage of the product and no way to reach the parent's
 // page. Its Content-Security-Policy (index.html) allows no network. Messages are only accepted from the parent window.
 
-type ToChild = { type: "scene"; scene: Omit<SceneCodeInput, "clock"> } | { type: "frame"; frame: number };
-type ToParent = { type: "ready" } | { type: "drawn"; frame: number } | { type: "error"; message: string };
+type ToChild = { type: "scene"; scene: Omit<SceneCodeInput, "clock"> } | { type: "frame"; frame: number; seq?: number };
+type ToParent = { type: "ready" } | { type: "drawn"; frame: number; seq?: number } | { type: "error"; message: string };
 
 const send = (message: ToParent) => window.parent.postMessage(message, "*");
 
@@ -34,12 +34,19 @@ const Stage: React.FC<SceneCodeInput> = (props) => <SceneCodeStage {...props} />
 function App() {
   const [scene, setScene] = React.useState<Omit<SceneCodeInput, "clock"> | null>(null);
   const [frame, setFrame] = React.useState(0);
+  // A request for a frame carries a number the parent chose; the answer repeats it, so the parent knows WHICH request was drawn.
+  const [seq, setSeq] = React.useState<number | undefined>(undefined);
+  const [tick, setTick] = React.useState(0);
   React.useEffect(() => {
     const onMessage = (event: MessageEvent<ToChild>) => {
       if (event.source !== window.parent) return;
       const data = event.data;
       if (data?.type === "scene" && data.scene && typeof data.scene.js === "string") setScene(data.scene);
-      else if (data?.type === "frame" && Number.isFinite(data.frame)) setFrame(Math.max(0, Math.round(data.frame)));
+      else if (data?.type === "frame" && Number.isFinite(data.frame)) {
+        setFrame(Math.max(0, Math.round(data.frame)));
+        setSeq(typeof data.seq === "number" ? data.seq : undefined);
+        setTick((count) => count + 1);
+      }
     };
     window.addEventListener("message", onMessage);
     send({ type: "ready" });
@@ -48,9 +55,9 @@ function App() {
   React.useEffect(() => {
     if (!scene) return undefined;
     // Two animation frames: the Player has committed and the browser has painted what the scene drew.
-    const id = requestAnimationFrame(() => requestAnimationFrame(() => send({ type: "drawn", frame })));
+    const id = requestAnimationFrame(() => requestAnimationFrame(() => send({ type: "drawn", frame, ...(seq !== undefined ? { seq } : {}) })));
     return () => cancelAnimationFrame(id);
-  }, [scene, frame]);
+  }, [scene, frame, seq, tick]);
   if (!scene) return null;
   return (
     <Boundary key={scene.js}>

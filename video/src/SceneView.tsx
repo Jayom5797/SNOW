@@ -2,6 +2,7 @@ import React from "react";
 import { AbsoluteFill } from "remotion";
 import { Captions } from "./Captions";
 import { CodeView } from "./CodeView";
+import { DesignedSceneFrame } from "./DesignedSceneFrame";
 import { DiagramView } from "./DiagramView";
 import { LayersView } from "./LayersView";
 import { COLORS, FONT, alpha } from "./theme";
@@ -13,9 +14,9 @@ import { cameraLook, cameraStyle } from "./viewer";
 // One scene at one moment, `ms` into the scene as it is heard. Order, back to front: the background, pictures and text set behind
 // the diagram, the diagram or the code, pictures and text in front, then the captions. A camera move carries everything but the
 // captions. A scene with code steps shows the code; otherwise it shows its diagram (a scene is one or the other).
-type Props = { scene: VideoScene; ms: number; width: number; height: number; pictures: Record<string, string>; captionStyle: CaptionStyle; fx?: TourFx };
+type Props = { scene: VideoScene; ms: number; width: number; height: number; pictures: Record<string, string>; captionStyle: CaptionStyle; fx?: TourFx; designedPictures?: Record<string, string>; sceneNumber?: number; sceneCount?: number };
 
-export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures, captionStyle, fx = {} }) => {
+export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures, captionStyle, fx = {}, designedPictures = {}, sceneNumber = 1, sceneCount = 1 }) => {
   // A scene with no camera move of its own can breathe: a very slow push-in, so nothing on screen is ever fully still.
   // A caption laid along the bottom of the stage (a pill, a line) must not sit on the diagram: the diagram is fitted into the part above it.
   const captionBelow = Boolean(scene.diagram) && scene.layers.some((layer) => layer.kind === "text" && !layer.behind && layer.y >= 7500);
@@ -27,13 +28,20 @@ export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures,
     <AbsoluteFill style={{ background: fx.backdrop ? "transparent" : COLORS.ink, containerType: "inline-size", overflow: "hidden", fontFamily: FONT }}>
       {fx.backdrop ? null : <AbsoluteFill style={{ background: `radial-gradient(60% 55% at 50% 38%, ${alpha(c.ember, 0.12)}, transparent 70%), radial-gradient(40% 40% at 85% 90%, ${alpha(c.flame, 0.08)}, transparent 70%)` }} />}
       <Moving blur={fx.motion_blur} style={move ?? undefined}>
-        <LayersView layers={scene.layers} where="behind" ms={ms} durationMs={scene.durationMs} pictures={pictures} />
-        {scene.code ? (
-          <CodeView steps={scene.code} ms={ms} durationMs={scene.durationMs} width={width} height={height} margin={fx.hud ? Math.round((width / 1920) * 56) : 0} />
-        ) : scene.diagram ? (
-          <DiagramView diagram={scene.diagram} highlights={scene.highlights} ms={ms} width={width} height={Math.round(height * (captionBelow ? 0.76 : 1))} glow={fx.glow} clean={fx.clean_boxes} />
-        ) : null}
-        <LayersView layers={scene.layers} where="front" ms={ms} durationMs={scene.durationMs} pictures={pictures} />
+        {scene.composition ? (
+          // A designed scene replaces the diagram, the code and the layers (they stay in the tour as its simple version).
+          <DesignedSceneFrame composition={scene.composition} pictures={designedPictures} ms={ms} durationMs={scene.durationMs} index={sceneNumber} count={sceneCount} />
+        ) : (
+          <>
+            <LayersView layers={scene.layers} where="behind" ms={ms} durationMs={scene.durationMs} pictures={pictures} />
+            {scene.code ? (
+              <CodeView steps={scene.code} ms={ms} durationMs={scene.durationMs} width={width} height={height} margin={fx.hud ? Math.round((width / 1920) * 56) : 0} />
+            ) : scene.diagram ? (
+              <DiagramView diagram={scene.diagram} highlights={scene.highlights} ms={ms} width={width} height={Math.round(height * (captionBelow ? 0.76 : 1))} glow={fx.glow} clean={fx.clean_boxes} />
+            ) : null}
+            <LayersView layers={scene.layers} where="front" ms={ms} durationMs={scene.durationMs} pictures={pictures} />
+          </>
+        )}
       </Moving>
       <Captions segments={scene.segments} ms={ms} look={captionStyle} />
     </AbsoluteFill>

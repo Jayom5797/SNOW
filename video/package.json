@@ -17,6 +17,7 @@
     "@remotion/layout-utils": "4.0.550",
     "@remotion/media": "4.0.550",
     "@remotion/motion-blur": "4.0.550",
+    "@remotion/player": "4.0.550",
     "@remotion/transitions": "4.0.550",
     "codehike": "1.0.4",
     "react": "19.3.1",

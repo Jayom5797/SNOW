@@ -16,6 +16,7 @@
     "playwright-core": "^1.65.2"
   },
   "devDependencies": {
+    "pngjs": "^7.0.0",
     "vitest": "^5.1.2"
   },
   "scripts": {

@@ -1,4 +1,4 @@
-import type { CaptionStyle, Diagram, InputScene, Layer, TourFx, TourInput, TranscriptSegment, VideoTransition } from "./types";
+import type { CaptionStyle, DesignedScene, Diagram, InputScene, Layer, TourFx, TourInput, TranscriptSegment, VideoTransition } from "./types";
 
 // A published version (what get_published_tour returns, `content`) -> the TourInput the video is made from. Pure: the addresses of
 // the narration and of the pictures are looked up by the caller (the app signs them one way, the exporter another).
@@ -14,6 +14,7 @@ type PublishedScene = {
   duration_ms?: number;
   recording?: { id: string; duration_ms?: number } | null;
   code?: InputScene["code"];
+  composition?: DesignedScene;
 };
 export type PublishedContent = {
   tour: { scenes: PublishedScene[]; transition?: { type?: string; ms?: number }; caption_style?: string; fx?: Record<string, unknown> };
@@ -48,17 +49,20 @@ export function transitionOf(tour: PublishedContent["tour"]): VideoTransition {
 }
 
 /** The recording ids a published tour uses for narration, and the picture assets its layers show. For looking up addresses. */
-export function mediaNeeds(content: PublishedContent): { recordings: string[]; assets: string[] } {
+export function mediaNeeds(content: PublishedContent, options: { designed?: boolean } = {}): { recordings: string[]; assets: string[] } {
   const recordings = new Set<string>();
   const assets = new Set<string>();
   for (const scene of content.tour.scenes) {
     if (scene.recording?.id) recordings.add(scene.recording.id);
     for (const layer of scene.layers ?? []) if (layer.kind === "image" && layer.asset) assets.add(layer.asset);
+    // The pictures of a designed scene, only when designed scenes are wanted (the exporter).
+    if (options.designed && scene.composition) for (const picture of Object.values(scene.composition.pictures ?? {})) if (picture.asset) assets.add(picture.asset);
   }
   return { recordings: [...recordings], assets: [...assets] };
 }
 
-export function publishedToInput(published: { title: string; content: PublishedContent }, urls: MediaUrls): TourInput {
+/** `designed: true` (the exporter only) keeps each scene's designed version, which then runs in a sandboxed iframe. Everywhere else it is left out. */
+export function publishedToInput(published: { title: string; content: PublishedContent }, urls: MediaUrls, options: { designed?: boolean } = {}): TourInput {
   const { content } = published;
   const scenes: InputScene[] = content.tour.scenes.map((scene) => {
     const recording = scene.recording ?? null;
@@ -76,6 +80,7 @@ export function publishedToInput(published: { title: string; content: PublishedC
       voiceUrl: recording ? (urls.voice[recording.id] ?? null) : null,
       segments: recording ? (content.transcripts[recording.id] ?? []) : [],
       code: scene.code ?? null,
+      composition: options.designed && scene.composition && typeof scene.composition.js === "string" ? { js: scene.composition.js, facts: scene.composition.facts ?? {}, pictures: scene.composition.pictures ?? {} } : null,
     };
   });
   const style = content.tour.caption_style;
