@@ -21,9 +21,13 @@ const { BedrockRuntimeClient, ConverseCommand } = requireWorker("@aws-sdk/client
 const { bundle } = await import("@remotion/bundler");
 const { renderStill, selectComposition } = await import("@remotion/renderer");
 
+import { codeProblems, extractCode, layoutProblems, numbersIn } from "../../shared/scene-code.js";
 export const MAX_ATTEMPTS = 3;
+const PROBE_PREFIX = "__SNOW_LAYOUT__";
+/** Frames judged for layout: 80 percent of the scene and the last frame. A scene must be settled by then. */
+export const LAYOUT_FRAMES = [240, 270];
 const BUDGET_USD = 1.5;
-export const FRAMES = [20, 90, 180, 270];
+export const FRAMES = [20, 90, 180, 240, 270];
 const PESSIMISTIC = { in: 2, out: 8 }; // per million tokens, used where the real price is not known
 const MODELS = [
   { slug: "nova-pro", id: "us.amazon.nova-pro-v1:0", price: { in: 0.8, out: 3.2 } },
@@ -32,6 +36,10 @@ const MODELS = [
   { slug: "qwen3-coder-30b", id: "qwen.qwen3-coder-30b-a3b-v1:0", price: null },
   { slug: "devstral-2", id: "mistral.devstral-2-123b", price: { in: 0.4, out: 2.0 } },
   { slug: "glm-5", id: "zai.glm-5", price: null },
+  { slug: "glm-5.3", id: "us.zai.glm-5.3", price: null },
+  { slug: "glm-5.4", id: "us.zai.glm-5.4", price: null },
+  { slug: "kimi-k3.1", id: "us.moonshotai.kimi-k3.1", price: null },
+  { slug: "kimi-k3", id: "us.moonshotai.kimi-k3", price: null },
   { slug: "gpt-oss-120b", id: "openai.gpt-oss-120b-1:0", price: { in: 0.15, out: 0.6 } },
 ];
 const NOT_MARKETPLACE = /^(?:(?:us|global|eu|apac)\.)?(?:amazon|qwen|mistral|zai|deepseek|moonshotai|moonshot|minimax|nvidia|google|meta)\./;
@@ -63,7 +71,10 @@ export const SYSTEM = [
   "3. No network, no document or window, no eval, no dynamic import, no timers. Only the kit and Remotion.",
   "4. No dashes used as punctuation in text (no long dash). Plain words.",
   "5. Text is large enough to read on a phone: nothing under 17px, body text 20 to 24px, key figures large.",
-  "6. Nothing may run off the stage or overlap other things. Give the scene a clear reading order and stagger the entrances.",
+  "6. Lay the scene out with Split and Stack (flex columns), never with pixel positions: you cannot see the result, so you cannot place things by number. A typical scene is a Split with two or three columns (for example [1, 1.6]): a column with the picture (Picture with height 640 to 760), a column with a Stack of Panels. Use position: absolute only for small decorations. A scene the checker measures and sends back to you if text leaves the 1700 x 884 area, is under 18px, overlaps other text, spills out of its card, or leaves most of the stage empty.",
+  "7. Give the scene a clear reading order and stagger the entrances.",
+  "8. Bars show the TRUE figure on a 0 to 100 scale: a bar of 94.56 is 94.56 percent long. Never rescale a set of close figures so that the smallest looks tiny; a short bar would claim a difference that the numbers do not have.",
+  "9. Write a caption for a picture in your own short words in the same label style as the other tags. Do not paste a note from the facts as a sentence.",
   "",
   "Answer with ONE ```tsx code block and nothing else.",
 ].join("\n");
@@ -80,58 +91,53 @@ export const BRIEF = [
 ].join("\n");
 
 // ---- checks ------------------------------------------------------------------------------------------------------------------------
-const ALLOWED_IMPORTS = new Set(["react", "remotion", "../../../src/kit"]);
-const BANNED = /\b(fetch|eval|XMLHttpRequest|WebSocket|localStorage|sessionStorage|document|window|process|require|setTimeout|setInterval|globalThis)\b|\bimport\s*\(|\bnew\s+Function\b/;
-const numbersAllowed = new Set();
-(function collect(value) {
-  if (typeof value === "number") numbersAllowed.add(String(value));
-  else if (Array.isArray(value)) value.forEach(collect);
-  else if (value && typeof value === "object") Object.values(value).forEach(collect);
-})(data);
-export const extractCode = (text) => {
-  const blocks = [...String(text).matchAll(/```(?:tsx|typescript|ts|jsx|js)?\s*\n([\s\S]*?)```/g)].map((match) => match[1]);
-  return blocks.sort((a, b) => b.length - a.length)[0] ?? null;
-};
+const numbersAllowed = numbersIn(data);
+export { extractCode };
 export function staticProblems(code, allowedNumbers = numbersAllowed, { keep = [] } = {}) {
-  const problems = [];
-  for (const match of code.matchAll(/(?:import|export)[^;]*?from\s+["']([^"']+)["']/g)) if (!ALLOWED_IMPORTS.has(match[1])) problems.push(`import from "${match[1]}" is not allowed. Only "react", "remotion" and "../../../src/kit".`);
-  const banned = code.match(BANNED);
-  if (banned) problems.push(`"${banned[0]}" is not allowed in a scene.`);
-  if (!/export\s+(const|function)\s+Scene\b/.test(code)) problems.push("The file must export a named component `Scene`.");
-  if (/[\u2013\u2014]/.test(keep.reduce((text, line) => text.split(line).join(""), code))) problems.push("Do not use long dashes in the text.");
-  const late = [...code.matchAll(/\b(?:at|gap|over)=\{\s*(\d+(?:\.\d+)?)\s*\}/g)].filter((match) => (match[0].startsWith("gap") ? Number(match[1]) > 1 : Number(match[1]) > 8)).map((match) => match[0]);
-  if (late.length) problems.push(`These times are in SECONDS and the scene lasts 10: ${late.join(", ")}. Things must be on screen by 8 seconds; a gap between rows is at most 1 second.`);
-  if (code.length > 30000) problems.push("The file is too long (at most 30,000 characters).");
-  // Numbers typed into text: a string literal or JSX text that holds a figure which is not in the facts.
-  const typed = new Set();
-  for (const match of code.matchAll(/(["'`])((?:\\.|(?!\1).)*?)\1|>([^<>{}]+)</g)) {
-    const text = match[2] ?? match[3] ?? "";
-    if (/rgba?\(|hsla?\(|gradient|translate|scale|rotate|cubic|blur|shadow|calc\(|var\(|px\b|em\b|\bms\b/i.test(text) && !/%/.test(text)) continue;
-    if (/rgba?\(|hsla?\(|gradient|translate|scale|rotate|cubic|blur|shadow|calc\(|var\(/i.test(text)) continue;
-    for (const number of text.match(/\d+(?:\.\d+)?/g) ?? []) typed.add(number);
-  }
-  const ungrounded = [...typed].filter((number) => number.replace(/\D/g, "").length > 1 && !allowedNumbers.has(number) && !["1920", "1080", "300"].includes(number) && number.includes("."));
-  if (ungrounded.length) problems.push(`These figures are typed into the text but are not in the facts: ${ungrounded.join(", ")}. Read figures from data.`);
-  return problems;
+  return codeProblems(code, { allowedNumbers, keep });
 }
-
 export function runTsc(dir) {
   const result = spawnSync("npx", ["tsc", "-p", join(dir, "tsconfig.json"), "--noEmit", "--pretty", "false"], { cwd: videoDir, encoding: "utf8", shell: true });
   const out = `${result.stdout ?? ""}${result.stderr ?? ""}`.split("\n").filter((line) => /error TS/.test(line)).map((line) => line.replace(/^.*Scene\.tsx/, "Scene.tsx")).slice(0, 8);
   return out;
 }
 
-export async function renderStills(dir) {
+export async function renderStillsMeasured(dir) {
   const entryPoint = join(dir, "entry.tsx");
   const logs = [];
+  const layouts = {};
+  const onBrowserLog = (log) => {
+    if (log.type === "error") logs.push(log.text);
+    else if (log.text?.startsWith(PROBE_PREFIX)) {
+      const rest = log.text.slice(PROBE_PREFIX.length);
+      const at = rest.indexOf(":");
+      try {
+        layouts[Number(rest.slice(0, at))] = JSON.parse(rest.slice(at + 1));
+      } catch {
+        // a damaged line is ignored: the frame is simply not judged
+      }
+    }
+  };
   const serveUrl = await bundle({ entryPoint, publicDir: join(here, "public") });
-  const composition = await selectComposition({ serveUrl, id: "SpikeScene", onBrowserLog: (log) => log.type === "error" && logs.push(log.text) });
+  const composition = await selectComposition({ serveUrl, id: "SpikeScene", onBrowserLog });
   for (const frame of FRAMES) {
-    await renderStill({ composition, serveUrl, frame, output: join(dir, `still-${String(frame).padStart(3, "0")}.png`), imageFormat: "png", onBrowserLog: (log) => log.type === "error" && logs.push(log.text) });
+    await renderStill({ composition, serveUrl, frame, output: join(dir, `still-${String(frame).padStart(3, "0")}.png`), imageFormat: "png", onBrowserLog });
   }
-  return [...new Set(logs)].slice(0, 5);
+  return { logs: [...new Set(logs)].slice(0, 5), layouts };
 }
-
+export async function renderStills(dir) {
+  return (await renderStillsMeasured(dir)).logs;
+}
+/** The layout problems of a scene: judged at 80 percent and at the end, each problem once. */
+export function layoutProblemsOf(layouts) {
+  const found = [];
+  for (const frame of LAYOUT_FRAMES) {
+    if (!layouts[frame]) continue;
+    for (const problem of layoutProblems(layouts[frame])) if (!found.includes(problem)) found.push(problem);
+  }
+  if (!LAYOUT_FRAMES.some((frame) => layouts[frame])) found.push("The layout could not be measured (the scene drew nothing).");
+  return found.slice(0, 8);
+}
 export function writeHarness(dir, code) {
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, "Scene.tsx"), code);
@@ -165,7 +171,11 @@ if (process.argv.includes("--smoke")) {
   writeHarness(dir, code);
   console.log("tsc problems:", runTsc(dir));
   const started = Date.now();
-  console.log("browser errors:", await renderStills(dir), `(${Math.round((Date.now() - started) / 1000)} s for bundle and ${FRAMES.length} stills)`);
+  const measured = await renderStillsMeasured(dir);
+  console.log("browser errors:", measured.logs, `(${Math.round((Date.now() - started) / 1000)} s for bundle and ${FRAMES.length} stills)`);
+  console.log("measured frames:", Object.keys(measured.layouts).join(", "));
+  console.log("layout problems:", layoutProblemsOf(measured.layouts));
+  writeFileSync(join(dir, "layout-270.json"), JSON.stringify(measured.layouts[270] ?? null, null, 2));
   process.exit(0);
 }
 // ---- the run -----------------------------------------------------------------------------------------------------------------------
@@ -191,7 +201,7 @@ for (const model of MODELS.filter((entry) => wanted.length === 0 || wanted.inclu
     const started = Date.now();
     let reply;
     try {
-      reply = await client.send(new ConverseCommand({ modelId: model.id, system: [{ text: SYSTEM }], messages, inferenceConfig: { maxTokens: 10000, temperature: 0.2 } }), { abortSignal: AbortSignal.timeout(300000) });
+      reply = await client.send(new ConverseCommand({ modelId: model.id, system: [{ text: SYSTEM }], messages, inferenceConfig: { maxTokens: 10000, ...(/kimi/.test(model.id) ? {} : { temperature: 0.2 }) } }), { abortSignal: AbortSignal.timeout(300000) });
     } catch (error) {
       record.attempts.push({ attempt, problems: [`call failed: ${String(error?.message ?? error).slice(0, 200)}`] });
       record.status = "call-failed";
@@ -213,8 +223,10 @@ for (const model of MODELS.filter((entry) => wanted.length === 0 || wanted.inclu
     }
     if (code && problems.length === 0) {
       try {
-        logs = await renderStills(dir);
+        const measured = await renderStillsMeasured(dir);
+        logs = measured.logs;
         if (logs.length) problems = [`The browser reported errors while drawing: ${logs.join(" | ")}`];
+        else problems = layoutProblemsOf(measured.layouts);
       } catch (error) {
         problems = [`Rendering failed: ${String(error?.message ?? error).slice(0, 400)}`];
       }

@@ -30,6 +30,8 @@ await build({
   logLevel: "warning",
 });
 
+// The design kit's description, which the scene designer shows the model (src/write-scene-code.js reads it from the package root).
+copyFileSync(join(root, "..", "video", "src", "kit", "API.md"), join(dist, "kit-api.md"));
 copyFileSync(require.resolve("web-tree-sitter/web-tree-sitter.wasm"), join(dist, "web-tree-sitter.wasm"));
 for (const [key, source] of Object.entries(GRAMMAR_SOURCES)) {
   copyFileSync(require.resolve(source.wasm), join(dist, "grammars", `${key}.wasm`));

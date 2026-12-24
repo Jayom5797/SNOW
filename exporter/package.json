@@ -12,9 +12,11 @@
     "@code-hike/lighter": "1.0.3",
     "@remotion/renderer": "4.0.550",
     "@sparticuz/chromium": "^158.0.1",
+    "esbuild": "^0.28.2",
     "playwright-core": "^1.65.2"
   },
   "devDependencies": {
+    "pngjs": "^7.0.0",
     "vitest": "^5.1.2"
   },
   "scripts": {

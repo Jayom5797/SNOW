@@ -37,6 +37,7 @@ export function resolveScene(scene: InputScene): VideoScene {
     diagram: scene.diagram,
     camera: scene.camera,
     code: scene.code && scene.code.length > 0 ? scene.code : null,
+    composition: scene.composition ?? null,
   };
   if (scene.recordingMs == null) {
     // A card: it lasts its own length, and times in it are already scene time.
@@ -87,6 +88,7 @@ export function resolveVideo(input: TourInput, options: { fps?: number; width?: 
     captionStyle: input.captionStyle,
     fx: input.fx ?? {},
     pictures: input.pictures,
+    designedPictures: input.designedPictures ?? {},
     scenes: kept,
   };
 }

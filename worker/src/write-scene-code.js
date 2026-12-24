@@ -1,0 +1,101 @@
+// The write_scene_code job (task 50): one scene of the creator's own draft -> a designed version of it, written as code by a model and
+// checked by the scene checker. The scene's ordinary layers are the facts: they were built by a scene run and passed the grounding
+// checks, so the model may show exactly their words and numbers and no others. Nothing is written to the draft here: the result goes to
+// the job row and the browser puts it on the scene (like a made voice), so a creator's edits made meanwhile are never overwritten.
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { must } from "./data.js";
+import { UserError } from "./limits.js";
+import { writeSceneCode } from "./agent/scene-code.js";
+import { encodeCode } from "../../shared/code-text.js";
+import { aspectOf } from "../../shared/image-size.js";
+import { factsOfScene, hasSomethingToShow } from "../../shared/scene-facts.js";
+import { TOUR_LIMITS, validateTour } from "../../shared/tour-schema.js";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const SCENE_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
+/** Models the account's promotional credits cover: not sold through the AWS Marketplace. Claude and anything else is refused. */
+const CREDIT_SAFE = /^(?:(?:us|global|eu|apac)\.)?(?:amazon|qwen|mistral|zai|deepseek|moonshotai|moonshot|minimax|nvidia|google|meta)\./;
+const NEVER = /anthropic|claude|ai21|cohere|stability|writer|luma|twelvelabs/i;
+export const DEFAULT_SECONDS = 10;
+
+/** The text of the kit's API, which the model is shown. Read from the package next to the code (the build copies it) or from the repository. */
+export function kitApiText() {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const candidates = [process.env.KIT_API_FILE, join(process.env.LAMBDA_TASK_ROOT ?? "/var/task", "kit-api.md"), join(here, "..", "..", "video", "src", "kit", "API.md"), join(here, "kit-api.md")].filter(Boolean);
+  for (const path of candidates) {
+    try {
+      return readFileSync(path, "utf8");
+    } catch {
+      // try the next place
+    }
+  }
+  throw new Error("The design kit's description (kit-api.md) is missing from the worker package.");
+}
+
+/** How long the scene lasts, in seconds: its own length, its recording's, or ten, kept between 3 and 30. */
+export function secondsOf(scene) {
+  const ms = scene.duration_ms ?? scene.recording?.duration_ms ?? DEFAULT_SECONDS * 1000;
+  return Math.min(Math.max(Math.round(ms / 1000), 3), 30);
+}
+
+export async function writeSceneCodeJob({ client, storage, job, report, bedrock, sceneChecker, kitApi = null }) {
+  const { tour_id: tourId, scene_key: sceneKey } = job.input ?? {};
+  if (typeof tourId !== "string" || !UUID.test(tourId) || typeof sceneKey !== "string" || !SCENE_KEY.test(sceneKey)) throw new UserError("Choose a scene of one of your tours.");
+  const modelId = process.env.SCENE_CODE_MODEL_ID;
+  if (!modelId || !bedrock || !sceneChecker) throw new Error("The scene designer is not configured.");
+  if (NEVER.test(modelId) || !CREDIT_SAFE.test(modelId)) throw new Error(`The scene designer refuses model ${modelId}: it is not on the list the account's credits cover.`);
+  const draft = must(await client.from("tour_drafts").select("content").eq("tour_id", tourId).eq("owner_id", job.owner_id).maybeSingle(), "load draft");
+  if (!draft) throw new UserError("That tour wasn't found.");
+  const scenes = draft.content?.scenes ?? [];
+  const scene = scenes.find((item) => item.key === sceneKey);
+  if (!scene) throw new UserError("That scene isn't in the tour any more.");
+  const others = scenes.filter((item) => item.key !== sceneKey && item.composition).length;
+  if (others >= TOUR_LIMITS.maxCompositions) throw new UserError(`A tour can have at most ${TOUR_LIMITS.maxCompositions} designed scenes. Switch one back to the simple version first.`);
+  const { facts, pictures } = factsOfScene(scene);
+  if (!hasSomethingToShow(facts)) throw new UserError("This scene has no text to design yet. Add a headline or a line first.");
+
+  // The picture, if the scene has one: it must be this creator's own, and its size gives the aspect ratio the scene is laid out for.
+  const images = {};
+  const used = {};
+  for (const picture of pictures.slice(0, 1)) {
+    const row = must(await client.from("recordings").select("id,owner_id,kind,status").eq("id", picture.asset).maybeSingle(), "load picture");
+    if (!row || row.owner_id !== job.owner_id || row.kind !== "image" || row.status !== "ready") continue;
+    const bytes = await storage.get(`recordings/${row.owner_id}/${row.id}`);
+    const aspect = aspectOf(bytes) ?? 1;
+    images[picture.key] = { aspect };
+    used[picture.key] = { asset: row.id, aspect };
+  }
+  if (facts.picture && !images[facts.picture.key]) delete facts.picture;
+
+  const seconds = secondsOf(scene);
+  const index = scenes.findIndex((item) => item.key === sceneKey) + 1;
+  await report(10, "Designing the scene");
+  const result = await writeSceneCode({
+    converse: bedrock,
+    check: async (input) => {
+      await report(30, "Checking the layout");
+      return sceneChecker(input);
+    },
+    modelId,
+    kitApi: kitApi ?? kitApiText(),
+    purpose: `Design this scene of a video about a code repository: "${facts.title}". ${scene.notes ? `What the narrator says over it: ${String(scene.notes).slice(0, 500)}` : ""}`.trim(),
+    facts,
+    images,
+    seconds,
+    index,
+    count: scenes.length,
+    sampling: /kimi/.test(modelId) ? {} : { temperature: 0.2 },
+  });
+  if (!result.ok) {
+    throw Object.assign(new UserError(`The designed version didn't pass the layout checks after ${result.attempts} tries (${String(result.problems[0] ?? "").slice(0, 160)}). Your scene is unchanged.`), { retryable: true });
+  }
+  // The code travels and is stored as base64: the data API's firewall refuses "../" and HTML-like tags, which every scene contains.
+  const composition = { source: encodeCode(result.code), js: encodeCode(result.js), facts, ...(Object.keys(used).length ? { pictures: used } : {}), model: modelId };
+  // The result must fit the tour format, or the browser could not save it.
+  const fits = validateTour({ schema: 2, scenes: [{ key: "check", title: "check", notes: "", recording: null, diagram_id: null, highlights: [], composition }] });
+  if (!fits.ok) throw new UserError(`The designed version is too large to keep (${fits.errors[0].message}). Your scene is unchanged.`);
+  await report(95, "Saving");
+  return { composition, attempts: result.attempts, input_tokens: result.inputTokens, output_tokens: result.outputTokens };
+}

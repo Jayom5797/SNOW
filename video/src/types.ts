@@ -71,6 +71,8 @@ export type CodeStepData = {
   tokens?: CodeToken[][];
 };
 
+/** A designed scene (task 50): code a model wrote, run only in a sandboxed iframe, and only by the exporter (see DesignedSceneFrame.tsx). */
+export type DesignedScene = { js: string; facts: unknown; pictures?: Record<string, { asset: string; aspect: number }> };
 export type Trim = { start_ms: number; end_ms: number };
 export type Cut = { start_ms: number; end_ms: number };
 
@@ -90,6 +92,8 @@ export type InputScene = {
   voiceUrl: string | null;
   segments: TranscriptSegment[];
   code: CodeStepData[] | null;
+  /** Set only when the exporter asks for designed scenes (publishedToInput with designed: true). The app's own players never get one. */
+  composition?: DesignedScene | null;
 };
 
 export type VideoTransition = { type: "cut" | "fade" | "slide" | "zoom" | "wipe" | "flip" | "cube" | "iris" | "clock" | "push" | "blur"; ms: number };
@@ -118,6 +122,8 @@ export type TourInput = {
   scenes: InputScene[];
   // The picture a layer of kind "image" shows, by asset id.
   pictures: Record<string, string>;
+  /** The pictures of designed scenes as data addresses, by asset id (the exporter downloads them, so the sandbox needs no network). */
+  designedPictures?: Record<string, string>;
 };
 
 // One stretch of voice that plays: `from` and `to` are positions in the recording (ms), `at` is where it lands in the scene (ms).
@@ -135,6 +141,7 @@ export type VideoScene = {
   voice: { src: string; parts: VoicePart[] } | null;
   segments: TranscriptSegment[];
   code: CodeStepData[] | null;
+  composition?: DesignedScene | null;
 };
 
 export type TourVideo = {
@@ -146,5 +153,6 @@ export type TourVideo = {
   captionStyle: CaptionStyle;
   fx: TourFx;
   pictures: Record<string, string>;
+  designedPictures?: Record<string, string>;
   scenes: VideoScene[];
 };

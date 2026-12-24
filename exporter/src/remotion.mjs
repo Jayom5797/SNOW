@@ -4,6 +4,7 @@
 import { must } from "./data.mjs";
 import { ExportError } from "./render.mjs";
 import { findHeadlessShell, machineFacts, pickBrowser, startByHand } from "./browser-ladder.mjs";
+import { designedAssets, inlineDesignedPictures } from "./designed-pictures.mjs";
 
 // A problem the person can read and act on (too long, no longer shared). Anything else is ours, and is shown as a generic failure.
 export class RenderError extends ExportError {}
@@ -29,10 +30,11 @@ export function renderLimit(fx = {}) {
   return { ms: 120_000, because: null };
 }
 /** Everything the video needs from the database and the bucket, as the video package's TourInput. */
-export async function loadTourInput({ client, storage, slug, ownerId, video }) {
+export async function loadTourInput({ client, storage, slug, ownerId, video, fetchImpl = fetch, log = () => {} }) {
   const published = must(await client.rpc("get_published_tour", { p_slug: slug }), "load published tour");
   if (!published) throw new RenderError("This video is no longer shared, so it can't be exported.");
-  const need = video.mediaNeeds(published.content);
+  // The export keeps each scene's designed version (code a model wrote). It runs in a sandboxed iframe with no network (video/src/DesignedSceneFrame.tsx).
+  const need = video.mediaNeeds(published.content, { designed: true });
   const ids = [...need.recordings, ...need.assets];
   const urls = { voice: {}, pictures: {} };
   if (ids.length) {
@@ -53,7 +55,11 @@ export async function loadTourInput({ client, storage, slug, ownerId, video }) {
       if (url) urls.pictures[id] = url;
     }
   }
-  return video.publishedToInput({ title: published.title, content: published.content }, urls);
+  const input = video.publishedToInput({ title: published.title, content: published.content }, urls, { designed: true });
+  // The sandbox has no network, so the pictures of designed scenes are downloaded here and handed over as data addresses.
+  const wanted = designedAssets(input.scenes);
+  if (wanted.length) input.designedPictures = await inlineDesignedPictures(wanted, urls.pictures, { fetchImpl, log });
+  return input;
 }
 
 // Remotion's own Chrome Headless Shell is tried first. On Lambda it has timed out with no output, so the setups after it are the
@@ -68,7 +74,7 @@ export const BROWSER_RUNGS = [
   { name: "sparticuz-chromium-new-headless", chromiumOptions: { gl: GL, enableMultiProcessOnLinux: false }, chromeMode: "chrome-for-testing", browserExecutable: async () => (await import("@sparticuz/chromium")).default.executablePath() },
 ];
 let chosen = null;
-async function chooseBrowser(log) {
+export async function chooseBrowser(log) {
   if (chosen) return chosen;
   // A developer's computer points Remotion at its own browser; nothing to find out then.
   if (process.env.REMOTION_BROWSER_EXECUTABLE) return (chosen = { rung: { name: "own-browser" }, options: { browserExecutable: process.env.REMOTION_BROWSER_EXECUTABLE, chromiumOptions: { gl: GL } } });
@@ -94,7 +100,7 @@ export async function renderWithRemotion({ client, storage, slug, ownerId, out, 
   const started = Date.now();
   const video = await import("./video-node.mjs");
   const { renderMedia, selectComposition, makeCancelSignal } = await import("@remotion/renderer");
-  const input = await loadTourInput({ client, storage, slug, ownerId, video });
+  const input = await loadTourInput({ client, storage, slug, ownerId, video, log });
   if (input.scenes.length === 0) throw new RenderError("This video has no scenes.");
   const resolved = video.resolveVideo(input, { fps: EXPORT_FPS });
   const prepared = await video.prepareVideo(resolved, video.lighterHighlighter);

@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
 const here = dirname(fileURLToPath(import.meta.url));
-const roots = [here, join(here, "../scripts"), join(here, "../../worker/scripts")];
+const roots = [here, join(here, "../scripts"), join(here, "../../worker/scripts"), join(here, "../../frontend/harness")];
 const files = roots.flatMap((root) => {
   try {
     return readdirSync(root).filter((name) => /\.(m?js)$/.test(name)).map((name) => join(root, name));
@@ -16,7 +16,7 @@ const files = roots.flatMap((root) => {
   }
 });
 // name = "text" or `text` where the name says it is a password, a secret or a key, and the text is not made at run time.
-const LITERAL = /\b(\w*(?:password|passwd|secret|apikey|api_key)\w*)\s*[:=]\s*(["'`])([^"'`$\n]{6,})\2/i;
+const LITERAL = /\b(\w*(?:password|passwd|secret|apikey|api_key|token)\w*)\s*[:=]\s*(["'`])([^"'`$\n]{6,})\2/i;
 // Values that are not secrets: a form label, a test name, a refused short password on purpose.
 const ALLOWED = [/^password$/i, /^short$/i, /^Password$/];
 

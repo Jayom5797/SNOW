@@ -34,16 +34,16 @@ const presentationFor = (type: TourVideo["transition"]["type"], width: number, h
   if (type === "push") return pushCut({});
   return fade();
 };
-type SceneProps = { scene: VideoScene; lead: number; video: TourVideo };
+type SceneProps = { scene: VideoScene; lead: number; video: TourVideo; number: number };
 
-const SceneBody: React.FC<SceneProps> = ({ scene, lead, video }) => {
+const SceneBody: React.FC<SceneProps> = ({ scene, lead, video, number }) => {
   const frame = useCurrentFrame();
   const { fps, width, height } = useVideoConfig();
   // Time in the scene as it is heard: 0 when the scene's own time starts, which is after the part shared with the previous scene.
   const ms = Math.min(Math.max(((frame - lead) / fps) * 1000, 0), scene.durationMs);
   return (
     <>
-      <SceneView scene={scene} ms={ms} width={width} height={height} pictures={video.pictures} captionStyle={video.captionStyle} fx={video.fx} />
+      <SceneView scene={scene} ms={ms} width={width} height={height} pictures={video.pictures} captionStyle={video.captionStyle} fx={video.fx} designedPictures={video.designedPictures} sceneNumber={number} sceneCount={video.scenes.length} />
       {scene.voice
         ? scene.voice.parts.map((part, i) => {
             const length = Math.max(1, msToFrames(part.to - part.from, fps));
@@ -69,7 +69,7 @@ export const TourComposition: React.FC<{ video: TourVideo }> = ({ video }) => {
     }
     children.push(
       <TransitionSeries.Sequence key={`s-${scene.key}`} durationInFrames={plan.items[i].total}>
-        <SceneBody scene={scene} lead={plan.items[i].lead} video={video} />
+        <SceneBody scene={scene} lead={plan.items[i].lead} video={video} number={i + 1} />
       </TransitionSeries.Sequence>,
     );
   });

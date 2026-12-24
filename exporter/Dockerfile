@@ -24,17 +24,22 @@ COPY exporter/package.json exporter/package-lock.json* ${LAMBDA_TASK_ROOT}/
 RUN npm install --omit=dev --no-audit --no-fund && npm install aws-lambda-ric@4.0.2 --no-save --no-audit --no-fund \
   && node -e "import('@remotion/renderer').then((r) => r.ensureBrowser()).then(() => console.log('browser ready'))" \
   && chmod -R a+rX ${LAMBDA_TASK_ROOT}/node_modules
-# The video package, then its two build products: the Remotion bundle (the page the browser draws) and one Node file with the
+# The video package, then its build products: the page that runs a designed scene in a sandboxed iframe (scripts/build-sandbox.mjs, which
+# lands inside the Remotion bundle), the Remotion bundle (the page the browser draws) and one Node file with the
 # parts the exporter calls (turning a published tour into the video's input, preparing the code colours).
 COPY shared /opt/shared
 COPY frontend/src/lib /opt/frontend/src/lib
 COPY video /opt/video
 RUN cd /opt/video \
   && npm install --no-audit --no-fund \
+  && node scripts/build-sandbox.mjs \
   && npx remotion bundle src/entry.ts --out-dir=/opt/bundle \
   && npx esbuild src/node.ts --bundle --platform=node --format=esm --external:@code-hike/lighter --outfile=${LAMBDA_TASK_ROOT}/src/video-node.mjs \
   && rm -rf /opt/video/node_modules \
   && chmod -R a+rX /opt/bundle
+# The scene checker (src/check-scene.mjs) imports ../../shared/scene-code.js, which from /var/task/src is /var/shared. It is a plain ES module.
+COPY shared/scene-code.js /var/shared/scene-code.js
+RUN echo '{"type":"module"}' > /var/shared/package.json
 COPY exporter/src ${LAMBDA_TASK_ROOT}/src
 # Lambda runs the function as an unprivileged user with only /tmp writable.
 ENV HOME=/tmp

@@ -54,6 +54,8 @@ try {
   userId = (created.data.user ?? created.data).id;
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone", "camera"] });
+  // A brand-new account is offered the start guide, whose card can sit over page controls. The guide has its own test (onboarding.local.js).
+  await context.addInitScript(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
   const page = await context.newPage();
   lastPage = page;
   page.on("response", async (response) => {
@@ -414,6 +416,8 @@ try {
   if (consoleErrors.length) console.log("CONSOLE ERRORS:", consoleErrors.slice(-3).map((text) => text.slice(0, 400)));
   if (lastPage) console.log("PAGE URL:", lastPage.url());
   if (lastPage) console.log("PAGE TEXT:", (await lastPage.locator("main").innerText().catch(() => "")).replace(/\s+/g, " ").slice(0, 500));
+  if (lastPage) console.log("BUTTONS:", JSON.stringify(await lastPage.locator("main button").evaluateAll((nodes) => nodes.map((node) => `${node.textContent.trim().slice(0, 40)}${node.disabled ? " [disabled]" : ""}`)).catch(() => [])));
+  console.log("ERROR:", String(error.message).slice(0, 1500));
   if (failedRequests.length) console.log("FAILED REQUESTS:", failedRequests.slice(-5));
   const where = String(error.stack ?? "").split("\n").find((line) => line.includes("import.preview.js"))?.trim() ?? "";
   check("The test completed", false, `${String(error.message).split("\n")[0]} ${where}`);

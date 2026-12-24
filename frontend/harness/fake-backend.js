@@ -34,6 +34,8 @@ const DATA = {
   ],
   recordings: [{ id: "m2", kind: "image", status: "ready", size_bytes: 340000, created_at: iso(4), scene_key: "scene-1", tour_id: "22222222-2222-4222-8222-222222222222", tour: { title: "Web app walk-through", repository_id: "r-web" } }, { id: "m1", kind: "audio", status: "ready", size_bytes: 90000, duration_ms: 65000, created_at: iso(3), scene_key: "scene-2", tour_id: "11111111-1111-4111-8111-111111111111", tour: { title: "How an upload is billed", repository_id: "r-api" } }],
 };
+// A stand-in session token, made when the page loads, so no token is written in the file.
+const FAKE_TOKEN = globalThis.crypto.randomUUID();
 const USER = { id: "user-1", email: "maya@example.com", name: "Maya Rivera", emailVerified: true, createdAt: iso(60) };
 
 // A test can pick a situation by setting localStorage "audit-scenario" before the page loads:
@@ -81,7 +83,7 @@ export const backend = {
   from: builder,
   rpc: () => ok(null),
   auth: {
-    getSession: () => ok(globalThis.localStorage?.getItem("audit-signed-out") === "1" ? { session: null } : { session: { user: USER, access_token: "audit-token" } }),
+    getSession: () => ok(globalThis.localStorage?.getItem("audit-signed-out") === "1" ? { session: null } : { session: { user: USER, access_token: FAKE_TOKEN } }),
     signOut: () => ok(),
     signIn: { email: () => ok() },
     signUp: { email: () => ok() },

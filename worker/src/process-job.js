@@ -5,6 +5,7 @@ import { UserError } from "./limits.js";
 import { runAgent } from "./agent/run-agent.js";
 import { transcribeScene } from "./transcribe-scene.js";
 import { synthesizeScene } from "./synthesize-scene.js";
+import { writeSceneCodeJob } from "./write-scene-code.js";
 
 const STALE_AFTER_MS = 20 * 60 * 1000; // longer than the Lambda's 15 minute limit
 
@@ -13,6 +14,7 @@ const HANDLERS = {
   transcribe_scene: transcribeScene,
   synthesize_scene: synthesizeScene,
   run_agent: runAgent,
+  write_scene_code: writeSceneCodeJob,
 };
 
 const GENERIC_FAILURE = {
@@ -20,9 +22,10 @@ const GENERIC_FAILURE = {
   transcribe_scene: "Something went wrong on our side while writing the transcript. Try again in a minute.",
   run_agent: "Something went wrong on our side while the Tour Builder was working. Try again in a minute.",
   synthesize_scene: "Something went wrong on our side while making the voice. Try again in a minute.",
+  write_scene_code: "Something went wrong on our side while designing the scene. Your scene is unchanged. Try again in a minute.",
 };
 
-export async function processJob({ client, storage, jobId, log = console, fetchImpl, transcriber, bedrock, speaker }) {
+export async function processJob({ client, storage, jobId, log = console, fetchImpl, transcriber, bedrock, speaker, sceneChecker }) {
   const job = must(await client.from("jobs").select("*").eq("id", jobId).maybeSingle(), "load job");
   if (!job) {
     log.warn?.(JSON.stringify({ message: "No such job", jobId }));
@@ -50,7 +53,7 @@ export async function processJob({ client, storage, jobId, log = console, fetchI
 
   try {
     if (!run) throw new UserError("This kind of job isn't supported yet.");
-    const result = await run({ client, storage, job, report, fetchImpl, transcriber, bedrock, speaker });
+    const result = await run({ client, storage, job, report, fetchImpl, transcriber, bedrock, speaker, sceneChecker });
     must(await finish({ status: "succeeded", progress: 100, message: "Done", result }), "finish job");
     return { status: "succeeded", result };
   } catch (error) {

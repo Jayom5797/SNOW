@@ -8,6 +8,7 @@ import { PLANNED_TOUR } from "./sample-planned";
 import { NEUROSIGHT_TOUR } from "./sample-neurosight";
 import { videoFrames } from "./timing";
 import { TourComposition } from "./TourComposition";
+import { EMPTY_SCENE_JS, SceneCodeStage, type SceneCodeInput } from "./SceneHost";
 import { FPS, HEIGHT, WIDTH } from "./theme";
 import type { TourVideo } from "./types";
 
@@ -32,6 +33,17 @@ export const Root: React.FC = () => (
     height={HEIGHT}
     defaultProps={{ video: sample }}
     calculateMetadata={({ props }) => ({ durationInFrames: videoFrames(props.video), fps: props.video.fps, width: props.video.width, height: props.video.height })}
+  />
+  {/* One scene written as code (task 50). The scene arrives as compiled JavaScript in the input props; see SceneHost.tsx for how it is run. */}
+  <Composition
+    id="SceneCode"
+    component={SceneCodeStage}
+    durationInFrames={300}
+    fps={FPS}
+    width={WIDTH}
+    height={HEIGHT}
+    defaultProps={{ js: EMPTY_SCENE_JS, images: {}, data: null, frames: 300, index: 1, count: 1 } satisfies SceneCodeInput}
+    calculateMetadata={({ props }) => ({ durationInFrames: Math.max(30, props.frames) })}
   />
   <Composition
     id="TourVideoFx"

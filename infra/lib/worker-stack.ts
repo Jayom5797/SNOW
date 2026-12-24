@@ -2,6 +2,7 @@ import * as path from "node:path";
 import { CfnOutput, Duration, RemovalPolicy, Size, Stack, type StackProps, Tags } from "aws-cdk-lib";
 import * as cloudwatch from "aws-cdk-lib/aws-cloudwatch";
 import * as cwActions from "aws-cdk-lib/aws-cloudwatch-actions";
+import * as ec2 from "aws-cdk-lib/aws-ec2";
 import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
@@ -174,7 +175,61 @@ export class WorkerStack extends Stack {
       treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
     });
     exportErrors.addAlarmAction(new cwActions.SnsAction(alerts));
-    const errors = new cloudwatch.Alarm(this, "WorkerErrorsAlarm", {
+    // The scene checker (task 50): the worker sends it the TSX file a model wrote as a scene, and it compiles the file, draws it in a
+    // browser and answers with what is wrong with the layout. The scene is untrusted code, so this function is built to hold nothing:
+    //   - it is the exporter's image with a different command (no second image is stored);
+    //   - it has no database access, no bucket access and no secrets: its role can only write its own logs;
+    //   - it runs in a VPC with no internet route at all (no NAT gateway, no endpoints), so code that got out of the browser's own limits
+    //     (exporter/src/check-scene.mjs, SceneHost.tsx) still has nowhere to send anything;
+    //   - only the worker may call it.
+    const checkerVpc = new ec2.Vpc(this, "CheckerVpc", {
+      maxAzs: 2,
+      natGateways: 0,
+      subnetConfiguration: [{ name: "isolated", subnetType: ec2.SubnetType.PRIVATE_ISOLATED, cidrMask: 28 }],
+    });
+    const checkerSecurityGroup = new ec2.SecurityGroup(this, "CheckerSecurityGroup", { vpc: checkerVpc, description: "Scene checker: no traffic in or out", allowAllOutbound: false });
+    const checker = new lambda.DockerImageFunction(this, "SceneChecker", {
+      code: lambda.DockerImageCode.fromImageAsset(path.join(import.meta.dirname, "../.."), { file: "exporter/Dockerfile", platform: ecrAssets.Platform.LINUX_AMD64, cmd: ["src/check-lambda.handler"] }),
+      architecture: lambda.Architecture.X86_64,
+      memorySize: 2048,
+      ephemeralStorageSize: Size.gibibytes(1),
+      timeout: Duration.minutes(3),
+      vpc: checkerVpc,
+      vpcSubnets: { subnetType: ec2.SubnetType.PRIVATE_ISOLATED },
+      securityGroups: [checkerSecurityGroup],
+      logGroup: new logs.LogGroup(this, "SceneCheckerLogs", {
+        retention: logs.RetentionDays.ONE_MONTH,
+        removalPolicy: props.disposable ? RemovalPolicy.DESTROY : RemovalPolicy.RETAIN,
+      }),
+      // Nothing to configure: it needs no address, no bucket and no model. The bundle is inside the image.
+      retryAttempts: 0,
+    });
+    checker.grantInvoke(worker);
+    worker.addEnvironment("SCENE_CHECKER_FUNCTION", checker.functionName);
+    // The scene writer uses Kimi K3.1 (Moonshot AI) through Bedrock. It is not sold through the AWS Marketplace, so the account's promotional
+    // credits cover it (checked in Cost Explorer for the open models on 2026-12-21). The model id is the US cross-region inference profile, so
+    // the worker needs InvokeModel on that profile and on the model in each Region the profile can route to. Nothing else is added.
+    worker.addEnvironment("SCENE_CODE_MODEL_ID", "us.moonshotai.kimi-k3.1");
+    worker.addToRolePolicy(
+      new iam.PolicyStatement({
+        actions: ["bedrock:InvokeModel"],
+        resources: [
+          `arn:aws:bedrock:${this.region}:${this.account}:inference-profile/us.moonshotai.kimi-k3.1`,
+          "arn:aws:bedrock:us-east-1::foundation-model/moonshotai.kimi-k3.1",
+          "arn:aws:bedrock:us-east-2::foundation-model/moonshotai.kimi-k3.1",
+          "arn:aws:bedrock:us-west-2::foundation-model/moonshotai.kimi-k3.1",
+        ],
+      }),
+    );
+    const checkerErrors = new cloudwatch.Alarm(this, "SceneCheckerErrorsAlarm", {
+      alarmDescription: "The SNOW scene checker threw an error or ran out of time.",
+      metric: checker.metricErrors({ period: Duration.minutes(5), statistic: "Sum" }),
+      threshold: 3,
+      evaluationPeriods: 1,
+      comparisonOperator: cloudwatch.ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+      treatMissingData: cloudwatch.TreatMissingData.NOT_BREACHING,
+    });
+    checkerErrors.addAlarmAction(new cwActions.SnsAction(alerts));    const errors = new cloudwatch.Alarm(this, "WorkerErrorsAlarm", {
       alarmDescription: "The SNOW worker threw an error.",
       metric: worker.metricErrors({ period: Duration.minutes(5), statistic: "Sum" }),
       threshold: 1,
@@ -197,6 +252,7 @@ export class WorkerStack extends Stack {
     new CfnOutput(this, "BucketName", { value: bucket.bucketName });
     new CfnOutput(this, "WorkerFunctionName", { value: worker.functionName });
     new CfnOutput(this, "ExporterFunctionName", { value: exporter.functionName });
+    new CfnOutput(this, "SceneCheckerFunctionName", { value: checker.functionName });
     new CfnOutput(this, "AlertsTopicArn", { value: alerts.topicArn });
   }
 }
