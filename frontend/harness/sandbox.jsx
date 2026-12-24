@@ -4,6 +4,7 @@ import { StrictMode, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import SandboxedScene from "../src/components/studio/SandboxedScene.jsx";
 import { SANDBOX_ATTRIBUTE } from "../src/lib/sceneSandbox.js";
+import { encodeCode } from "../../shared/code-text.js";
 
 const ASSET = "5b1f0d6e-0000-4000-8000-0000000000aa";
 const which = new URLSearchParams(window.location.search).get("scene") ?? "good";
@@ -35,7 +36,7 @@ try { report += "|storage:" + String(window.localStorage.length); } catch (e) { 
 exports.Scene = function Scene() { return React.createElement(kit.Screen, { kicker: "Hostile" }, React.createElement(kit.Heading, { size: "display" }, "report " + report)); };`;
 const BROKEN = `exports.Scene = function Scene() { throw new Error("this scene is broken on purpose"); };`;
 const JS = { good: GOOD, broken: BROKEN, hostile: HOSTILE }[which] ?? GOOD;
-const composition = { source: "(source)", js: JS, facts: { name: "Glioma", value: 99.08 }, pictures: { picture: { asset: ASSET, aspect: 0.8 } } };
+const composition = { source: encodeCode("(source)"), js: encodeCode(JS), facts: { name: "Glioma", value: 99.08 }, pictures: { picture: { asset: ASSET, aspect: 0.8 } } };
 
 function Harness() {
   const [ms, setMs] = useState(0);

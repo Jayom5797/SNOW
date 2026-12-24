@@ -2,6 +2,7 @@
 // and never runs in this page. It runs in /scene-sandbox/index.html inside an iframe with `sandbox="allow-scripts"` and no allow-same-origin
 // (so the frame has no cookies, no storage and no way into this page), under a Content-Security-Policy that allows no network. This page and the
 // frame only talk by postMessage, and each side only listens to the other.
+import { decodeCode } from "../../../shared/code-text.js";
 
 /** The iframe's sandbox attribute. Never add allow-same-origin: with it the code could reach this page's cookies and session. */
 export const SANDBOX_ATTRIBUTE = "allow-scripts";
@@ -24,7 +25,7 @@ export function sceneMessage({ composition, pictures, durationMs, index = 1, cou
     const url = pictures?.[item.asset];
     if (typeof url === "string" && url.startsWith("data:image/")) images[name] = { url, aspect: item.aspect };
   }
-  return { type: "scene", scene: { js: composition.js, images, data: composition.facts ?? {}, frames: Math.max(Math.round((durationMs / 1000) * FRAME_FPS), 2), index, count } };
+  return { type: "scene", scene: { js: decodeCode(composition.js), images, data: composition.facts ?? {}, frames: Math.max(Math.round((durationMs / 1000) * FRAME_FPS), 2), index, count } };
 }
 
 /** True for a message that came from the sandbox frame we made, in a shape we know. Anything else is ignored. */

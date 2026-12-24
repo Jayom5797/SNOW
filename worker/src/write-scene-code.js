@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { must } from "./data.js";
 import { UserError } from "./limits.js";
 import { writeSceneCode } from "./agent/scene-code.js";
+import { encodeCode } from "../../shared/code-text.js";
 import { aspectOf } from "../../shared/image-size.js";
 import { factsOfScene, hasSomethingToShow } from "../../shared/scene-facts.js";
 import { TOUR_LIMITS, validateTour } from "../../shared/tour-schema.js";
@@ -90,7 +91,8 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
   if (!result.ok) {
     throw Object.assign(new UserError(`The designed version didn't pass the layout checks after ${result.attempts} tries (${String(result.problems[0] ?? "").slice(0, 160)}). Your scene is unchanged.`), { retryable: true });
   }
-  const composition = { source: result.code, js: result.js, facts, ...(Object.keys(used).length ? { pictures: used } : {}), model: modelId };
+  // The code travels and is stored as base64: the data API's firewall refuses "../" and HTML-like tags, which every scene contains.
+  const composition = { source: encodeCode(result.code), js: encodeCode(result.js), facts, ...(Object.keys(used).length ? { pictures: used } : {}), model: modelId };
   // The result must fit the tour format, or the browser could not save it.
   const fits = validateTour({ schema: 2, scenes: [{ key: "check", title: "check", notes: "", recording: null, diagram_id: null, highlights: [], composition }] });
   if (!fits.ok) throw new UserError(`The designed version is too large to keep (${fits.errors[0].message}). Your scene is unchanged.`);

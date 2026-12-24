@@ -14,6 +14,7 @@
 //                 layers?: [ image or text laid over the diagram, see checkLayers ],
 //                 cuts?: [ {start_ms, end_ms} ],   // stretches of the recording the player skips (pauses, filler words)
 //                 composition?: {source, js, facts, pictures, model?},   // a designed scene written as code (task 50), see checkComposition
+//                                                                         // source and js are BASE64 text (the data API's firewall refuses "../" and "<tag")
 //                 trim?: {start_ms, end_ms},   // the part of the recording that plays; times of
 //                                              // highlights, transcript and pointer stay in recording time
 //                 highlights: [ {at_ms, nodes: [key], edges: [key]} ] } ] }
@@ -27,6 +28,7 @@
 // A code reference points at a file and a range of lines in the diagram's pinned snapshot.
 // Highlight keys name nodes and edges of the scene's diagram. Format 1 held the diagram
 // inside the scene; the migration 20261209100000 moved those into the library.
+import { isEncodedCode } from "./code-text.js";
 export const TOUR_SCHEMA_VERSION = 2;
 
 export const TOUR_LIMITS = {
@@ -56,10 +58,11 @@ export const TOUR_LIMITS = {
   codeLabelLength: 80,
   codeLanguageLength: 30,
   // A designed scene (task 50): the TSX a model wrote, the JavaScript it compiles to, and the facts it may show. The whole draft is limited
-  // to 512 KB by the database, so these are sized so that the most a tour may hold (8 scenes) stays near 300 KB.
+  // to 512 KB by the database, so these are sized so that the most a tour may hold (8 scenes) stays near 400 KB. The two pieces of code are
+  // stored as base64 (shared/code-text.js), so the limits count ENCODED characters: 16,000 is about 12,000 characters of code, 28,000 about 20,000.
   maxCompositions: 8,
-  compositionSourceLength: 12000,
-  compositionJsLength: 20000,
+  compositionSourceLength: 16000,
+  compositionJsLength: 28000,
   compositionFactsLength: 6000,
   maxCompositionPictures: 12,
 };
@@ -452,8 +455,8 @@ function checkCode(value, path, errors) {
 function checkComposition(value, path, errors) {
   if (!isObject(value)) return errors.push({ path, message: "A designed scene must be an object." });
   checkKeys(value, ["source", "js", "facts", "pictures", "model"], path, errors);
-  if (typeof value.source !== "string" || value.source.length < 1 || value.source.length > TOUR_LIMITS.compositionSourceLength) errors.push({ path: `${path}.source`, message: `The scene's code must be 1 to ${TOUR_LIMITS.compositionSourceLength} characters.` });
-  if (typeof value.js !== "string" || value.js.length < 1 || value.js.length > TOUR_LIMITS.compositionJsLength) errors.push({ path: `${path}.js`, message: `The scene's compiled code must be 1 to ${TOUR_LIMITS.compositionJsLength} characters.` });
+  if (!isEncodedCode(value.source) || value.source.length > TOUR_LIMITS.compositionSourceLength) errors.push({ path: `${path}.source`, message: `The scene's code must be base64 text of 1 to ${TOUR_LIMITS.compositionSourceLength} characters.` });
+  if (!isEncodedCode(value.js) || value.js.length > TOUR_LIMITS.compositionJsLength) errors.push({ path: `${path}.js`, message: `The scene's compiled code must be base64 text of 1 to ${TOUR_LIMITS.compositionJsLength} characters.` });
   if (!isObject(value.facts)) errors.push({ path: `${path}.facts`, message: "The facts of a designed scene must be an object." });
   else if (JSON.stringify(value.facts).length > TOUR_LIMITS.compositionFactsLength) errors.push({ path: `${path}.facts`, message: `The facts of a designed scene must be at most ${TOUR_LIMITS.compositionFactsLength} characters.` });
   if (value.model !== undefined) checkText(value.model, `${path}.model`, "The model name", { max: 80 }, errors);

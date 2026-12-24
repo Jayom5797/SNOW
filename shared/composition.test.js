@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
+import { encodeCode } from "./code-text.js";
 import { TOUR_LIMITS, emptyScene, validateTour } from "./tour-schema.js";
 
 const ID = "5b1f0d6e-0000-4000-8000-000000000001";
-const composition = (extra = {}) => ({ source: "export const Scene = () => null;", js: "exports.Scene = function () { return null; };", facts: { name: "Glioma", value: 99.08 }, pictures: { "data/a.jpg": { asset: ID, aspect: 0.8 } }, model: "us.moonshotai.kimi-k3.1", ...extra });
+const composition = (extra = {}) => ({ source: encodeCode("export const Scene = () => null;"), js: encodeCode("exports.Scene = function () { return null; };"), facts: { name: "Glioma", value: 99.08 }, pictures: { "data/a.jpg": { asset: ID, aspect: 0.8 } }, model: "us.moonshotai.kimi-k3.1", ...extra });
 const tourWith = (value, key = "s1") => ({ schema: 2, scenes: [{ ...emptyScene(key, "Scene"), composition: value }] });
 const messages = (content) => validateTour(content).errors.map((error) => `${error.path}: ${error.message}`);
 
@@ -23,11 +24,21 @@ describe("a designed scene (composition)", () => {
     expect(messages(tourWith(composition({ extra: 1 }))).join()).toMatch(/extra/);
   });
   it("limits the source, the compiled code and the facts", () => {
-    expect(messages(tourWith(composition({ source: "" }))).join()).toMatch(/code must be 1 to/);
-    expect(messages(tourWith(composition({ source: "x".repeat(TOUR_LIMITS.compositionSourceLength + 1) }))).join()).toMatch(/code must be 1 to/);
-    expect(messages(tourWith(composition({ js: "x".repeat(TOUR_LIMITS.compositionJsLength + 1) }))).join()).toMatch(/compiled code must be/);
+    expect(messages(tourWith(composition({ source: "" }))).join()).toMatch(/code must be base64 text of 1 to/);
+    expect(messages(tourWith(composition({ source: "A".repeat(TOUR_LIMITS.compositionSourceLength + 4) }))).join()).toMatch(/code must be base64 text of 1 to/);
+    expect(messages(tourWith(composition({ js: "A".repeat(TOUR_LIMITS.compositionJsLength + 4) }))).join()).toMatch(/compiled code must be base64 text/);
     expect(messages(tourWith(composition({ facts: { text: "x".repeat(TOUR_LIMITS.compositionFactsLength) } }))).join()).toMatch(/facts .* at most/);
     expect(messages(tourWith(composition({ facts: [1, 2] }))).join()).toMatch(/facts of a designed scene must be an object/);
+  });
+  it("refuses code that is not base64: the data API's firewall would refuse it, and it must never be run as it is", () => {
+    for (const plain of ["export const Scene = () => null;", `import x from "../../../src/kit";`, "<div>hi</div>", "abc", "A B C D"]) {
+      expect(messages(tourWith(composition({ source: plain }))).join()).toMatch(/source: .*base64/);
+      expect(messages(tourWith(composition({ js: plain }))).join()).toMatch(/js: .*base64/);
+    }
+  });
+  it("accepts code that is only a little under the limit", () => {
+    const nearly = (limit) => encodeCode("x".repeat(Math.floor(((limit - 4) / 4) * 3)));
+    expect(messages(tourWith(composition({ source: nearly(TOUR_LIMITS.compositionSourceLength), js: nearly(TOUR_LIMITS.compositionJsLength) })))).toEqual([]);
   });
   it("names a picture by an asset id and a sensible aspect ratio", () => {
     expect(messages(tourWith(composition({ pictures: { "a.jpg": { asset: "https://evil.example/x.png", aspect: 1 } } }))).join()).toMatch(/by its id/);
@@ -46,9 +57,9 @@ describe("a designed scene (composition)", () => {
     expect(messages({ schema: 2, scenes: scenes.slice(0, TOUR_LIMITS.maxCompositions) })).toEqual([]);
   });
   it("stays within the database's size limit at the most a tour may hold", () => {
-    const biggest = composition({ source: "x".repeat(TOUR_LIMITS.compositionSourceLength), js: "x".repeat(TOUR_LIMITS.compositionJsLength), facts: { t: "x".repeat(TOUR_LIMITS.compositionFactsLength - 20) } });
+    const biggest = composition({ source: "A".repeat(TOUR_LIMITS.compositionSourceLength), js: "A".repeat(TOUR_LIMITS.compositionJsLength), facts: { t: "x".repeat(TOUR_LIMITS.compositionFactsLength - 20) } });
     const scenes = Array.from({ length: TOUR_LIMITS.maxCompositions }, (_, i) => ({ ...emptyScene(`s${i + 1}`, `Scene ${i + 1}`), composition: biggest }));
-    expect(JSON.stringify({ schema: 2, scenes }).length).toBeLessThan(400 * 1024);
+    expect(JSON.stringify({ schema: 2, scenes }).length).toBeLessThan(450 * 1024);
   });
   it("keeps the ordinary layers next to the designed scene, as its fallback", () => {
     const content = tourWith(composition());

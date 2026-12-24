@@ -30,8 +30,18 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
     };
   }, [composition, pictureUrls]);
 
-  const message = useMemo(() => sceneMessage({ composition, pictures: images, durationMs, index, count }), [composition, images, durationMs, index, count]);
-  const send = (payload) => frameRef.current?.contentWindow?.postMessage(payload, "*");
+  // Stored code that is damaged (not the base64 the tour format requires) is never sent to run: the scene shows its simple version instead.
+  const message = useMemo(() => {
+    try {
+      return sceneMessage({ composition, pictures: images, durationMs, index, count });
+    } catch (error) {
+      return { broken: String(error?.message ?? error) };
+    }
+  }, [composition, images, durationMs, index, count]);
+  const send = (payload) => {
+    if (payload?.broken) return;
+    frameRef.current?.contentWindow?.postMessage(payload, "*");
+  };
 
   // Listen to the frame, and only the frame.
   useEffect(() => {
@@ -47,6 +57,9 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
     return () => window.removeEventListener("message", onMessage);
   }, [message]);
 
+  useEffect(() => {
+    if (message.broken) setStatus({ state: "failed", message: message.broken });
+  }, [message]);
   useEffect(() => {
     onStatus?.(status);
   }, [status, onStatus]);

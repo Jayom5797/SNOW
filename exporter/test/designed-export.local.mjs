@@ -11,6 +11,7 @@ import { dirname, join, resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { createRequire } from "node:module";
 import { PNG } from "pngjs";
+import { encodeCode } from "../../shared/code-text.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = resolve(here, "..", "..");
@@ -71,7 +72,7 @@ const content = (js, withPicture = true) => ({
         title: "Designed",
         duration_ms: 4000,
         layers: [{ key: "l1", kind: "text", text: "SIMPLE VERSION", size: "large", style: "plain", x: 1000, y: 3000, w: 8000 }],
-        composition: { js, facts: { name: "Glioma", value: 99.08 }, ...(withPicture ? { pictures: { picture: { asset: ASSET, aspect: 0.8 } } } : {}) },
+        composition: { source: encodeCode("(source)"), js: encodeCode(js), facts: { name: "Glioma", value: 99.08 }, ...(withPicture ? { pictures: { picture: { asset: ASSET, aspect: 0.8 } } } : {}) },
       },
     ],
   },
@@ -112,7 +113,7 @@ try {
   const plain = video.publishedToInput({ title: "t", content: content(sceneJs()) }, urls);
   check("Without designed: true the scene's code is left out of the video input", plain.scenes[0].composition === null);
   const designedInput = video.publishedToInput({ title: "t", content: content(sceneJs()) }, urls, { designed: true });
-  check("With designed: true it is kept, with its facts and picture names", designedInput.scenes[0].composition?.js.includes("exports.Scene") && designedInput.scenes[0].composition.pictures.picture.asset === ASSET);
+  check("With designed: true it is kept, decoded, with its facts and picture names", designedInput.scenes[0].composition?.js.includes("exports.Scene") && designedInput.scenes[0].composition.pictures.picture.asset === ASSET);
   check("The picture of a designed scene is among the media to sign only when designed scenes are wanted", video.mediaNeeds(content(sceneJs()), { designed: true }).assets.includes(ASSET) && !video.mediaNeeds(content(sceneJs())).assets.includes(ASSET));
 
   // ---- a designed scene, drawn by Remotion ---------------------------------------------------------------------------------------------------

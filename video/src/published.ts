@@ -1,3 +1,4 @@
+import { decodeCode } from "../../shared/code-text.js";
 import type { CaptionStyle, DesignedScene, Diagram, InputScene, Layer, TourFx, TourInput, TranscriptSegment, VideoTransition } from "./types";
 
 // A published version (what get_published_tour returns, `content`) -> the TourInput the video is made from. Pure: the addresses of
@@ -61,6 +62,15 @@ export function mediaNeeds(content: PublishedContent, options: { designed?: bool
   return { recordings: [...recordings], assets: [...assets] };
 }
 
+/** A stored designed scene as the video draws it: its code decoded from base64. A damaged one is left out, so the scene shows its simple version. */
+function designedOf(stored: PublishedScene["composition"]): DesignedScene | null {
+  if (!stored || typeof stored.js !== "string") return null;
+  try {
+    return { js: decodeCode(stored.js), facts: stored.facts ?? {}, pictures: stored.pictures ?? {} };
+  } catch {
+    return null;
+  }
+}
 /** `designed: true` (the exporter only) keeps each scene's designed version, which then runs in a sandboxed iframe. Everywhere else it is left out. */
 export function publishedToInput(published: { title: string; content: PublishedContent }, urls: MediaUrls, options: { designed?: boolean } = {}): TourInput {
   const { content } = published;
@@ -80,7 +90,7 @@ export function publishedToInput(published: { title: string; content: PublishedC
       voiceUrl: recording ? (urls.voice[recording.id] ?? null) : null,
       segments: recording ? (content.transcripts[recording.id] ?? []) : [],
       code: scene.code ?? null,
-      composition: options.designed && scene.composition && typeof scene.composition.js === "string" ? { js: scene.composition.js, facts: scene.composition.facts ?? {}, pictures: scene.composition.pictures ?? {} } : null,
+      composition: options.designed ? designedOf(scene.composition) : null,
     };
   });
   const style = content.tour.caption_style;

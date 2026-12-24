@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { encodeCode } from "../../../shared/code-text.js";
 import { FRAME_CSP, SANDBOX_ATTRIBUTE, frameAt, isFrameMessage, pictureAsDataUrl, sceneMessage } from "./sceneSandbox.js";
 
-const composition = { source: "s", js: "exports.Scene = 1;", facts: { name: "Glioma" }, pictures: { picture: { asset: "5b1f0d6e-0000-4000-8000-0000000000aa", aspect: 0.8 } } };
+const composition = { source: encodeCode("s"), js: encodeCode("exports.Scene = 1;"), facts: { name: "Glioma" }, pictures: { picture: { asset: "5b1f0d6e-0000-4000-8000-0000000000aa", aspect: 0.8 } } };
 
 describe("the sandbox attributes", () => {
   it("allows scripts and nothing else, never the page's own origin", () => {
@@ -44,6 +45,13 @@ describe("sceneMessage", () => {
       const message = sceneMessage({ composition, pictures: { "5b1f0d6e-0000-4000-8000-0000000000aa": url }, durationMs: 8000 });
       expect(message.scene.images).toEqual({});
     }
+  });
+  it("gives the frame the code as text, decoded from the stored base64", () => {
+    const message = sceneMessage({ composition, pictures: {}, durationMs: 4000 });
+    expect(message.scene.js).toBe("exports.Scene = 1;");
+  });
+  it("refuses a scene whose stored code is not base64, so damaged code is never sent to run", () => {
+    expect(() => sceneMessage({ composition: { ...composition, js: "exports.Scene = 1;" }, pictures: {}, durationMs: 4000 })).toThrow(/not stored in the expected form/);
   });
   it("copes with a scene with no pictures or no length", () => {
     const { pictures: _p, ...bare } = composition;

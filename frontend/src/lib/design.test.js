@@ -1,9 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { encodeCode } from "../../../shared/code-text.js";
 import { TOUR_LIMITS, emptyScene } from "../../../shared/tour-schema.js";
 import { designedCount, resultFits, whyNotDesignable, withDesign, withoutDesign } from "./design.js";
 
 const layer = { key: "l1", kind: "text", x: 1000, y: 1000, w: 5000, text: "Hello", size: "large", style: "plain" };
-const composition = { source: "export const Scene = () => null;", js: "exports.Scene = function () { return null; };", facts: { title: "T" } };
+const composition = { source: encodeCode("export const Scene = () => null;"), js: encodeCode("exports.Scene = function () { return null; };"), facts: { title: "T" } };
 const sceneOf = (key, extra = {}) => ({ ...emptyScene(key, `Scene ${key}`), layers: [layer], ...extra });
 const tour = (scenes) => ({ schema: 2, scenes });
 
@@ -54,7 +55,7 @@ describe("resultFits", () => {
   it("refuses an empty result, and one that breaks a limit", () => {
     expect(resultFits(tour([sceneOf("a")]), "a", null).ok).toBe(false);
     expect(resultFits(tour([sceneOf("a")]), "a", {}).ok).toBe(false);
-    const huge = { ...composition, source: "x".repeat(TOUR_LIMITS.compositionSourceLength + 1) };
+    const huge = { ...composition, source: "A".repeat(TOUR_LIMITS.compositionSourceLength + 4) };
     const answer = resultFits(tour([sceneOf("a")]), "a", { composition: huge });
     expect(answer.ok).toBe(false);
     expect(answer.message).toMatch(/can't be put on this scene/);

@@ -1,6 +1,7 @@
 // The write_scene_code job: a built scene of the creator's own draft -> a designed version, checked, returned for the browser to save.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { UserError } from "../src/limits.js";
+import { decodeCode } from "../../shared/code-text.js";
 import { secondsOf, writeSceneCodeJob } from "../src/write-scene-code.js";
 import { createFakeData } from "./helpers/fake-data.js";
 
@@ -66,10 +67,21 @@ describe("writeSceneCodeJob", () => {
     const w = world();
     const out = await run(w);
     expect(out.attempts).toBe(1);
-    expect(out.composition).toMatchObject({ source: "export const Scene = () => null;", js: expect.stringContaining("exports.Scene"), model: "us.moonshotai.kimi-k3.1" });
+    expect(decodeCode(out.composition.source)).toBe("export const Scene = () => null;");
+    expect(decodeCode(out.composition.js)).toContain("exports.Scene");
+    expect(out.composition.model).toBe("us.moonshotai.kimi-k3.1");
+    // Stored as base64: the data API's firewall refuses "../" and HTML-like tags in a request body, and every real scene has both.
+    expect(out.composition.source).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
+    expect(out.composition.js).toMatch(/^[A-Za-z0-9+/]+={0,2}$/);
     expect(out.composition.facts).toMatchObject({ title: "Result", headline: "Glioma, 99.08% sure", lines: ["Four CNNs and an ensemble"], picture: { key: "picture" } });
     expect(out.composition.pictures).toEqual({ picture: { asset: ASSET, aspect: 0.8009 } });
     expect(w.reads).toEqual([`recordings/${OWNER}/${ASSET}`]);
+  });
+  it("returns a scene whose code has a path climb and JSX in a form the firewall accepts", async () => {
+    const code = `import { Screen } from "../../../src/kit";\nexport const Scene = () => <Screen>hi</Screen>;`;
+    const out = await run(world(), job(), { bedrock: async () => okReply(code), sceneChecker: async () => ({ ok: true, problems: [], js: `const k = require("../../../src/kit"); exports.Scene = () => <div/>;`, stage: "done" }) });
+    expect(`${out.composition.source}${out.composition.js}`).not.toMatch(/\.\.\/|<[a-zA-Z]/);
+    expect(decodeCode(out.composition.source)).toBe(code);
   });
   it("shows the model only the scene's facts and the picture's size, never the asset id", async () => {
     const w = world();
