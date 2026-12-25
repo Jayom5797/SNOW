@@ -531,8 +531,8 @@ export function checkOutline(input, { maxSeconds = null } = {}) {
   return { ok: true, outline: { title, look, scenes } };
 }
 
-/** Words in a scene's purpose that say it shows a picture. "image" alone is left out: a repository about image models says it everywhere. */
-const PICTURE_WORDS = /\b(?:samples?|screenshots?|photos?|pictures?|scans?|mri|heat ?maps?|overlays?|grad-?cam)\b/i;
+/** Words in a scene's purpose that say it shows a picture. "image" and "MRI" are left out: a repository about medical image models says them in every sentence. */
+const PICTURE_WORDS = /\b(?:samples?|screenshots?|photos?|pictures?|scans?|heat ?maps?|overlays?|grad-?cam)\b/i;
 /**
  * A scene whose purpose says it shows a sample, a screenshot or a scan, in a repository that has pictures, must carry one. Otherwise the
  * scene builder has nothing to show and the scene ends up as words about a picture nobody sees. Returns what to fix, one line each.
@@ -543,7 +543,8 @@ export function outlinePictureProblems(outline, { imageCount }) {
   if (!(imageCount > 0)) return [];
   const problems = [];
   (outline?.scenes ?? []).forEach((scene, index) => {
-    if (scene.picture || scene.layout === "picture") return;
+    // A code scene shows code, and the title and end scenes are words: none of them needs a picture even if the purpose names a scan.
+    if (scene.picture || ["picture", "code", "title", "end"].includes(scene.layout)) return;
     const word = PICTURE_WORDS.exec(scene.purpose ?? "");
     if (word) problems.push(`scene ${index + 1}: the purpose talks about a "${word[0]}" but the scene has no picture. Add "picture": {"path"} with one image from list_images (look at it with view_image), or reword the purpose if no image in the repository fits.`);
   });

@@ -644,7 +644,7 @@ describe("text that is too long is cut for a model that will not do it", () => {
 describe("outlinePictureProblems", () => {
   const scene = (purpose, extra = {}) => ({ layout: "result", seconds: 6, purpose, ...extra });
   it("asks for a picture on a scene that talks about a sample, a screenshot or a scan", () => {
-    for (const word of ["sample image", "a screenshot of the app", "one MRI case", "the Grad-CAM heat map"]) {
+    for (const word of ["sample image", "a screenshot of the app", "one scan case", "the Grad-CAM heat map"]) {
       expect(outlinePictureProblems({ scenes: [scene(`Show ${word} answered`)] }, { imageCount: 3 })).toHaveLength(1);
     }
   });
@@ -652,6 +652,9 @@ describe("outlinePictureProblems", () => {
     expect(outlinePictureProblems({ scenes: [scene("Show a sample scan", { picture: { path: "a.png" } })] }, { imageCount: 3 })).toEqual([]);
     expect(outlinePictureProblems({ scenes: [{ layout: "picture", seconds: 5, purpose: "A screenshot of the dashboard" }] }, { imageCount: 3 })).toEqual([]);
     expect(outlinePictureProblems({ scenes: [scene("Show a sample scan")] }, { imageCount: 0 })).toEqual([]);
+  });
+  it("does not ask a code, title or end scene for a picture", () => {
+    for (const layout of ["code", "title", "end"]) expect(outlinePictureProblems({ scenes: [{ layout, seconds: 5, purpose: "Show the code that reads a scan" }] }, { imageCount: 3 })).toEqual([]);
   });
   it("does not trigger on the word image alone", () => {
     expect(outlinePictureProblems({ scenes: [scene("How the image classifier combines three models")] }, { imageCount: 3 })).toEqual([]);
