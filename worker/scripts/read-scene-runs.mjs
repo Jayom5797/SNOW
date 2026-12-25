@@ -12,7 +12,7 @@ let total = 0;
 for (const run of runs) {
   total += Number(run.cost_estimate ?? 0);
   console.log(`\n=== ${run.goal.slice(0, 110)}\n    ${run.status} / ${run.stop_reason}, ${run.step_count} steps, cost ${run.cost_estimate}, ${run.created_at}${run.error ? `\n    ${run.error}` : ""}`);
-  if (run.status === "succeeded") continue;
+  if (run.status === "succeeded" && process.env.ALL !== "1") continue;
   const steps = must(await client.from("agent_steps").select("step_no,kind,tool,input,output,is_error").eq("run_id", run.id).order("step_no"), "steps");
   for (const step of steps) {
     if (step.kind === "model") console.log(`  ${step.step_no} model: ${String(step.output ?? "").slice(0, 200).replace(/\s+/g, " ")}`);

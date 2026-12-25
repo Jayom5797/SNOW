@@ -370,10 +370,13 @@ function plainLayersFor(scene, assetFor, index = 0) {
   if (scene.layout === "picture") {
     const asset = scene.picture ? assetFor(scene.picture.path) : null;
     const name = scene.picture?.path.split("/").pop() ?? "picture";
+    const wraps = first.length > 40;
     return [
       ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 500, y: 500, w: 9000, fit_bottom: 7600 }, "zoom", 0, 900)] : []),
-      come(text(first, "medium", "pill", 1500, 7900, 7000, { align: "center" }), "slide-up", 500),
-      ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 8800, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
+      // A caption of more than about 40 characters wraps to two lines inside its pill, which then grows downward: it starts higher and the
+      // line below it moves down, so the two never overlap.
+      come(text(first, "medium", "pill", 1500, wraps ? 6900 : 7900, 7000, { align: "center" }), "slide-up", 500),
+      ...rest.map((line, i) => come(text(line, "small", "plain", 1000, wraps ? 9150 : 8800, 8000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
     ];
   }
   // A title lockup, as in a hand-made intro: the headline in the display serif, a rule that draws itself under it, then the line
