@@ -166,9 +166,10 @@ export function setLayerAnimation(scene, key, patch) {
   });
 }
 
-/** Ids of the uploaded pictures a scene uses. */
+/** Ids of the uploaded pictures a scene uses: those on its layers, and those its designed version (task 50) was laid out around. */
 export function imageAssets(scene) {
-  return [...new Set((scene.layers ?? []).filter((layer) => layer.kind === "image").map((layer) => layer.asset))];
+  const designed = Object.values(scene.composition?.pictures ?? {}).map((picture) => picture.asset);
+  return [...new Set([...(scene.layers ?? []).filter((layer) => layer.kind === "image").map((layer) => layer.asset), ...designed])];
 }
 
 /** Sets how long a scene with no recording stays on screen, in seconds. null or 0 clears it (the viewer presses Next). */

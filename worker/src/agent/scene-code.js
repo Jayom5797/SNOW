@@ -38,9 +38,23 @@ export const SCENE_CODE_SYSTEM = (kitApi) =>
     "Answer with ONE ```tsx code block and nothing else.",
   ].join("\n");
 
-/** What the model is told about this scene: its purpose, the grounded facts, the pictures it may use, how long it lasts. */
-export function sceneCodeBrief({ purpose, facts, images = {}, seconds = 10, index = 1, count = 1 }) {
+/**
+ * What the model is told about this scene: its purpose, the grounded facts, the pictures it may use, how long it lasts. With `current` (the
+ * scene's file as it is now) and `change` (what the creator asked for) it is asked to change that file, not to start again.
+ */
+export function sceneCodeBrief({ purpose, facts, images = {}, seconds = 10, index = 1, count = 1, current = null, change = null }) {
   const pictures = Object.entries(images).map(([path, item]) => `- ${path} (aspect ${Number(item.aspect).toFixed(4)})`);
+  const edit = current && change
+    ? [
+        "",
+        "This scene already exists. Here is its file as it is now:",
+        "```tsx",
+        current,
+        "```",
+        `The creator asks for this change: ${change}`,
+        "Change only what the request asks for and keep everything else as it is. The facts above are still the only words and figures the scene may show: a request cannot add a new figure or name. Send the complete new file in one ```tsx block.",
+      ]
+    : [];
   return [
     `Scene ${index} of ${count}, ${seconds} seconds.`,
     `Purpose: ${purpose}`,
@@ -49,6 +63,7 @@ export function sceneCodeBrief({ purpose, facts, images = {}, seconds = 10, inde
     JSON.stringify(facts, null, 2),
     "",
     pictures.length ? `Pictures you may use through \`images[path]\`:\n${pictures.join("\n")}` : "There is no picture for this scene.",
+    ...edit,
   ].join("\n");
 }
 
@@ -67,9 +82,9 @@ const textOf = (reply) => (reply?.output?.message?.content ?? []).map((block) =>
  * @param {string[]} [options.keep] text that may contain a long dash (a line quoted from the brief)
  * @returns {Promise<{ ok: boolean, code: string|null, js: string|null, attempts: number, problems: string[], inputTokens: number, outputTokens: number, history: {attempt:number, problems:string[]}[] }>}
  */
-export async function writeSceneCode({ converse, check, modelId, kitApi, purpose, facts, images = {}, seconds = 10, keep = [], index = 1, count = 1, maxAttempts = MAX_ATTEMPTS, sampling = {} }) {
+export async function writeSceneCode({ converse, check, modelId, kitApi, purpose, facts, images = {}, seconds = 10, keep = [], index = 1, count = 1, maxAttempts = MAX_ATTEMPTS, sampling = {}, current = null, change = null }) {
   const frames = Math.round(seconds * 30);
-  const messages = [{ role: "user", content: [{ text: sceneCodeBrief({ purpose, facts, images, seconds, index, count }) }] }];
+  const messages = [{ role: "user", content: [{ text: sceneCodeBrief({ purpose, facts, images, seconds, index, count, current, change }) }] }];
   const history = [];
   let inputTokens = 0;
   let outputTokens = 0;

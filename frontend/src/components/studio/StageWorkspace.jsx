@@ -764,7 +764,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <Suspense fallback={<p className="stage__empty" role="status">Loading the designed scene</p>}>
             <div className="monitor" data-testid="designed-stage">
               <div className="monitor__screen rstage">
-                <SandboxedScene composition={scene.composition} pictureUrls={urls} durationMs={scene.duration_ms ?? scene.recording?.duration_ms ?? 3000} ms={ms} index={index + 1} count={look.sceneCount ?? 1} />
+                <SandboxedScene composition={scene.composition} pictureUrls={urls} durationMs={scene.duration_ms ?? scene.recording?.duration_ms ?? 3000} ms={ms} poster={!playing} index={index + 1} count={look.sceneCount ?? 1} />
               </div>
             </div>
           </Suspense>

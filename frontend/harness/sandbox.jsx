@@ -40,9 +40,12 @@ const composition = { source: encodeCode("(source)"), js: encodeCode(JS), facts:
 
 function Harness() {
   const [ms, setMs] = useState(0);
+  // Like the studio: a scene that is not playing and sits at its start rests on its finished frame. A test turns it off to read frame 0.
+  const [poster, setPoster] = useState(true);
   const [status, setStatus] = useState({ state: "loading" });
   useEffect(() => {
     window.__setMs = setMs;
+    window.__setPoster = setPoster;
   }, []);
   useEffect(() => {
     window.__status = status;
@@ -59,6 +62,7 @@ function Harness() {
       pictureUrls={pictureUrls}
       durationMs={10000}
       ms={ms}
+      poster={poster}
       index={3}
       count={8}
       onStatus={setStatus}

@@ -56,6 +56,8 @@ try {
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone", "camera"] });
   // A brand-new account is offered the start guide, whose card can sit over page controls. The guide has its own test (onboarding.local.js).
   await context.addInitScript(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
+  // The studio opens on the Remotion Scene view; these steps drive the editing canvas, which is the Edit view.
+  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
   const page = await context.newPage();
   lastPage = page;
   page.on("response", async (response) => {

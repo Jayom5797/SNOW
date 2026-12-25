@@ -12,6 +12,19 @@ export const STAGE = { width: 1920, height: 1080 };
 export const SAFE = { x: 110, y: 100, w: 1700, h: 884 };
 export const MIN_TEXT_PX = 17;
 export const MAX_CODE_CHARS = 30000;
+/** The longest "change this scene" request a creator may send, in characters (the API keeps its own copy of this number). */
+export const MAX_CHANGE_CHARS = 300;
+// eslint-disable-next-line no-control-regex
+const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g;
+/** A creator's request to change a designed scene, cleaned: control characters out, spaces collapsed. Returns null when there is none, or "" when it is empty. Throws a plain message when it is not text or too long. */
+export function cleanChangeRequest(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== "string") throw new Error("The change must be written as text.");
+  const text = value.replace(CONTROL, "").replace(/\s+/g, " ").trim();
+  if (text.length === 0) throw new Error("Write what should change.");
+  if (text.length > MAX_CHANGE_CHARS) throw new Error(`Keep the change to ${MAX_CHANGE_CHARS} characters. It is ${text.length}.`);
+  return text;
+}
 export const ALLOWED_IMPORTS = ["react", "remotion", "../../../src/kit"];
 const TOLERANCE = 4;
 

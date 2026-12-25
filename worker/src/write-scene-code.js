@@ -8,7 +8,8 @@ import { fileURLToPath } from "node:url";
 import { must } from "./data.js";
 import { UserError } from "./limits.js";
 import { writeSceneCode } from "./agent/scene-code.js";
-import { encodeCode } from "../../shared/code-text.js";
+import { decodeCode, encodeCode } from "../../shared/code-text.js";
+import { cleanChangeRequest } from "../../shared/scene-code.js";
 import { aspectOf } from "../../shared/image-size.js";
 import { factsOfScene, hasSomethingToShow } from "../../shared/scene-facts.js";
 import { TOUR_LIMITS, validateTour } from "../../shared/tour-schema.js";
@@ -41,8 +42,14 @@ export function secondsOf(scene) {
 }
 
 export async function writeSceneCodeJob({ client, storage, job, report, bedrock, sceneChecker, kitApi = null }) {
-  const { tour_id: tourId, scene_key: sceneKey } = job.input ?? {};
+  const { tour_id: tourId, scene_key: sceneKey, change: rawChange } = job.input ?? {};
   if (typeof tourId !== "string" || !UUID.test(tourId) || typeof sceneKey !== "string" || !SCENE_KEY.test(sceneKey)) throw new UserError("Choose a scene of one of your tours.");
+  let change = null;
+  try {
+    change = cleanChangeRequest(rawChange);
+  } catch (error) {
+    throw new UserError(error.message);
+  }
   const modelId = process.env.SCENE_CODE_MODEL_ID;
   if (!modelId || !bedrock || !sceneChecker) throw new Error("The scene designer is not configured.");
   if (NEVER.test(modelId) || !CREDIT_SAFE.test(modelId)) throw new Error(`The scene designer refuses model ${modelId}: it is not on the list the account's credits cover.`);
@@ -53,8 +60,23 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
   if (!scene) throw new UserError("That scene isn't in the tour any more.");
   const others = scenes.filter((item) => item.key !== sceneKey && item.composition).length;
   if (others >= TOUR_LIMITS.maxCompositions) throw new UserError(`A tour can have at most ${TOUR_LIMITS.maxCompositions} designed scenes. Switch one back to the simple version first.`);
-  const { facts, pictures } = factsOfScene(scene);
-  if (!hasSomethingToShow(facts)) throw new UserError("This scene has no text to design yet. Add a headline or a line first.");
+  // A change starts from the scene's designed version, with the facts and pictures it was made from. A first design starts from the scene's layers.
+  let current = null;
+  let facts;
+  let pictures;
+  if (change) {
+    if (!scene.composition) throw new UserError("This scene has no designed version to change. Design it first.");
+    try {
+      current = decodeCode(scene.composition.source);
+    } catch {
+      throw new UserError("The designed version of this scene can't be read. Design it again.");
+    }
+    facts = structuredClone(scene.composition.facts ?? {});
+    pictures = Object.entries(scene.composition.pictures ?? {}).map(([key, item]) => ({ key, asset: item.asset }));
+  } else {
+    ({ facts, pictures } = factsOfScene(scene));
+    if (!hasSomethingToShow(facts)) throw new UserError("This scene has no text to design yet. Add a headline or a line first.");
+  }
 
   // The picture, if the scene has one: it must be this creator's own, and its size gives the aspect ratio the scene is laid out for.
   const images = {};
@@ -71,7 +93,7 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
 
   const seconds = secondsOf(scene);
   const index = scenes.findIndex((item) => item.key === sceneKey) + 1;
-  await report(10, "Designing the scene");
+  await report(10, change ? "Changing the scene" : "Designing the scene");
   const result = await writeSceneCode({
     converse: bedrock,
     check: async (input) => {
@@ -87,9 +109,11 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
     index,
     count: scenes.length,
     sampling: /kimi/.test(modelId) ? {} : { temperature: 0.2 },
+    current,
+    change,
   });
   if (!result.ok) {
-    throw Object.assign(new UserError(`The designed version didn't pass the layout checks after ${result.attempts} tries (${String(result.problems[0] ?? "").slice(0, 160)}). Your scene is unchanged.`), { retryable: true });
+    throw Object.assign(new UserError(`${change ? "The change" : "The designed version"} didn't pass the layout checks after ${result.attempts} tries (${String(result.problems[0] ?? "").slice(0, 160)}). Your scene is unchanged.`), { retryable: true });
   }
   // The code travels and is stored as base64: the data API's firewall refuses "../" and HTML-like tags, which every scene contains.
   const composition = { source: encodeCode(result.code), js: encodeCode(result.js), facts, ...(Object.keys(used).length ? { pictures: used } : {}), model: modelId };

@@ -1380,7 +1380,7 @@
 
 /* Tour player */
 .player { display: flex; flex-direction: column; gap: 14px; }
-.player__head h2 { margin: 0; font-size: 22px; font-weight: 600; }
+.player__head h2, .player__head h1 { margin: 0; font-size: 22px; font-weight: 600; line-height: 1.25; }
 .player__head p { margin: 4px 0 0; color: var(--color-muted); }
 .player__body { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(260px, 1fr); gap: 20px; align-items: start; }
 .player__main { display: flex; min-width: 0; flex-direction: column; gap: 12px; }
@@ -1396,7 +1396,7 @@
 .player__check { display: flex; min-height: 44px; align-items: center; gap: 10px; cursor: pointer; }
 .player__check input { width: 20px; height: 20px; accent-color: var(--color-flame); }
 .player__side { display: flex; min-width: 0; flex-direction: column; gap: 16px; }
-.player__side h3 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
+.player__side h3, .player__side h2 { margin: 0 0 8px; font-size: 16px; font-weight: 600; }
 .player__scenes, .player__transcript { margin: 0; padding: 0; list-style: none; }
 .player__scenes button, .player__transcript button { display: flex; width: 100%; min-height: 44px; align-items: flex-start; gap: 10px; padding: 8px 12px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--color-text); font: inherit; font-size: 14px; line-height: 1.5; text-align: left; cursor: pointer; }
 .player__scenes button:hover, .player__transcript button:hover:not(:disabled) { background: #ece4d414; }
@@ -1430,7 +1430,7 @@
 .highlights :focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
 /* Code behind the diagram, and the code inspector */
 .diagram-preview[data-clickable="true"] .react-flow__node { cursor: pointer; }
-.player__code h3 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
+.player__code h3, .player__code h2 { margin: 0 0 4px; font-size: 16px; font-weight: 600; }
 .player__code ul { display: flex; flex-wrap: wrap; gap: 8px; margin: 8px 0 0; padding: 0; list-style: none; }
 .player__code button { display: inline-flex; align-items: center; gap: 8px; }
 .player__code button span { color: var(--color-muted); font-size: 12px; }
@@ -1476,7 +1476,7 @@
 .publish :focus-visible { outline: 2px solid var(--color-flame); outline-offset: 2px; }
 .public-tour { max-width: 1240px; margin: 0 auto; padding: 24px 24px 64px; }
 .public-tour__meta { margin: 0 0 12px; color: var(--color-muted); font-size: 14px; }
-.public-tour .player__head h2 { font-size: 28px; }
+.public-tour .player__head h2, .public-tour .player__head h1 { font-size: 28px; }
 @media (max-width: 560px) { .public-tour { padding: 16px 12px 48px; } }
 /* The presenter's pointer, ripples and pen, and the sheet that records them */
 .stage__diagram { position: relative; }
@@ -1785,6 +1785,10 @@
 .voice-panel progress { width: 100%; }
 .design-panel { display: grid; gap: 8px; margin-top: 12px; padding: 10px; border: 1px solid var(--st-line, #ffffff2b); border-radius: 8px; background: var(--st-panel-2, #1b1a18); }
 .design-panel progress { width: 100%; }
+.design-panel__change { display: grid; gap: 6px; }
+.design-panel__change label { font-size: 12px; color: var(--st-muted, #b4aea3); }
+.design-panel__change textarea { width: 100%; padding: 6px 8px; border: 1px solid #ffffff2b; border-radius: 6px; background: #0c0c0b; color: inherit; font: inherit; resize: vertical; }
+.design-panel .acct-note[data-count="over"] { color: #ffb4a0; }
 @media (pointer: coarse) { .design-panel .auth-button { min-height: 44px; } }
 
 .voice-choice { display: grid; gap: 10px; margin: 12px 0; padding: 12px; border: 1px solid var(--color-line); border-radius: 10px; }

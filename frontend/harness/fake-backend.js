@@ -1,10 +1,17 @@
+import { encodeCode } from "../../shared/code-text.js";
 // Development only. A small in-memory stand-in for the app's backend client (src/lib/backend.js), with a signed-in person and a few rows, so
 // the REAL pages can be drawn and checked in a browser without the backend, Docker or an AWS login. It is swapped in by
 // vite.audit.config.js and is not part of the product's build.
 const iso = (days) => new Date(Date.now() - days * 86400000).toISOString();
 const R = (id, name) => ({ id, github_owner: "acme", github_name: name, default_branch: "main", created_at: iso(30), snapshots: [{ status: "ready" }] });
 const repo = (name) => ({ github_owner: "acme", github_name: name });
-const scenes = (n, recorded) => ({ content: { schema: 2, scenes: Array.from({ length: n }, (_, i) => ({ key: `scene-${i + 1}`, title: `Scene ${i + 1}`, notes: "", ...(i < recorded ? { recording: `rec-${i}` } : {}) })) } });
+// A designed scene (task 50) so the audit sees the sandbox frame and the "Ask for a change" form. The code is base64, as the tour format requires.
+const DESIGNED = {
+  source: encodeCode("export const Scene = () => null;"),
+  js: encodeCode('const React = require("react"); const kit = require("../../../src/kit"); exports.Scene = function Scene() { return React.createElement(kit.Screen, { kicker: "Audit" }, React.createElement(kit.Heading, { size: "display" }, "Upload")); };'),
+  facts: { title: "Upload", headline: "Upload" },
+  model: "audit",
+};const scenes = (n, recorded) => ({ content: { schema: 2, scenes: Array.from({ length: n }, (_, i) => ({ key: `scene-${i + 1}`, title: `Scene ${i + 1}`, notes: "", ...(i < recorded ? { recording: `rec-${i}` } : {}) })) } });
 const DATA = {
   repositories: [R("r-api", "billing-api"), R("r-web", "web-app")],
   tours: [
@@ -23,7 +30,7 @@ const DATA = {
       content: {
         schema: 2,
         scenes: [
-          { key: "scene-1", title: "Upload", notes: "Say what the upload does.", diagram_id: "33333333-3333-4333-8333-333333333333", layers: [] },
+          { key: "scene-1", title: "Upload", notes: "Say what the upload does.", diagram_id: "33333333-3333-4333-8333-333333333333", layers: [{ key: "layer-0", kind: "text", text: "Upload", size: "large", style: "plain", x: 600, y: 1500, w: 8800 }], composition: DESIGNED },
           { key: "scene-2", title: "A card", notes: "", diagram_id: null, duration_ms: 4000, layers: [{ key: "layer-1", kind: "text", text: "Billing", size: "large", style: "plain", x: 600, y: 4000, w: 8800 }] },
         ],
       },
@@ -77,11 +84,57 @@ function builder(table) {
   return api;
 }
 
-const ok = (data = null) => Promise.resolve({ data, error: null });
+const PICTURE_ASSET = "5b1f0d6e-0000-4000-8000-0000000000aa";
+const kitScene = (words) => encodeCode(`"use strict";
+const React = require("react");
+const kit = require("../../../src/kit");
+const { useCurrentFrame } = require("remotion");
+exports.Scene = function Scene(props) {
+  const frame = useCurrentFrame();
+  return React.createElement(kit.Screen, { kicker: "Public" },
+    React.createElement(kit.Stack, { justify: "center" },
+      React.createElement(kit.Tag, null, "FRAME " + frame),
+      React.createElement(kit.Heading, { size: "display", at: 0 }, ${JSON.stringify(words)}),
+      props.images.picture ? React.createElement(kit.Picture, { src: props.images.picture.url, aspect: props.images.picture.aspect, height: 360, at: 0 }) : null));
+};`);
+const publishedTour = (slug, js) => ({
+  slug,
+  title: "A designed public tour",
+  version: 1,
+  published_at: iso(1),
+  content: {
+    tour: {
+      schema: 2,
+      scenes: [
+        {
+          key: "scene-1",
+          title: "Designed scene",
+          duration_ms: 6000,
+          layers: [
+            { key: "t1", kind: "text", text: "SIMPLE VERSION", size: "large", style: "plain", x: 1000, y: 3000, w: 8000 },
+            { key: "p1", kind: "image", asset: PICTURE_ASSET, alt: "scan", x: 600, y: 5000, w: 3000 },
+          ],
+          composition: { source: encodeCode("(source)"), js, facts: { title: "Designed scene" }, pictures: { picture: { asset: PICTURE_ASSET, aspect: 1 } } },
+        },
+        { key: "scene-2", title: "Plain scene", duration_ms: 3000, layers: [{ key: "t2", kind: "text", text: "Plain second scene", size: "large", style: "plain", x: 1000, y: 3000, w: 8000 }] },
+      ],
+    },
+    diagrams: {},
+    recordings: { [PICTURE_ASSET]: { kind: "image", mime: "image/png", duration_ms: 0 } },
+    transcripts: {},
+    annotations: {},
+    files: {},
+  },
+});
+const PUBLISHED = {
+  aaaaaaaaaaaa: publishedTour("aaaaaaaaaaaa", kitScene("Designed words")),
+  bbbbbbbbbbbb: publishedTour("bbbbbbbbbbbb", encodeCode('exports.Scene = function Scene() { throw new Error("broken on purpose"); };')),
+};const ok = (data = null) => Promise.resolve({ data, error: null });
 export const backendConfigured = true;
 export const backend = {
   from: builder,
-  rpc: () => ok(null),
+  // A published tour for anyone with the link (task 50): one with a designed scene that works, one whose code throws.
+  rpc: (name, args) => ok(name === "get_published_tour" ? PUBLISHED[args?.p_slug] ?? null : null),
   auth: {
     getSession: () => ok(globalThis.localStorage?.getItem("audit-signed-out") === "1" ? { session: null } : { session: { user: USER, access_token: FAKE_TOKEN } }),
     signOut: () => ok(),

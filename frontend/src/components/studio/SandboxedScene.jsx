@@ -1,17 +1,17 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { FRAME_FPS, SANDBOX_ATTRIBUTE, SANDBOX_URL, frameAt, isFrameMessage, pictureAsDataUrl, sceneMessage } from "../../lib/sceneSandbox.js";
+import { FRAME_FPS, SANDBOX_ATTRIBUTE, SANDBOX_URL, isFrameMessage, pictureAsDataUrl, sceneMessage, shownFrame } from "../../lib/sceneSandbox.js";
 
 // A designed scene in the editor (task 50). The scene was written as code by a model, so its code never runs in this page: it runs in the
 // sandbox page inside an iframe that has no cookies, no storage and no network (lib/sceneSandbox.js says how). This component only owns
 // the frame: it hands it the scene, then the playhead, and shows what the frame reports. If the frame fails, the scene's ordinary version
 // (its layers) is shown instead, through `fallback`, so the editor is never blank.
 //   status   "loading" until the frame is ready, "ready", or "failed" with a message
-export default function SandboxedScene({ composition, pictureUrls, durationMs, ms, index = 1, count = 1, onStatus, fallback = null }) {
+export default function SandboxedScene({ composition, pictureUrls, durationMs, ms, poster = false, index = 1, count = 1, onStatus, fallback = null }) {
   const frameRef = useRef(null);
   const [status, setStatus] = useState({ state: "loading", message: "" });
   const [images, setImages] = useState({});
-  const latest = useRef({ ms, durationMs });
-  latest.current = { ms, durationMs };
+  const latest = useRef({ ms, durationMs, poster });
+  latest.current = { ms, durationMs, poster };
 
   // The pictures the scene uses, as data addresses: the frame has an opaque origin and could not fetch the site's own files.
   useEffect(() => {
@@ -49,7 +49,7 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
       if (!isFrameMessage(event, frameRef.current?.contentWindow)) return;
       if (event.data.type === "ready") {
         send(message);
-        send({ type: "frame", frame: frameAt(latest.current.ms, latest.current.durationMs) });
+        send({ type: "frame", frame: shownFrame(latest.current) });
         setStatus({ state: "ready", message: "" });
       } else if (event.data.type === "error") setStatus({ state: "failed", message: event.data.message });
     };
@@ -69,8 +69,8 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
     if (status.state === "ready") send(message);
   }, [message, status.state]);
   useEffect(() => {
-    if (status.state === "ready") send({ type: "frame", frame: frameAt(ms, durationMs) });
-  }, [ms, durationMs, status.state]);
+    if (status.state === "ready") send({ type: "frame", frame: shownFrame({ ms, durationMs, poster }) });
+  }, [ms, durationMs, poster, status.state]);
 
   if (status.state === "failed" && fallback) return fallback;
   return (

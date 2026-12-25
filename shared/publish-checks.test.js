@@ -160,3 +160,27 @@ describe("cuts", () => {
     expect(checkBeforePublishing(base({ diagrams: new Map([["d1", diagram({ name: "Upload sample flow" })]]) })).warnings).toEqual([]);
   });
 });
+describe("a designed scene (task 50)", () => {
+  const PIC = "5b1f0d6e-0000-4000-8000-0000000000aa";
+  const designed = (layers, pictures) => scene({ layers, composition: { source: "s", js: "j", facts: {}, ...(pictures ? { pictures } : {}) } });
+  const imageLayer = { key: "p1", kind: "image", asset: PIC, x: 1, y: 2, w: 3 };
+  const withPicture = (sceneValue) => base({ content: { scenes: [sceneValue] }, recordings: new Map([["r1", { status: "ready" }], [PIC, { status: "ready" }]]) });
+  it("says nothing when the picture it uses is still on the scene", () => {
+    expect(checkBeforePublishing(withPicture(designed([imageLayer], { picture: { asset: PIC, aspect: 0.8 } })))).toEqual({ errors: [], warnings: [] });
+  });
+  it("says nothing for a designed scene with no picture at all", () => {
+    expect(checkBeforePublishing(base({ content: { scenes: [designed([{ key: "t", kind: "text", text: "Hi", x: 1, y: 2, w: 3 }])] } }))).toEqual({ errors: [], warnings: [] });
+  });
+  it("warns when the picture it uses is no longer a layer of the scene, because viewers could not load it", () => {
+    const result = checkBeforePublishing(withPicture(designed([], { picture: { asset: PIC, aspect: 0.8 } })));
+    expect(result.errors).toEqual([]);
+    expect(messages(result.warnings).join(" ")).toMatch(/designed version of "Upload" uses a picture that is no longer on the scene/);
+  });
+  it("counts several lost pictures in one sentence", () => {
+    const result = checkBeforePublishing(withPicture(designed([], { a: { asset: PIC, aspect: 1 }, b: { asset: "5b1f0d6e-0000-4000-8000-0000000000bb", aspect: 1 } })));
+    expect(messages(result.warnings).join(" ")).toMatch(/uses 2 pictures that is no longer|2 pictures/);
+  });
+  it("does not warn about an ordinary scene", () => {
+    expect(checkBeforePublishing(base())).toEqual({ errors: [], warnings: [] });
+  });
+});

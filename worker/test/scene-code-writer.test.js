@@ -113,3 +113,24 @@ describe("writeSceneCode", () => {
     expect(second.calls[0].inferenceConfig).toEqual({ maxTokens: 10000 });
   });
 });
+describe("a change to a scene that already exists", () => {
+  const change = { purpose: "p", facts: { headline: "Glioma" }, current: "export const Scene = () => null;", change: "put the picture on the right" };
+  it("shows the model the current file and the request, and tells it to change only that", () => {
+    const brief = sceneCodeBrief(change);
+    expect(brief).toMatch(/already exists/);
+    expect(brief).toContain("export const Scene = () => null;");
+    expect(brief).toMatch(/put the picture on the right/);
+    expect(brief).toMatch(/keep everything else as it is/);
+    expect(brief).toMatch(/cannot add a new figure or name/);
+  });
+  it("is an ordinary design when there is no request, or no current file", () => {
+    expect(sceneCodeBrief({ ...change, change: null })).not.toMatch(/already exists/);
+    expect(sceneCodeBrief({ ...change, current: null })).not.toMatch(/already exists/);
+  });
+  it("sends the request to the model on the first call", async () => {
+    const { converse, calls } = scripted([reply(block("code"))]);
+    const check = async () => ({ ok: true, problems: [], js: "js", stage: "done" });
+    await writeSceneCode({ ...base, converse, check, current: change.current, change: change.change });
+    expect(calls[0].messages[0].content[0].text).toMatch(/put the picture on the right/);
+  });
+});

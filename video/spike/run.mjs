@@ -39,7 +39,6 @@ const MODELS = [
   { slug: "glm-5.3", id: "us.zai.glm-5.3", price: null },
   { slug: "glm-5.4", id: "us.zai.glm-5.4", price: null },
   { slug: "kimi-k3.1", id: "us.moonshotai.kimi-k3.1", price: null },
-  { slug: "kimi-k3", id: "us.moonshotai.kimi-k3", price: null },
   { slug: "gpt-oss-120b", id: "openai.gpt-oss-120b-1:0", price: { in: 0.15, out: 0.6 } },
 ];
 const NOT_MARKETPLACE = /^(?:(?:us|global|eu|apac)\.)?(?:amazon|qwen|mistral|zai|deepseek|moonshotai|moonshot|minimax|nvidia|google|meta)\./;

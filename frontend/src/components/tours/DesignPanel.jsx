@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { designScene, resultFits, whyNotDesignable, withDesign, withoutDesign } from "../../lib/design.js";
+import { MAX_CHANGE_CHARS, designScene, resultFits, whyNotChangeable, whyNotDesignable, withDesign, withoutDesign } from "../../lib/design.js";
 import Orb from "../ui/Orb.jsx";
 
 /**
@@ -9,22 +9,28 @@ import Orb from "../ui/Orb.jsx";
  */
 export default function DesignPanel({ tourId, content, scene, onScene, disabled = false }) {
   const [state, setState] = useState({ phase: "idle", progress: 0, message: "" });
+  const [wish, setWish] = useState("");
   const alive = useRef(true);
   useEffect(() => () => { alive.current = false; }, []);
   const designed = Boolean(scene.composition);
   const busy = state.phase === "working";
   const blocked = whyNotDesignable(content, scene);
-  async function design() {
+  // One run, for a first design and for a change alike. A change is a separate step in the undo history, so it can be taken back on its own.
+  async function run(change) {
     const sceneKey = scene.key;
     setState({ phase: "working", progress: 0, message: "Starting" });
-    const answer = await designScene({ tourId, sceneKey, onProgress: (progress, message) => alive.current && setState({ phase: "working", progress, message }) });
+    const answer = await designScene({ tourId, sceneKey, ...(change !== undefined ? { change } : {}), onProgress: (progress, message) => alive.current && setState({ phase: "working", progress, message }) });
     if (!alive.current) return;
     if (!answer.ok) return setState({ phase: "failed", progress: 0, message: answer.message });
     const fits = resultFits(content, sceneKey, answer.result);
     if (!fits.ok) return setState({ phase: "failed", progress: 0, message: fits.message });
-    onScene((current) => (current.key === sceneKey ? withDesign(current, answer.result.composition) : current), `design:${sceneKey}`);
-    return setState({ phase: "done", progress: 100, message: "The designed version is on this scene. Open the Scene view to see it." });
+    onScene((current) => (current.key === sceneKey ? withDesign(current, answer.result.composition) : current), change !== undefined ? `design-change:${sceneKey}:${Date.now()}` : `design:${sceneKey}`);
+    if (change !== undefined) setWish("");
+    return setState({ phase: "done", progress: 100, message: change !== undefined ? "The change is on this scene. Undo takes it back." : "The designed version is on this scene. Open the Scene view to see it." });
   }
+  const design = () => run(undefined);
+  const askedFor = wish.trim();
+  const unsendable = whyNotChangeable(scene, wish);
   function simple() {
     const sceneKey = scene.key;
     onScene((current) => (current.key === sceneKey ? withoutDesign(current) : current), `design:${sceneKey}`);
@@ -45,6 +51,16 @@ export default function DesignPanel({ tourId, content, scene, onScene, disabled 
         <button type="button" className="auth-button auth-button--ghost" onClick={simple} disabled={disabled || busy} data-testid="design-undo">
           Use the simple version
         </button>
+      ) : null}
+      {designed ? (
+        <form className="design-panel__change" onSubmit={(event) => { event.preventDefault(); if (!unsendable && !busy && !disabled) run(askedFor); }} data-testid="design-change">
+          <label htmlFor={`design-wish-${scene.key}`}>Ask for a change</label>
+          <textarea id={`design-wish-${scene.key}`} rows={2} maxLength={MAX_CHANGE_CHARS + 50} value={wish} disabled={disabled || busy} onChange={(event) => setWish(event.target.value)} placeholder="For example: put the picture on the right and make the bars thicker." />
+          <p className="acct-note" data-count={wish.length > MAX_CHANGE_CHARS ? "over" : "ok"}>{wish.length} of {MAX_CHANGE_CHARS} characters. It can rearrange and restyle, but cannot add a figure or a name the scene does not already have.</p>
+          <button type="submit" className="auth-button auth-button--primary" disabled={disabled || busy || Boolean(unsendable)} data-testid="design-change-button">
+            Make this change
+          </button>
+        </form>
       ) : null}
       {busy ? <progress max="100" value={state.progress} aria-label="Design progress" /> : null}
       {busy && state.message ? <p className="acct-note" role="status">{state.message}. This takes about a minute.</p> : null}

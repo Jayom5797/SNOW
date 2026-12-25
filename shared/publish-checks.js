@@ -67,6 +67,13 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
       const picture = recordings.get(layer.asset);
       if (!picture || picture.status !== "ready") errors.push({ scene: name, message: `A picture in "${name}" is missing or hasn't finished uploading. Remove it or add it again.` });
     }
+    // A designed scene (task 50) draws its pictures from the published copies of the scene's picture layers. A picture the designed version uses
+    // that is no longer on the scene is not part of what viewers can load, so they would see the designed scene without it.
+    if (scene.composition) {
+      const onScene = new Set((scene.layers ?? []).filter((layer) => layer.kind === "image").map((layer) => layer.asset));
+      const lost = Object.values(scene.composition.pictures ?? {}).filter((picture) => !onScene.has(picture.asset)).length;
+      if (lost > 0) warnings.push({ scene: name, message: `The designed version of "${name}" uses ${lost === 1 ? "a picture" : `${lost} pictures`} that is no longer on the scene, so viewers see it without ${lost === 1 ? "it" : "them"}. Put the picture back on the scene, or design it again.` });
+    }
     if (!scene.recording && scene.duration_ms !== undefined) {
       // A silent scene with a length of its own is meant to be silent.
     } else if (!scene.recording) {

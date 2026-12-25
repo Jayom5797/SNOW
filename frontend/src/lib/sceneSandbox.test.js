@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeCode } from "../../../shared/code-text.js";
-import { FRAME_CSP, SANDBOX_ATTRIBUTE, frameAt, isFrameMessage, pictureAsDataUrl, sceneMessage } from "./sceneSandbox.js";
+import { FRAME_CSP, POSTER_AT, SANDBOX_ATTRIBUTE, frameAt, isFrameMessage, pictureAsDataUrl, posterFrame, sceneMessage, shownFrame } from "./sceneSandbox.js";
 
 const composition = { source: encodeCode("s"), js: encodeCode("exports.Scene = 1;"), facts: { name: "Glioma" }, pictures: { picture: { asset: "5b1f0d6e-0000-4000-8000-0000000000aa", aspect: 0.8 } } };
 
@@ -91,5 +91,25 @@ describe("pictureAsDataUrl", () => {
     expect(await pictureAsDataUrl("/x", fetchOf(blobOf("image/png", 6 * 1024 * 1024)), reader)).toBeNull();
     expect(await pictureAsDataUrl("/x", fetchOf(blobOf("image/png"), false), reader)).toBeNull();
     expect(await pictureAsDataUrl("/x", async () => { throw new Error("offline"); }, reader)).toBeNull();
+  });
+});
+describe("the frame a paused scene rests on", () => {
+  it("is a finished frame, 85 percent in, so every entrance has played", () => {
+    expect(POSTER_AT).toBe(0.85);
+    expect(posterFrame(10000)).toBe(255);
+    expect(posterFrame(4000)).toBe(102);
+  });
+  it("shows the finished frame when the scene is paused at its start", () => {
+    expect(shownFrame({ ms: 0, durationMs: 10000, poster: true })).toBe(255);
+    expect(shownFrame({ ms: 150, durationMs: 10000, poster: true })).toBe(255);
+  });
+  it("follows the playhead once it has moved, or while playing, so motion can be seen", () => {
+    expect(shownFrame({ ms: 2000, durationMs: 10000, poster: true })).toBe(60);
+    expect(shownFrame({ ms: 0, durationMs: 10000, poster: false })).toBe(0);
+    expect(shownFrame({ ms: 151, durationMs: 10000, poster: true })).toBe(5);
+  });
+  it("never goes past the last frame", () => {
+    expect(shownFrame({ ms: 999999, durationMs: 10000, poster: true })).toBe(299);
+    expect(posterFrame(0)).toBe(0);
   });
 });

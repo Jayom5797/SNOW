@@ -18,6 +18,18 @@ export function frameAt(ms, durationMs) {
   return Math.min(Math.max(Math.round((Math.max(ms, 0) / 1000) * FRAME_FPS), 0), last);
 }
 
+/** Where a paused scene rests: far enough in that every entrance has finished (a scene must be settled by 80 percent of its length). */
+export const POSTER_AT = 0.85;
+/** The frame a scene shows when it is paused at its start: finished, so there is something to look at. */
+export const posterFrame = (durationMs) => frameAt(durationMs * POSTER_AT, durationMs);
+/**
+ * The frame to show. A scene that is not playing and sits at its very start shows its finished frame (the same rule as an ordinary scene,
+ * which is drawn settled); anything else follows the playhead, so scrubbing and playing show the motion.
+ */
+export function shownFrame({ ms, durationMs, poster = false }) {
+  return poster && ms <= 150 ? posterFrame(durationMs) : frameAt(ms, durationMs);
+}
+
 /** What the page sends the frame so it can draw the scene: the compiled code, the facts, the pictures and the length. */
 export function sceneMessage({ composition, pictures, durationMs, index = 1, count = 1 }) {
   const images = {};

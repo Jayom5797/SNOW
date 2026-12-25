@@ -27,6 +27,9 @@ const PAGES = [
   ["Studio", "/tours/11111111-1111-4111-8111-111111111111"],
   ["Diagram editor", "/diagrams/33333333-3333-4333-8333-333333333333"],
   ["Tour preview", "/tours/11111111-1111-4111-8111-111111111111/preview"],
+  // What a visitor sees at a shared link (signed out): a tour with a designed scene run in a sandbox, and one whose designed scene fails.
+  ["Shared tour, designed scene", "/t/aaaaaaaaaaaa", "visitor"],
+  ["Shared tour, designed scene fails", "/t/bbbbbbbbbbbb", "visitor"],
 ];
 const SIZES = [["desktop", 1400, 850], ["phone", 360, 780]];
 const only = process.env.ONLY?.toLowerCase();
@@ -39,11 +42,13 @@ try {
     if (only && !name.toLowerCase().includes(only)) continue;
     for (const [size, width, height] of SIZES) {
       const context = await browser.newContext({ viewport: { width, height } });
-      if (scenario) await context.addInitScript((value) => localStorage.setItem("audit-scenario", value), scenario);
+      if (scenario === "visitor") await context.addInitScript(() => { if (window.top !== window) { return; } localStorage.setItem("audit-signed-out", "1"); localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })); });
+      else if (scenario) await context.addInitScript((value) => localStorage.setItem("audit-scenario", value), scenario);
       const page = await context.newPage();
       const errors = [];
       page.on("pageerror", (error) => errors.push(String(error).slice(0, 160)));
-      await page.route("**/api/**", (route) => route.fulfill({ status: 200, contentType: "application/json", body: "{}" }));
+      // The audit server answers the public picture routes itself; every other call to the API gets an empty answer.
+      await page.route("**/api/**", (route) => (/\/api\/public\/tours\//.test(route.request().url()) ? route.continue() : route.fulfill({ status: 200, contentType: "application/json", body: "{}" })));
       await page.goto(`${BASE}${path}`);
       // The page is ready when its <main> is there (a loading or not-found screen has none, and is reported as it is).
       await page.waitForSelector("main#main", { timeout: 15000 }).catch(() => {});

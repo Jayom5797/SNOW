@@ -20,6 +20,9 @@ async function open(scene) {
   const context = await browser.newContext({ viewport: { width: 1100, height: 700 } });
   const page = await context.newPage();
   page.on("pageerror", (error) => errors.push(String(error)));
+  // Errors logged inside the frame count too: a sandboxed frame has no storage, and a library that reads it would log an error here.
+  page.on("console", (message) => { // The isolation probe below deliberately tries to navigate the top page from a sandboxed frame; Chrome logging that refusal is the sandbox working.
+    if (message.type() === "error" && !/Failed to load resource|Unsafe attempt to initiate navigation|Blocked opening|this scene is broken on purpose/.test(message.text())) errors.push(message.text()); });
   const requests = [];
   page.on("request", (request) => requests.push(request.url()));
   await page.goto(`${ORIGIN}/harness/sandbox.html?scene=${scene}`);
@@ -33,13 +36,16 @@ try {
     const { page, context, requests } = await open("good");
     await page.waitForFunction(() => window.__status?.state === "ready", null, { timeout: 30000 });
     await sleep(800);
+    // A scene paused at its start rests on its finished frame (all entrances done), not on frame 0 where nothing has come in yet.
+    const visible = await frameOf(page).evaluate(() => Array.from(document.querySelectorAll("*")).filter((el) => el.childElementCount === 0 && (el.textContent ?? "").trim() && getComputedStyle(el).opacity !== "0" && Number(getComputedStyle(el).opacity) > 0.9).map((el) => el.textContent.trim()));
+    check("Paused at its start the scene shows its words fully drawn, not an empty stage", visible.some((word) => /Glioma/.test(word)) && visible.length >= 3, visible.slice(0, 5).join(" | "));
     const iframe = page.locator("iframe");
     check("The scene runs in an iframe that allows scripts and nothing else", (await iframe.getAttribute("sandbox")) === "allow-scripts");
     check("The iframe has no allow-same-origin, so it has no cookies, no storage and no way into this page", !/same-origin/.test((await iframe.getAttribute("sandbox")) ?? ""));
     check("The frame is the sandbox page", Boolean(frameOf(page)));
     const text = await frameText(page);
     check("The kit draws the scene's own facts in the frame", /Glioma/.test(text) && /\d+\.\d\d%/.test(text), text.slice(0, 160));
-    check("The frame shows the clock's frame, which is 0 at the start", /FRAME 0/.test(text), text.slice(0, 120));
+    check("The frame shows the finished frame when paused at the start (frame 255 of 300)", /FRAME 255/.test(text), text.slice(0, 120));
     await page.evaluate(() => window.__setMs(2000));
     await page.waitForFunction(() => true);
     await sleep(500);

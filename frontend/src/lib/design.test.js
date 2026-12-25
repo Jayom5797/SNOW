@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { encodeCode } from "../../../shared/code-text.js";
 import { TOUR_LIMITS, emptyScene } from "../../../shared/tour-schema.js";
-import { designedCount, resultFits, whyNotDesignable, withDesign, withoutDesign } from "./design.js";
+import { MAX_CHANGE_CHARS, designedCount, resultFits, whyNotChangeable, whyNotDesignable, withDesign, withoutDesign } from "./design.js";
 
 const layer = { key: "l1", kind: "text", x: 1000, y: 1000, w: 5000, text: "Hello", size: "large", style: "plain" };
 const composition = { source: encodeCode("export const Scene = () => null;"), js: encodeCode("exports.Scene = function () { return null; };"), facts: { title: "T" } };
@@ -59,5 +59,21 @@ describe("resultFits", () => {
     const answer = resultFits(tour([sceneOf("a")]), "a", { composition: huge });
     expect(answer.ok).toBe(false);
     expect(answer.message).toMatch(/can't be put on this scene/);
+  });
+});
+describe("whyNotChangeable", () => {
+  const designed = withDesign(sceneOf("a"), composition);
+  it("lets a designed scene be changed with a request", () => {
+    expect(whyNotChangeable(designed, "put the picture on the right")).toBeNull();
+    expect(whyNotChangeable(designed, "y".repeat(MAX_CHANGE_CHARS))).toBeNull();
+  });
+  it("asks for a first design when there is none", () => {
+    expect(whyNotChangeable(sceneOf("a"), "make it bigger")).toMatch(/Design this scene first/);
+    expect(whyNotChangeable(null, "make it bigger")).toMatch(/Design this scene first/);
+  });
+  it("says what is wrong with the request, in plain words", () => {
+    expect(whyNotChangeable(designed, "")).toMatch(/Write what should change/);
+    expect(whyNotChangeable(designed, "   ")).toMatch(/Write what should change/);
+    expect(whyNotChangeable(designed, "x".repeat(MAX_CHANGE_CHARS + 1))).toMatch(/Keep the change to 300 characters/);
   });
 });

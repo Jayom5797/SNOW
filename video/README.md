@@ -71,3 +71,5 @@ limits the length of a video by what it asks for (`exporter/src/remotion.mjs`, `
 - The presenter's camera picture and the pointer pen are not drawn by this package. The classic player (`frontend/src/components/tours`) still draws them.
 - The classic player and the shared page do not draw the effects (`fx`) either; the video preview in Play all and the MP4 do.
 - Code colours: the browser preview uses the small built-in colouring (`tokenize.ts`), the export uses Code Hike's (`prepare-node.ts`), so they can differ a little.
+
+

@@ -199,6 +199,12 @@ describe("POST /api/jobs to design a scene", () => {
   it("needs a signed-in user", async () => {
     await request(app).post("/api/jobs").send({ type: "write_scene_code", tourId: "00000000-0000-4000-8000-000000000000", sceneKey: "scene-1" }).expect(401);
   });
+  const real = { tourId: "00000000-0000-4000-8000-000000000000", sceneKey: "scene-1" };
+  it.each([[5, /written as text/], [{}, /written as text/], ["   ", /Write what should change/], ["", /Write what should change/], ["x".repeat(301), /Keep the change to 300/]])("rejects the change %j before touching anything", async (change, message) => {
+    const response = await start({ ...real, change });
+    expect(response.status).toBe(400);
+    expect(response.body.error).toMatch(message);
+  });
   it.each([[undefined, "scene-1"], ["nope", "scene-1"], ["00000000-0000-4000-8000-000000000000", undefined], ["00000000-0000-4000-8000-000000000000", "../x"], ["00000000-0000-4000-8000-000000000000", ""]])("rejects the tour %s and scene %s", async (tourId, sceneKey) => {
     const response = await start({ tourId, sceneKey });
     expect(response.status).toBe(400);
@@ -211,5 +217,13 @@ describe("the limit of designed scenes", () => {
     const { TOUR_LIMITS } = await import("../../shared/tour-schema.js");
     const source = readFileSync(new URL("../src/routes/jobs.routes.js", import.meta.url), "utf8");
     expect(Number(/const MAX_DESIGNED_SCENES = (\d+);/.exec(source)?.[1])).toBe(TOUR_LIMITS.maxCompositions);
+  });
+});
+describe("the limit of a change request", () => {
+  it("is the same in the API as in the shared rules", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { MAX_CHANGE_CHARS } = await import("../../shared/scene-code.js");
+    const source = readFileSync(new URL("../src/routes/jobs.routes.js", import.meta.url), "utf8");
+    expect(Number(/const MAX_CHANGE_CHARS = (\d+);/.exec(source)?.[1])).toBe(MAX_CHANGE_CHARS);
   });
 });

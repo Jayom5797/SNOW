@@ -17,4 +17,26 @@ const swapBackend = {
     return found && found.id.replace(/\\/g, "/") === real ? fake : null;
   },
 };
-export default mergeConfig(base, defineConfig({ plugins: [swapBackend] }));
+// The public routes a visitor's player calls, answered here so the whole player path can be tested: the address of a picture, and the picture
+// itself (a solid colour, so a test can see it). The real routes are in backend/src/routes/public.routes.js.
+const PIXEL_PNG = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
+const publicRoutes = {
+  name: "audit-public-routes",
+  configureServer(server) {
+    server.middlewares.use((request, response, next) => {
+      const url = request.url ?? "";
+      if (/^\/api\/public\/tours\/[0-9a-f]{12}\/recordings\/[0-9a-f-]{36}\/url/.test(url)) {
+        response.setHeader("content-type", "application/json");
+        response.end(JSON.stringify({ direct: false, kind: "image", url: "/audit/picture.png" }));
+        return;
+      }
+      if (url.startsWith("/audit/picture.png")) {
+        response.setHeader("content-type", "image/png");
+        response.end(PIXEL_PNG);
+        return;
+      }
+      next();
+    });
+  },
+};
+export default mergeConfig(base, defineConfig({ plugins: [swapBackend, publicRoutes] }));

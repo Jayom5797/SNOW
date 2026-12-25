@@ -1,7 +1,7 @@
 // The write_scene_code job: a built scene of the creator's own draft -> a designed version, checked, returned for the browser to save.
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { UserError } from "../src/limits.js";
-import { decodeCode } from "../../shared/code-text.js";
+import { decodeCode, encodeCode } from "../../shared/code-text.js";
 import { secondsOf, writeSceneCodeJob } from "../src/write-scene-code.js";
 import { createFakeData } from "./helpers/fake-data.js";
 
@@ -171,5 +171,53 @@ describe("writeSceneCodeJob", () => {
     const before = JSON.stringify((await w.data.from("tour_drafts").select("*")).data);
     await run(w);
     expect(JSON.stringify((await w.data.from("tour_drafts").select("*")).data)).toBe(before);
+  });
+});
+describe("writeSceneCodeJob with a change request", () => {
+  const designed = (extra = {}) => builtScene({ composition: { source: encodeCode("export const Scene = () => <old/>;"), js: encodeCode("exports.Scene = 1;"), facts: { title: "Result", headline: "Glioma, 99.08% sure", picture: { key: "picture", alt: "scan" } }, pictures: { picture: { asset: ASSET, aspect: 0.8009 } }, model: "us.moonshotai.kimi-k3.1", ...extra } });
+  it("starts from the designed version and its stored facts, and sends the request to the model", async () => {
+    const w = world({ scenes: [designed()] });
+    let sent = null;
+    const out = await run(w, job({ change: "  make the bars   thicker " }), { bedrock: async (request) => ((sent = request), okReply("export const Scene = () => <new/>;")) });
+    const brief = sent.messages[0].content[0].text;
+    expect(brief).toMatch(/make the bars thicker/);
+    expect(brief).toContain("export const Scene = () => <old/>;");
+    expect(decodeCode(out.composition.source)).toBe("export const Scene = () => <new/>;");
+  });
+  it("keeps the facts it was made from: a change can reword the layout, not add a figure", async () => {
+    const w = world({ scenes: [designed()] });
+    let checked = null;
+    const out = await run(w, job({ change: "make it bigger" }), { sceneChecker: async (input) => ((checked = input), { ok: true, problems: [], js: "js", stage: "done" }) });
+    expect(checked.facts.headline).toBe("Glioma, 99.08% sure");
+    expect(out.composition.facts).toEqual({ title: "Result", headline: "Glioma, 99.08% sure", picture: { key: "picture", alt: "scan" } });
+    expect(JSON.stringify(out.composition.facts)).not.toMatch(/Four CNNs/);
+  });
+  it("uses the picture the designed version already has", async () => {
+    const out = await run(world({ scenes: [designed()] }), job({ change: "move the picture" }));
+    expect(out.composition.pictures).toEqual({ picture: { asset: ASSET, aspect: 0.8009 } });
+  });
+  it("refuses a change to a scene that has no designed version", async () => {
+    await expect(run(world(), job({ change: "make it bigger" }))).rejects.toThrow(/no designed version to change/);
+  });
+  it("refuses a designed version whose code cannot be read", async () => {
+    await expect(run(world({ scenes: [designed({ source: "not base64 !!" })] }), job({ change: "make it bigger" }))).rejects.toThrow(/can.t be read/);
+  });
+  it("refuses an empty, a wrong-typed and a too long request, in plain words", async () => {
+    await expect(run(world({ scenes: [designed()] }), job({ change: "   " }))).rejects.toThrow(/Write what should change/);
+    await expect(run(world({ scenes: [designed()] }), job({ change: 7 }))).rejects.toThrow(/written as text/);
+    await expect(run(world({ scenes: [designed()] }), job({ change: "z".repeat(301) }))).rejects.toThrow(/Keep the change to 300/);
+  });
+  it("says the change failed, not the design, and that the scene is unchanged", async () => {
+    const checker = async () => ({ ok: false, problems: ["Most of the stage is empty."], js: null, stage: "render" });
+    await expect(run(world({ scenes: [designed()] }), job({ change: "make it bigger" }), { sceneChecker: checker })).rejects.toThrow(/The change didn.t pass.*unchanged/);
+  });
+  it("still designs a scene that has a designed version when no change is asked for, from its layers", async () => {
+    const out = await run(world({ scenes: [designed()] }), job());
+    expect(out.composition.facts.lines).toEqual(["Four CNNs and an ensemble"]);
+  });
+  it("a change to a scene whose tour is already full still works, since the scene is one of the designed ones", async () => {
+    const others = Array.from({ length: 7 }, (_, i) => builtScene({ key: `d${i}`, composition: { source: "s", js: "j", facts: {} } }));
+    const out = await run(world({ scenes: [designed(), ...others] }), job({ change: "make it bigger" }));
+    expect(out.composition).toBeTruthy();
   });
 });

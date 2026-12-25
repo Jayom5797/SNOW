@@ -9,6 +9,8 @@ import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
 import { SPEEDS, activeHighlight, activeSegmentIndex, neighbour } from "../../lib/playback.js";
 import { formatClock } from "../../lib/recorder.js";
 import StageLayers from "../studio/StageLayers.jsx";
+// A designed scene (code a model wrote) runs only in a sandboxed iframe, never in this page (lib/sceneSandbox.js).
+const SandboxedScene = lazy(() => import("../studio/SandboxedScene.jsx"));
 import useLayerImages from "../../hooks/useLayerImages.js";
 import { imageAssets } from "../../lib/layers.js";
 import { playableRecording } from "../../lib/recordings.js";
@@ -51,8 +53,15 @@ function useCompact() {
  * With `chapters` false the tour plays as one video: no scene list, no Previous or Next scene, one progress bar and
  * one clock for the whole tour. `backHref` and `editHref(scene, index)` add a way back to the editor.
  */
-export default function TourPlayer({ title, tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, autoPlay = false, playSignal = 0, onFinished = null, transition = null, captionStyle = "plain", feedback = null, pins = [], chapters = true, backHref = null, editHref = null }) {
+/** The tour's name. An h2 inside a page that has its own h1 (the owner's preview, a dialog), an h1 on the public page, where it is the page's main heading. */
+function Heading({ level = "h2", ...props }) {
+  const Tag = level === "h1" ? "h1" : level === "h3" ? "h3" : "h2";
+  return <Tag {...props} />;
+}
+export default function TourPlayer({ title, headingLevel = "h2", tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, autoPlay = false, playSignal = 0, onFinished = null, transition = null, captionStyle = "plain", feedback = null, pins = [], chapters = true, backHref = null, editHref = null }) {
   const single = !chapters && !renderMode;
+  // The sections inside the player sit one level under its title, so the page's headings never skip a level.
+  const sectionLevel = headingLevel === "h1" ? "h2" : "h3";
   const [index, setIndex] = useState(Math.min(Math.max(initialIndex, 0), Math.max(scenes.length - 1, 0)));
   const [element, setElement] = useState(null);
   const [captions, setCaptions] = useState(true);
@@ -92,6 +101,9 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   useEffect(() => () => silent?.dispose(), [silent]);
   const media = silent ? { status: "ready", kind: "silent", url: `silent:${scene.key}`, durationMs: silentMs } : (scene?.media ?? { status: "none" });
   const mediaElement = silent ?? element;
+  // What the sandboxed frame of a designed scene reports (below): "failed" shows the scene's ordinary version instead.
+  const [designedStatus, setDesignedStatus] = useState({ state: "loading" });
+  useEffect(() => setDesignedStatus({ state: "loading" }), [scene?.key]);
   const pictures = useLayerImages(scene ? imageAssets(scene) : [], resolveImage);
   const clock = useMediaClock(media.status === "ready" ? mediaElement : null, media.durationMs ?? 0, scene?.trim ?? null, scene?.cuts ?? null);
 
@@ -307,6 +319,9 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   // The poster frame: paused at the very start of a scene, every line is shown settled, so the scene is not blank before it plays.
   // Anywhere else a paused scene shows exactly what the playhead is on, entrance or exit included, so scrubbing shows the motion.
   const poster = !renderMode && !clock.playing && !wantPlay.current && (clock.ms ?? 0) <= from + 150;
+  // A designed scene is shown in the sandbox, except for the export tool's page (render mode takes exact frames and has no way to wait for the frame),
+  // and when the sandbox fails: then the scene's ordinary version (its layers and diagram) is shown, as it always is without a designed one.
+  const designedHere = Boolean(scene?.composition) && !renderMode && designedStatus.state !== "failed";
   const total = Math.max(to - from - (clock.cutTotal ?? 0), 1);
   const heard = Math.max(clock.ms - from - (clock.skipped ?? 0), 0);
   const hasMedia = media.status === "ready";
@@ -335,7 +350,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
   return (
     <div className={`player${renderMode ? " player--render" : ""}${single ? " player--single" : ""}`} onKeyDown={onKeyDown} tabIndex={-1} data-testid="player">
       <header className="player__head">
-        <h2>{title}</h2>
+        <Heading level={headingLevel} className="player__title">{title}</Heading>
         {single ? (
           <span className="player__head-actions">
             {editHref ? (
@@ -358,15 +373,20 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
         <div className="player__main">
           <div className="player__stage" ref={stageBox} tabIndex={0} aria-label="Player. Press space to play or pause." aria-keyshortcuts="Space K ArrowLeft ArrowRight N P C">
             <PresenterFrame layout={scene.layout} face={face} camera={scene.camera ? cameraStyle(cameraLook(scene.camera, hasMedia ? clock.ms : 0, from, to)) : null}>
-              <StageLayers layers={scene.layers ?? []} where="behind" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
-              {scene.code?.length ? (
+              {designedHere ? (
+                <Suspense fallback={null}>
+                  <SandboxedScene composition={scene.composition} pictureUrls={pictures} durationMs={Math.max(total, 1000)} ms={hasMedia ? heard : 0} poster={poster} index={index + 1} count={scenes.length} onStatus={setDesignedStatus} />
+                </Suspense>
+              ) : null}
+              {designedHere ? null : <StageLayers layers={scene.layers ?? []} where="behind" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />}
+              {designedHere ? null : scene.code?.length ? (
                 <Suspense fallback={null}>
                   <CodeSteps steps={scene.code} ms={Math.max(0, (hasMedia ? clock.ms : 0) - from)} durationMs={Number.isFinite(to - from) ? to - from : 0} />
                 </Suspense>
               ) : (
                 <DiagramPreview diagram={scene.diagram} quiet={(scene.layers ?? []).length > 0} highlight={highlight} label={scene.title} onNodeClick={codeNodes.length ? openInspector : null} />
               )}
-              <StageLayers layers={scene.layers ?? []} where="front" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />
+              {designedHere ? null : <StageLayers layers={scene.layers ?? []} where="front" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />}
               {hasMedia && showPointer ? <AnnotationLayer events={scene.annotations} ms={clock.ms} /> : null}
             </PresenterFrame>
             {captions && caption && hasMedia ? (
@@ -477,7 +497,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
           ) : null}
           {codeNodes.length > 0 ? (
             <section className="player__code" aria-label="Code behind the diagram">
-              <h3>Code behind the diagram</h3>
+              <Heading level={sectionLevel}>Code behind the diagram</Heading>
               <p className="acct-note">Click a node in the diagram, or choose one here. The narration keeps playing.</p>
               <ul>
                 {codeNodes.map((node) => (
@@ -510,7 +530,7 @@ export default function TourPlayer({ title, tourKey = "tour", scenes, files = ne
             </nav>
           )}
           <section aria-label="Transcript">
-            <h3>Transcript</h3>
+            <Heading level={sectionLevel}>Transcript</Heading>
             {lines.length ? (
               <ol className="player__transcript" ref={transcriptBox}>
                 {lines.map((segment, i) => (

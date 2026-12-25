@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { codeProblems, extractCode, layoutProblems, numbersIn, SAFE } from "./scene-code.js";
+import { MAX_CHANGE_CHARS, cleanChangeRequest, codeProblems, extractCode, layoutProblems, numbersIn, SAFE } from "./scene-code.js";
 
 const GOOD = `import React from "react";
 import { Heading, Screen } from "../../../src/kit";
@@ -136,5 +136,23 @@ describe("layoutProblems", () => {
     const problems = layoutProblems(report);
     expect(problems.join()).toMatch(/not on screen yet.*Late line/);
     expect(problems.join()).not.toMatch(/below the bottom/);
+  });
+});
+describe("cleanChangeRequest", () => {
+  it("has no request when none was sent", () => {
+    expect(cleanChangeRequest(undefined)).toBeNull();
+    expect(cleanChangeRequest(null)).toBeNull();
+  });
+  it("tidies spaces and control characters", () => {
+    expect(cleanChangeRequest("  put the   picture\non the right\u0007 ")).toBe("put the picture on the right");
+  });
+  it("refuses an empty request, a request that is not text, and one that is too long, in plain words", () => {
+    expect(() => cleanChangeRequest("   ")).toThrow(/Write what should change/);
+    expect(() => cleanChangeRequest(5)).toThrow(/written as text/);
+    expect(() => cleanChangeRequest({})).toThrow(/written as text/);
+    expect(() => cleanChangeRequest("x".repeat(MAX_CHANGE_CHARS + 1))).toThrow(/at most|Keep the change to 300/);
+  });
+  it("accepts one exactly at the limit", () => {
+    expect(cleanChangeRequest("y".repeat(MAX_CHANGE_CHARS))).toHaveLength(MAX_CHANGE_CHARS);
   });
 });

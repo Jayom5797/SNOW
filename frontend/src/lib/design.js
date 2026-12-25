@@ -3,7 +3,9 @@
 // the result is applied to the draft the creator has open, so edits made while the model worked are kept.
 import { apiFetch } from "./api.js";
 import { backend } from "./backend.js";
+import { MAX_CHANGE_CHARS, cleanChangeRequest } from "../../../shared/scene-code.js";
 import { TOUR_LIMITS, validateTour } from "../../../shared/tour-schema.js";
+export { MAX_CHANGE_CHARS };
 
 const POLL_MS = 2000;
 const GIVE_UP_MS = 6 * 60 * 1000;
@@ -40,9 +42,23 @@ export function resultFits(content, sceneKey, result) {
   return valid.ok ? { ok: true } : { ok: false, message: `The designed version can't be put on this scene: ${valid.errors[0].message}` };
 }
 
-/** Starts the job and waits for it. Resolves { ok: true, result } or { ok: false, message }. `onProgress(percent, message)` is optional. */
-export async function designScene({ tourId, sceneKey, onProgress }) {
-  const started = await apiFetch("/api/jobs", { method: "POST", body: { type: "write_scene_code", tourId, sceneKey } });
+/** Why a change request cannot be sent, in plain words, or null when it can. Only a scene that has a designed version can be changed. */
+export function whyNotChangeable(scene, text) {
+  if (!scene?.composition) return "Design this scene first, then you can ask for changes.";
+  try {
+    cleanChangeRequest(text);
+  } catch (error) {
+    return error.message;
+  }
+  return null;
+}
+
+/**
+ * Starts the job and waits for it. Resolves { ok: true, result } or { ok: false, message }. `onProgress(percent, message)` is optional.
+ * With `change` (what the creator wants different, in their own words) the scene's designed version is changed instead of made again.
+ */
+export async function designScene({ tourId, sceneKey, change, onProgress }) {
+  const started = await apiFetch("/api/jobs", { method: "POST", body: { type: "write_scene_code", tourId, sceneKey, ...(change !== undefined ? { change } : {}) } });
   if (!started.ok) return { ok: false, message: started.data?.error ?? "The design couldn't be started. Try again." };
   const id = started.data.id;
   const began = Date.now();
