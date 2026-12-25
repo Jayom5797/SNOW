@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, cameraFor, checkOutline, checkScene, checkStoryboard, layersFor, missingNumbers, quotedStrings, sceneGoal, shortenScene, fitText, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
+import { LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, cameraFor, checkOutline, checkScene, checkStoryboard, layersFor, missingNumbers, outlinePictureProblems, quotedStrings, sceneGoal, shortenScene, fitText, storyboardToScenes, tourSettingsFor } from "./storyboard.js";
 import { validateTour } from "./tour-schema.js";
 
 const DIAGRAM = { name: "Flow", nodes: [{ id: "a", label: "A", references: [] }], edges: [] };
@@ -639,5 +639,21 @@ describe("text that is too long is cut for a model that will not do it", () => {
     expect(out.result.rows[0].text).toBe("50%");
     expect(shortenScene({ layout: "end", lines: [tagline] }, { keep: [tagline] }).lines).toEqual([tagline]);
     expect(scene.lines).toHaveLength(3);
+  });
+});
+describe("outlinePictureProblems", () => {
+  const scene = (purpose, extra = {}) => ({ layout: "result", seconds: 6, purpose, ...extra });
+  it("asks for a picture on a scene that talks about a sample, a screenshot or a scan", () => {
+    for (const word of ["sample image", "a screenshot of the app", "one MRI case", "the Grad-CAM heat map"]) {
+      expect(outlinePictureProblems({ scenes: [scene(`Show ${word} answered`)] }, { imageCount: 3 })).toHaveLength(1);
+    }
+  });
+  it("is satisfied by a picture, by a picture layout, or by a repository with no pictures", () => {
+    expect(outlinePictureProblems({ scenes: [scene("Show a sample scan", { picture: { path: "a.png" } })] }, { imageCount: 3 })).toEqual([]);
+    expect(outlinePictureProblems({ scenes: [{ layout: "picture", seconds: 5, purpose: "A screenshot of the dashboard" }] }, { imageCount: 3 })).toEqual([]);
+    expect(outlinePictureProblems({ scenes: [scene("Show a sample scan")] }, { imageCount: 0 })).toEqual([]);
+  });
+  it("does not trigger on the word image alone", () => {
+    expect(outlinePictureProblems({ scenes: [scene("How the image classifier combines three models")] }, { imageCount: 3 })).toEqual([]);
   });
 });

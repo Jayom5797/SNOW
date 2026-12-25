@@ -4,7 +4,7 @@
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
 import { buildOverview } from "./overview.js";
-import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
+import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, outlinePictureProblems, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
 import { LAYER_CARD_LIMITS } from "../../../shared/tour-schema.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, minLines: 60, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
@@ -244,6 +244,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
   if (mode === "storyboard" || mode === "outline" || mode === "scene") {
     // The helper can see the project: which pictures the repository has, and what one of them looks like.
     let viewed = 0;
+    let listedImages = false;
     const imageRows = () => fileRows.filter((row) => row.language === "image");
     tools.splice(tools.findIndex((tool) => tool.name === "propose_diagram"), 0,
       {
@@ -251,6 +252,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         description: "List the pictures in the repository (logos, screenshots, diagrams) with their size. Use view_image to look at one.",
         schema: obj({}),
         run: () => {
+          listedImages = true;
           const rows = imageRows();
           if (rows.length === 0) return "This repository has no pictures.";
           return rows.slice(0, 80).map((row) => `${row.path} (${Math.round((row.size_bytes ?? 0) / 1024)} KB)`).join("\n");
@@ -377,6 +379,9 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         if (corpus.length < 400) throw new Error("Read the repository before you propose: call get_overview, then read_file_range on the README and on any results or docs file, and call list_images if the brief wants pictures. Then propose again.");
         const checked = checkOutline(input, { maxSeconds });
         const problems = checked.ok ? [] : [...checked.problems];
+        // A repository that has pictures must have been looked through before the plan: a scene about a sample or a scan needs one of them.
+        if (imageRows().length > 0 && !listedImages) throw new Error(`This repository has ${imageRows().length} picture(s). Call list_images first, look at the ones that fit with view_image, then propose again with "picture" on every scene that shows a sample, a screenshot or a scan.`);
+        if (checked.ok) problems.push(...outlinePictureProblems(checked.outline, { imageCount: imageRows().length }));
         if (checked.ok) {
           // Where the builder will find the figures or the picture must be said. (The creator may change a layout later and fill this in
           // themselves, so the rule is the helper's, not the format's.)

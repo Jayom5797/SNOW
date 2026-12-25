@@ -35,7 +35,7 @@ const scripted = (responses) => {
   const requests = [];
   return { requests, converse: async (request) => { requests.push(request); const next = queue.shift(); if (!next) throw new Error("script ran out"); return next; } };
 };
-const READ = ask(["read_file_range", { path: "README.md" }]);
+const READ = ask(["read_file_range", { path: "README.md" }], ["list_images", {}]);
 const run = (w, bedrock) => runAgent({ client: w.data, storage: w.storage, job: w.job, report: w.report, bedrock: bedrock.converse });
 
 const OUTLINE = {
@@ -54,7 +54,7 @@ describe("the outline run", () => {
   const outlineJob = (extra = {}) => ({ goal: BRIEF, mode: "outline", ...extra });
   it("is told it writes an outline, gets the tool for it, and stores one outline for the creator to confirm", async () => {
     const w = world(outlineJob());
-    const bedrock = scripted([ask(["get_overview", {}]), ask(["read_file_range", { path: "README.md" }]), ask(["propose_outline", OUTLINE]), say("Outline saved.")]);
+    const bedrock = scripted([ask(["get_overview", {}]), ask(["read_file_range", { path: "README.md" }], ["list_images", {}]), ask(["propose_outline", OUTLINE]), say("Outline saved.")]);
     const result = await run(w, bedrock);
     expect(result).toMatchObject({ suggestions: 1, stop_reason: "finished" });
     expect(bedrock.requests[0].system[0].text).toContain("outline writer");
@@ -114,7 +114,24 @@ describe("an outline has to come from the repository", () => {
     await run(w, scripted([READ, ask(["propose_outline", bare]), say("ok")]));
     expect(steps(w)[0].output).toMatch(/scene 2: a result scene needs "hints"/);
   });
-  it("needs a picture scene to name its picture", async () => {
+  it("is refused until the repository's pictures have been listed, and says so", async () => {
+    const w = world(outlineJob());
+    const result = await run(w, scripted([ask(["read_file_range", { path: "README.md" }]), ask(["propose_outline", OUTLINE]), ask(["list_images", {}]), ask(["propose_outline", OUTLINE]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/This repository has 1 picture\(s\)\. Call list_images first/);
+    expect(result.suggestions).toBe(1);
+  });
+  it("sends back a scene that talks about a sample or a scan but has no picture", async () => {
+    const w = world(outlineJob());
+    const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "result", seconds: scene.seconds, purpose: "Show one sample scan answered with its confidence", hints: ["README.md"] } : scene)) };
+    const result = await run(w, scripted([READ, ask(["propose_outline", bare]), ask(["propose_outline", OUTLINE]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/scene 2: the purpose talks about a "sample" but the scene has no picture/);
+    expect(result.suggestions).toBe(1);
+  });
+  it("lets a scene go without a picture when its purpose does not talk about one", async () => {
+    const w = world(outlineJob());
+    const plain = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "result", seconds: scene.seconds, purpose: "Show the ensemble accuracy next to each single model", hints: ["README.md"] } : scene)) };
+    expect((await run(w, scripted([READ, ask(["propose_outline", plain]), say("ok")]))).suggestions).toBe(1);
+  });  it("needs a picture scene to name its picture", async () => {
     const w = world(outlineJob());
     const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "picture", seconds: scene.seconds, purpose: scene.purpose } : scene)) };
     await run(w, scripted([READ, ask(["propose_outline", bare]), say("ok")]));
