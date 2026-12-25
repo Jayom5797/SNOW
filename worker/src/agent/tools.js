@@ -4,7 +4,7 @@
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
 import { buildOverview } from "./overview.js";
-import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
+import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, outlinePictureProblems, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
 import { LAYER_CARD_LIMITS } from "../../../shared/tour-schema.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, minLines: 60, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
@@ -129,7 +129,7 @@ export function suggestPaths(path, allPaths, { max = 15 } = {}) {
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null, brief = "", purpose = "" }) {
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null, brief = "", purpose = "", picture: scenePicture = null }) {
   // Everything the agent has read so far, as text. A figure on screen must occur in it (see the storyboard's `grounded` check), so a
   // number the model made up is sent back instead of reaching a video. The agent's own proposals are not part of it.
   let corpus = "";
@@ -244,6 +244,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
   if (mode === "storyboard" || mode === "outline" || mode === "scene") {
     // The helper can see the project: which pictures the repository has, and what one of them looks like.
     let viewed = 0;
+    let listedImages = false;
     const imageRows = () => fileRows.filter((row) => row.language === "image");
     tools.splice(tools.findIndex((tool) => tool.name === "propose_diagram"), 0,
       {
@@ -251,6 +252,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         description: "List the pictures in the repository (logos, screenshots, diagrams) with their size. Use view_image to look at one.",
         schema: obj({}),
         run: () => {
+          listedImages = true;
           const rows = imageRows();
           if (rows.length === 0) return "This repository has no pictures.";
           return rows.slice(0, 80).map((row) => `${row.path} (${Math.round((row.size_bytes ?? 0) / 1024)} KB)`).join("\n");
@@ -377,6 +379,15 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         if (corpus.length < 400) throw new Error("Read the repository before you propose: call get_overview, then read_file_range on the README and on any results or docs file, and call list_images if the brief wants pictures. Then propose again.");
         const checked = checkOutline(input, { maxSeconds });
         const problems = checked.ok ? [] : [...checked.problems];
+        // A repository that has pictures must have been looked through before the plan: a scene about a sample or a scan needs one of them.
+        if (imageRows().length > 0 && !listedImages) throw new Error(`This repository has ${imageRows().length} picture(s). Call list_images first, look at the ones that fit with view_image, then propose again with "picture" on every scene that shows a sample, a screenshot or a scan.`);
+        if (checked.ok) problems.push(...outlinePictureProblems(checked.outline, { imageCount: imageRows().length }));
+        // The helper's own rule (the creator may change this later): open with a title scene and close with an end scene.
+        if (checked.ok) {
+          const list = checked.outline.scenes;
+          if (list[0].layout !== "title") problems.push('scene 1 must use the layout "title".');
+          if (list[list.length - 1].layout !== "end") problems.push(`scene ${list.length} must use the layout "end" (the closing scene, with the creator's closing line if the brief has one), not "${list[list.length - 1].layout}".`);
+        }
         if (checked.ok) {
           // Where the builder will find the figures or the picture must be said. (The creator may change a layout later and fill this in
           // themselves, so the rule is the helper's, not the format's.)
@@ -426,6 +437,12 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         if (absent.length) throw new Error(`The scene was not saved. The creator's own words must appear exactly, as ONE line, not split or reworded:\n- ${absent.map((line) => `"${line}"`).join("\n- ")}`);
         const made = await resolveOne(shape.scene, "the scene");
         if (!made.ok) throw new Error(`The scene was not saved. Fix these and propose again:\n- ${made.problems.slice(0, 12).join("\n- ")}`);
+        // The outline gave this scene a picture, and the creator confirmed it. A scene that drops it (for example because the files state no
+        // figures, so the helper falls back to words) is sent back: with no figures the scene is a "picture" scene, a picture and a caption.
+        if (scenePicture && made.scene.picture?.path !== scenePicture) {
+          refusals += 1;
+          throw new Error(`The scene was not saved. The outline gave this scene the picture "${scenePicture}" and the scene must show it. Send it as "picture": {"path": "${scenePicture}"}. If the files state no figures for it, use the layout "picture" (the picture and one or two caption lines about what it shows) instead of "statement" or "result".`);
+        }
         stored += 1;
         await onProposal({ target: "scene", title: String(made.scene.lines[0] ?? "Scene").slice(0, 120), proposal: { kind: "built-scene", scene: made.scene } });
         return `Saved the scene "${made.scene.lines[0]}" (${made.scene.layout}, ${made.scene.seconds} seconds).`;

@@ -370,10 +370,13 @@ function plainLayersFor(scene, assetFor, index = 0) {
   if (scene.layout === "picture") {
     const asset = scene.picture ? assetFor(scene.picture.path) : null;
     const name = scene.picture?.path.split("/").pop() ?? "picture";
+    const wraps = first.length > 40;
     return [
       ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 500, y: 500, w: 9000, fit_bottom: 7600 }, "zoom", 0, 900)] : []),
-      come(text(first, "medium", "pill", 1500, 7900, 7000, { align: "center" }), "slide-up", 500),
-      ...rest.map((line, i) => come(text(line, "small", "plain", 2000, 8800, 6000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
+      // A caption of more than about 40 characters wraps to two lines inside its pill, which then grows downward: it starts higher and the
+      // line below it moves down, so the two never overlap.
+      come(text(first, "medium", "pill", 1500, wraps ? 6900 : 7900, 7000, { align: "center" }), "slide-up", 500),
+      ...rest.map((line, i) => come(text(line, "small", "plain", 1000, wraps ? 9150 : 8800, 8000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
     ];
   }
   // A title lockup, as in a hand-made intro: the headline in the display serif, a rule that draws itself under it, then the line
@@ -531,6 +534,25 @@ export function checkOutline(input, { maxSeconds = null } = {}) {
   return { ok: true, outline: { title, look, scenes } };
 }
 
+/** Words in a scene's purpose that say it shows a picture. "image" and "MRI" are left out: a repository about medical image models says them in every sentence. */
+const PICTURE_WORDS = /\b(?:samples?|screenshots?|photos?|pictures?|scans?|heat ?maps?|overlays?|grad-?cam)\b/i;
+/**
+ * A scene whose purpose says it shows a sample, a screenshot or a scan, in a repository that has pictures, must carry one. Otherwise the
+ * scene builder has nothing to show and the scene ends up as words about a picture nobody sees. Returns what to fix, one line each.
+ * @param {{scenes: Array<{layout: string, purpose: string, picture?: {path: string}}>}} outline
+ * @param {{imageCount: number}} options
+ */
+export function outlinePictureProblems(outline, { imageCount }) {
+  if (!(imageCount > 0)) return [];
+  const problems = [];
+  (outline?.scenes ?? []).forEach((scene, index) => {
+    // A code scene shows code, and the title and end scenes are words: none of them needs a picture even if the purpose names a scan.
+    if (scene.picture || ["picture", "code", "title", "end"].includes(scene.layout)) return;
+    const word = PICTURE_WORDS.exec(scene.purpose ?? "");
+    if (word) problems.push(`scene ${index + 1}: the purpose talks about a "${word[0]}" but the scene has no picture. Add "picture": {"path"} with one image from list_images (look at it with view_image), or reword the purpose if no image in the repository fits.`);
+  });
+  return problems;
+}
 /** One scene, checked on its own (the outline decided where it sits). Same rules as a whole plan, without the rules about the whole. */
 const DANGLING = /\s+(?:and|or|of|the|a|an|with|to|for|in|on|by|that|which|from|into|as|is|are)$/i;
 /** Cuts text to at most `max` characters at a word (or, with `sentences`, a sentence) end, without a dangling "and" or "of". */
@@ -574,12 +596,17 @@ export function shortenScene(scene, { keep = [] } = {}) {
   }
   return out;
 }
+/** Phrases a builder writes when it explains its own gap to itself. They never belong on screen or in a voice-over. */
+const META_TALK = /\b(?:the (?:repository|repo|readme|files?) (?:does not|doesn't|did not|has no|have no|contains no|provides? no|do not provide|does not provide|did not provide)|(?:the|this) scene (?:shows|displays|presents|depicts|is)|not (?:provided|stated|specified|available) in the (?:repository|repo|readme|files?))\b/i;
 export function checkScene(scene, { needNarration = false, ...options } = {}) {
   const checked = checkStoryboard({ title: "Scene", scenes: [scene] }, { ...options, single: true });
   if (!checked.ok) return { ok: false, problems: checked.problems };
   const made = checked.storyboard.scenes[0];
   const problems = [];
   if (needNarration && !made.narration) problems.push('this scene has no "narration". Send what the presenter says over it, 1 to 3 plain sentences.');
+  // Words that talk ABOUT the repository or the scene instead of being the video's words: the builder explaining to itself why it has nothing.
+  const meta = META_TALK.exec([...(made.lines ?? []), made.narration ?? ""].join(" \n "));
+  if (meta) problems.push(`the words talk about the repository or the scene ("${meta[0]}") instead of saying something to the viewer. Say what the picture or the code shows, using only what the files state. If the files do not state what the outline asked for, build the scene around what they do state and leave the rest out.`);
   // A card under a headline that says the same words twice looks like a mistake. The heading is a short label for the card.
   const heading = made.result?.heading ?? made.steps?.heading ?? made.stats?.heading;
   if (heading && made.lines[0] && clean(heading).toLowerCase() === clean(made.lines[0]).toLowerCase()) problems.push(`the card heading "${heading}" repeats the headline. Give the card a different, shorter heading (a label for the figures, not the headline again).`);
@@ -593,7 +620,7 @@ export function checkScene(scene, { needNarration = false, ...options } = {}) {
 export function sceneGoal({ brief, outline, index }) {
   const scene = outline.scenes[index];
   const list = outline.scenes.map((item, i) => `${i + 1}. ${item.layout}, about ${item.seconds} s: ${item.purpose}`).join("\n");
-  const picture = scene.picture ? `\nUse the picture ${scene.picture.path}.` : "";
+  const picture = scene.picture ? `\nUse the picture ${scene.picture.path}: send it as "picture": {"path": "${scene.picture.path}"}. The scene must keep it. If the files state no figures about it, use the layout "picture" with a caption of what it shows; never write words about the repository or the scene instead.` : "";
   const hints = scene.hints?.length ? `\nFiles worth reading first: ${scene.hints.join(", ")}.` : "";
   return [
     `The creator's brief for the whole video: ${brief}`,

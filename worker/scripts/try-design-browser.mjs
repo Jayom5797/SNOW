@@ -15,7 +15,7 @@ import { createDataClient, must } from "../src/data.js";
 
 const [site, backendUrl, bucket, outArg = "../video/spike/runs/design-browser"] = process.argv.slice(2);
 if (!site?.startsWith("https://") || !backendUrl?.startsWith("https://") || !bucket) throw new Error("Usage: node worker/scripts/try-design-browser.mjs <site url> <backend url> <bucket> [out dir]");
-if (new URL(site).hostname === "snow.amplify.app") throw new Error("Refusing to run against production.");
+if (new URL(site).hostname === "snow.amplify.app" && process.env.ALLOW_PRODUCTION !== "1") throw new Error("Refusing to run against production. Set ALLOW_PRODUCTION=1 to run it (one real model call, a temporary user that is deleted).");
 process.env.AWS_REGION ??= "us-east-1";
 const { chromium } = createRequire(import.meta.url)("playwright-core");
 const { PNG } = await import("../../exporter/node_modules/pngjs/lib/png.js");
