@@ -593,12 +593,17 @@ export function shortenScene(scene, { keep = [] } = {}) {
   }
   return out;
 }
+/** Phrases a builder writes when it explains its own gap to itself. They never belong on screen or in a voice-over. */
+const META_TALK = /\b(?:the (?:repository|repo|readme|files?) (?:does not|doesn't|did not|has no|have no|contains no|provides? no|do not provide|does not provide|did not provide)|(?:the|this) scene (?:shows|displays|presents|depicts|is)|not (?:provided|stated|specified|available) in the (?:repository|repo|readme|files?))\b/i;
 export function checkScene(scene, { needNarration = false, ...options } = {}) {
   const checked = checkStoryboard({ title: "Scene", scenes: [scene] }, { ...options, single: true });
   if (!checked.ok) return { ok: false, problems: checked.problems };
   const made = checked.storyboard.scenes[0];
   const problems = [];
   if (needNarration && !made.narration) problems.push('this scene has no "narration". Send what the presenter says over it, 1 to 3 plain sentences.');
+  // Words that talk ABOUT the repository or the scene instead of being the video's words: the builder explaining to itself why it has nothing.
+  const meta = META_TALK.exec([...(made.lines ?? []), made.narration ?? ""].join(" \n "));
+  if (meta) problems.push(`the words talk about the repository or the scene ("${meta[0]}") instead of saying something to the viewer. Say what the picture or the code shows, using only what the files state. If the files do not state what the outline asked for, build the scene around what they do state and leave the rest out.`);
   // A card under a headline that says the same words twice looks like a mistake. The heading is a short label for the card.
   const heading = made.result?.heading ?? made.steps?.heading ?? made.stats?.heading;
   if (heading && made.lines[0] && clean(heading).toLowerCase() === clean(made.lines[0]).toLowerCase()) problems.push(`the card heading "${heading}" repeats the headline. Give the card a different, shorter heading (a label for the figures, not the headline again).`);
@@ -612,7 +617,7 @@ export function checkScene(scene, { needNarration = false, ...options } = {}) {
 export function sceneGoal({ brief, outline, index }) {
   const scene = outline.scenes[index];
   const list = outline.scenes.map((item, i) => `${i + 1}. ${item.layout}, about ${item.seconds} s: ${item.purpose}`).join("\n");
-  const picture = scene.picture ? `\nUse the picture ${scene.picture.path}.` : "";
+  const picture = scene.picture ? `\nUse the picture ${scene.picture.path}: send it as "picture": {"path": "${scene.picture.path}"}. The scene must keep it. If the files state no figures about it, use the layout "picture" with a caption of what it shows; never write words about the repository or the scene instead.` : "";
   const hints = scene.hints?.length ? `\nFiles worth reading first: ${scene.hints.join(", ")}.` : "";
   return [
     `The creator's brief for the whole video: ${brief}`,

@@ -150,7 +150,7 @@ describe("a scene run", () => {
     const first = bedrock.requests[0].messages[0].content[0].text;
     expect(first).toContain('Build scene 2 of 4 only: layout "result"');
     expect(first).toContain("1. title, about 4 s: Open with the name");
-    expect(first).toContain("Use the picture data/glioma.png.");
+    expect(first).toContain("Use the picture data/glioma.png:");
     expect(bedrock.requests[0].system[0].text).toContain("scene builder");
     expect(bedrock.requests[0].toolConfig.tools.map((tool) => tool.toolSpec.name)).toContain("propose_scene");
     const [suggestion] = w.data.tables.agent_suggestions;
@@ -254,5 +254,42 @@ describe("a scene run", () => {
     const bedrock = scripted([ask(["read_file_range", { path: "README.md" }]), ask(["propose_scene", { ...RESULT_SCENE, picture: { path: "README.md" } }]), say("ok")]);
     await run(w, bedrock);
     expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_scene").output).toMatch(/not a picture in this repository/);
+  });
+});
+
+describe("what the outline decided is kept", () => {
+  const sceneJob = (index) => ({ goal: BRIEF, mode: "scene", outline: OUTLINE, index });
+  const steps = (w) => w.data.tables.agent_steps.filter((step) => step.tool === "propose_scene");
+  const WORDS = { layout: "statement", seconds: 6, lines: ["A scan, answered"], narration: "A sample glioma scan, answered with a calibrated confidence." };
+  it("sends back a scene that drops the picture the outline gave it, and says to use the picture layout", async () => {
+    const w = world(sceneJob(1));
+    const picture = { layout: "picture", seconds: 6, lines: ["A glioma scan"], narration: "A sample glioma scan from the demo data.", picture: { path: "data/glioma.png" } };
+    const result = await run(w, scripted([READ, ask(["propose_scene", WORDS]), ask(["propose_scene", picture]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/The outline gave this scene the picture "data\/glioma.png" and the scene must show it/);
+    expect(steps(w)[0].output).toMatch(/use the layout "picture"/);
+    expect(result.suggestions).toBe(1);
+    expect(w.data.tables.agent_suggestions[0].proposal.scene).toMatchObject({ layout: "picture", picture: { path: "data/glioma.png" } });
+  });
+  it("does not ask for a picture on a scene the outline gave none", async () => {
+    const w = world(sceneJob(2));
+    const code = { layout: "statement", seconds: 6, lines: ["Scores become an answer"], narration: "The model turns its scores into one calibrated answer." };
+    expect((await run(w, scripted([READ, ask(["propose_scene", code]), say("ok")]))).suggestions).toBe(1);
+  });
+  it("sends back words that talk about the repository or the scene instead of to the viewer", async () => {
+    const w = world(sceneJob(2));
+    const meta = { layout: "statement", seconds: 6, lines: ["The repository does not provide a confidence"], narration: "The scene shows a sample scan and its answer for the viewer." };
+    const fixed = { layout: "statement", seconds: 6, lines: ["Scores become an answer"], narration: "The model turns its scores into one calibrated answer." };
+    const result = await run(w, scripted([READ, ask(["propose_scene", meta]), ask(["propose_scene", fixed]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/talk about the repository or the scene/);
+    expect(result.suggestions).toBe(1);
+  });
+});
+describe("an outline opens with a title and closes with an end scene", () => {
+  it("is sent back when the last scene is a statement", async () => {
+    const w = world({ goal: BRIEF, mode: "outline" });
+    const bad = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 3 ? { ...scene, layout: "statement" } : scene)) };
+    const result = await run(w, scripted([READ, ask(["propose_outline", bad]), ask(["propose_outline", OUTLINE]), say("ok")]));
+    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/scene 4 must use the layout "end"/);
+    expect(result.suggestions).toBe(1);
   });
 });

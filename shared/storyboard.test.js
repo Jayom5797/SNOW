@@ -605,7 +605,7 @@ describe("what a scene builder is told", () => {
     expect(goal).toContain("1. title, about 4 s: Open with the name");
     expect(goal).toContain("3. end, about 4 s: Close with the name");
     expect(goal).toContain('Build scene 2 of 3 only: layout "result", about 6 seconds.');
-    expect(goal).toContain("Use the picture data/glioma.jpg.");
+    expect(goal).toContain("Use the picture data/glioma.jpg:");
     expect(goal).toContain("Files worth reading first: README.md.");
   });
   it("leaves out the picture and the files when the scene has none", () => {
