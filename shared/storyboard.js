@@ -599,7 +599,9 @@ export function shortenScene(scene, { keep = [] } = {}) {
   return out;
 }
 /** Phrases a builder writes when it explains its own gap to itself. They never belong on screen or in a voice-over. */
-const META_TALK = /\b(?:the (?:repository|repo|readme|files?) (?:does not|doesn't|did not|has no|have no|contains no|provides? no|do not provide|does not provide|did not provide)|(?:the|this) scene (?:shows|displays|presents|depicts|is)|not (?:provided|stated|specified|available) in the (?:repository|repo|readme|files?))\b|^\s*(?:the|this) (?:picture|image|photo|figure|screenshot|diagram) (?:shows|displays|illustrates|depicts|presents)\b/im;
+const META_TALK = /\b(?:the (?:repository|repo|readme|files?) (?:does not|doesn't|did not|has no|have no|contains no|provides? no|do not provide|does not provide|did not provide)|(?:the|this) scene (?:shows|displays|presents|depicts|is)|not (?:provided|stated|specified|available) in the (?:repository|repo|readme|files?))\b/i;
+/** An on-screen line that starts by saying it is a picture. Only on screen: a voice-over may say "the picture shows". */
+const PICTURE_LEAD = /^\s*(?:the|this) (?:picture|image|photo|figure|screenshot|diagram) (?:shows|displays|illustrates|depicts|presents)\b/i;
 export function checkScene(scene, { needNarration = false, ...options } = {}) {
   const checked = checkStoryboard({ title: "Scene", scenes: [scene] }, { ...options, single: true });
   if (!checked.ok) return { ok: false, problems: checked.problems };
@@ -607,7 +609,7 @@ export function checkScene(scene, { needNarration = false, ...options } = {}) {
   const problems = [];
   if (needNarration && !made.narration) problems.push('this scene has no "narration". Send what the presenter says over it, 1 to 3 plain sentences.');
   // Words that talk ABOUT the repository or the scene instead of being the video's words: the builder explaining to itself why it has nothing.
-  const meta = META_TALK.exec([...(made.lines ?? []), made.narration ?? ""].join(" \n "));
+  const meta = META_TALK.exec([...(made.lines ?? []), made.narration ?? ""].join(" \n ")) ?? (made.lines ?? []).map((line) => PICTURE_LEAD.exec(line)).find(Boolean) ?? null;
   if (meta) problems.push(`the words talk about the repository or the scene ("${meta[0]}") instead of saying something to the viewer (a line that starts "The picture shows" or "This image shows" is the same fault). Name what the picture or the code is, in the words of the repository, and add one fact from the files, using only what the files state. If the files do not state what the outline asked for, build the scene around what they do state and leave the rest out.`);
   // A card under a headline that says the same words twice looks like a mistake. The heading is a short label for the card.
   const heading = made.result?.heading ?? made.steps?.heading ?? made.stats?.heading;

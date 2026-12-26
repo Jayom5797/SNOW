@@ -6,6 +6,7 @@ import { must } from "../data.js";
 import { buildOverview } from "./overview.js";
 import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, outlinePictureProblems, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
 import { LAYER_CARD_LIMITS } from "../../../shared/tour-schema.js";
+import { focusAfterDocstring } from "../../../shared/code-focus.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, minLines: 60, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
 
@@ -297,9 +298,11 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
             problems.push(`${where}, code step ${i + 1}: "${step.path}" has only ${lines.length} lines (you asked for ${step.from} to ${step.to}).`);
             continue;
           }
+          // A focus that opens on a docstring is moved to the code after it (same size), so the viewer reaches the logic.
+          const focus = focusAfterDocstring(lines, step.from, step.to);
           const window = (before, after) => {
-            const start = Math.max(1, step.from - before);
-            const end = Math.min(lines.length, step.to + after);
+            const start = Math.max(1, focus.from - before);
+            const end = Math.min(lines.length, focus.to + after);
             return { start, text: lines.slice(start - 1, end).join("\n").replace(/\t/g, "    ") };
           };
           let shown = window(3, 3);
@@ -312,7 +315,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
             problems.push(`${where}, code step ${i + 1}: lines ${step.from} to ${step.to} of "${step.path}" are empty.`);
             continue;
           }
-          steps.push({ path: step.path, language: String(row.language ?? "text").slice(0, 30), label: step.label ?? scene.lines[0].slice(0, 80), start_line: shown.start, text: shown.text, focus_from: step.from, focus_to: step.to });
+          steps.push({ path: step.path, language: String(row.language ?? "text").slice(0, 30), label: step.label ?? scene.lines[0].slice(0, 80), start_line: shown.start, text: shown.text, focus_from: focus.from, focus_to: focus.to });
         }
         return steps.length === scene.code.length ? { ok: true, scene: { ...scene, code_steps: steps } } : { ok: false, problems };
       }

@@ -669,7 +669,10 @@ describe("checkScene refuses a caption that only says it is a picture", () => {
       expect(result.problems.join(" ")).toMatch(/The picture shows/);
     }
   });
-  it("accepts a headline that names what the picture is", () => {
+  it("lets the voice-over say the picture shows something: only the words on screen are held to it", () => {
+    const spoken = scene(["Brain MRI reliability, before and after"], "The picture shows observed accuracy against mean predicted confidence.");
+    expect(checkScene(spoken, { needNarration: true }).ok).toBe(true);
+  });  it("accepts a headline that names what the picture is", () => {
     expect(checkScene(scene(["Glioma sample, brain MRI", "One of four classes the model separates"]), { needNarration: true }).ok).toBe(true);
   });
 });
