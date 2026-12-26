@@ -244,7 +244,7 @@ function RunStep({ jobId }) {
                 ? `The helper stopped before it had an outline. ${row?.error ?? ""} Start again. A shorter or simpler brief usually helps.`
                 : "The scenes are ready. Read them and change what you like."}
       </p>
-      {active ? <AgentProgress job={job} run={row} steps={run.steps} cancelling={cancelling} noun="outline" onCancel={async () => { setCancelling(true); await run.cancel(); setCancelling(false); }} /> : null}
+      {active && !outline ? <AgentProgress job={job} run={row} steps={run.steps} cancelling={cancelling} noun="outline" onCancel={async () => { setCancelling(true); await run.cancel(); setCancelling(false); }} /> : null}
       {stopped ? (
         <p>
           <Link to="/create" className="auth-button auth-button--primary" data-testid="create-again">

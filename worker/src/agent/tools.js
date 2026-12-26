@@ -411,6 +411,8 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
           // themselves, so the rule is the helper's, not the format's.)
           checked.outline.scenes.forEach((scene, index) => {
             if (["result", "stats", "steps"].includes(scene.layout) && !(scene.hints?.length)) problems.push(`scene ${index + 1}: a ${scene.layout} scene needs "hints": the file that has its figures or stages (the README, a results file, the code).`);
+            // A code scene about "a key function" lets the builder pick any helper (a text-escaping function). The outline names the file and what it does.
+            if (scene.layout === "code" && !(scene.hints?.length)) problems.push(`scene ${index + 1}: a code scene needs "hints": the one file that holds the code, and its purpose must say what that code does (the core logic the brief is about, not a helper such as escaping, formatting or logging).`);
             if (scene.layout === "picture" && !scene.picture) problems.push(`scene ${index + 1}: a picture scene needs "picture": {"path"} from list_images. If the repository has no suitable image, use another layout.`);
           });
           checked.outline.scenes.forEach((scene, index) => {

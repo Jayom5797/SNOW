@@ -221,7 +221,7 @@ check("It plans a diagram and a picture, result or figures scene", kinds.has("di
     await sleep(600);
     const text = await page.locator('[data-testid="remotion-stage"] .rstage__player').innerText().catch(() => "");
     // A designed scene runs in a sandboxed frame: its words are not in the page text, so the frame itself shows it is drawn.
-    const framed = await page.locator('[data-testid="remotion-stage"] iframe').count().catch(() => 0);
+    const framed = await page.locator('[data-testid="sandboxed-scene"] iframe[title="The designed scene"]').count().catch(() => 0);
     if (text || framed) onStage += 1;
     if (framed) say(`   scene ${i + 1} is a designed scene (sandboxed frame)`);
     if (/Building this scene/.test(text)) placeholders += 1;
@@ -232,7 +232,7 @@ check("It plans a diagram and a picture, result or figures scene", kinds.has("di
   // A scene that could not be built is still a placeholder, and that is the truth; one that is Ready must not be.
   check("Every scene that was built is in the editor, and none that was built is still a placeholder", placeholders === finalStates.filter((state) => state !== "Ready").length, `${placeholders} placeholders, ${finalStates.filter((state) => state !== "Ready").length} not built`);
   if (process.env.DESIGN === "1" && designedCount > 0) {
-    const frames = await page.locator('[data-testid="remotion-stage"] iframe').count().catch(() => 0);
+    const frames = await page.locator('[data-testid="sandboxed-scene"] iframe[title="The designed scene"]').count().catch(() => 0);
     say(`   designed scenes visited: sandbox frames seen on the last scene: ${frames}`);
   }
   check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | ").slice(0, 300));

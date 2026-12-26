@@ -133,6 +133,11 @@ describe("an outline has to come from the repository", () => {
     const w = world(outlineJob());
     const plain = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "result", seconds: scene.seconds, purpose: "Show the ensemble accuracy next to each single model", hints: ["README.md"] } : scene)) };
     expect((await run(w, scripted([READ, ask(["propose_outline", plain]), say("ok")]))).suggestions).toBe(1);
+  });  it("needs a code scene to name the file that holds its code", async () => {
+    const w = world(outlineJob());
+    const loose = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "code", seconds: scene.seconds, purpose: "Highlight a key function or rule from the code." } : scene)) };
+    await run(w, scripted([READ, ask(["propose_outline", loose]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/scene 3: a code scene needs "hints": the one file that holds the code/);
   });  it("needs a picture scene to name its picture", async () => {
     const w = world(outlineJob());
     const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "picture", seconds: scene.seconds, purpose: scene.purpose } : scene)) };
