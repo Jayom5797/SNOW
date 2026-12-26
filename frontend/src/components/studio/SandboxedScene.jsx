@@ -10,6 +10,11 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
   const frameRef = useRef(null);
   const [status, setStatus] = useState({ state: "loading", message: "" });
   const [images, setImages] = useState({});
+  // The scene is only sent once its pictures have been read (or have failed): sent earlier, its code would run with no picture to draw.
+  const [settledFor, setSettledFor] = useState(null);
+  const loaded = settledFor === composition;
+  const loadedRef = useRef(false);
+  loadedRef.current = loaded;
   const latest = useRef({ ms, durationMs, poster });
   latest.current = { ms, durationMs, poster };
 
@@ -23,7 +28,9 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
         return [asset, url ? await pictureAsDataUrl(url) : null];
       }),
     ).then((pairs) => {
-      if (!stale) setImages(Object.fromEntries(pairs.filter(([, url]) => url)));
+      if (stale) return;
+      setImages(Object.fromEntries(pairs.filter(([, url]) => url)));
+      setSettledFor(composition);
     });
     return () => {
       stale = true;
@@ -48,7 +55,7 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
     const onMessage = (event) => {
       if (!isFrameMessage(event, frameRef.current?.contentWindow)) return;
       if (event.data.type === "ready") {
-        send(message);
+        if (loadedRef.current) send(message);
         send({ type: "frame", frame: shownFrame(latest.current) });
         setStatus({ state: "ready", message: "" });
       } else if (event.data.type === "error") setStatus({ state: "failed", message: event.data.message });
@@ -66,8 +73,8 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
 
   // A changed scene or picture goes to a frame that is already running; the playhead goes on every change.
   useEffect(() => {
-    if (status.state === "ready") send(message);
-  }, [message, status.state]);
+    if (status.state === "ready" && loaded) send(message);
+  }, [message, status.state, loaded]);
   useEffect(() => {
     if (status.state === "ready") send({ type: "frame", frame: shownFrame({ ms, durationMs, poster }) });
   }, [ms, durationMs, poster, status.state]);

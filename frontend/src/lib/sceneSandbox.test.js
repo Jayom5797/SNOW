@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { encodeCode } from "../../../shared/code-text.js";
-import { FRAME_CSP, POSTER_AT, SANDBOX_ATTRIBUTE, frameAt, isFrameMessage, pictureAsDataUrl, posterFrame, sceneMessage, shownFrame } from "./sceneSandbox.js";
+import { BLANK_PICTURE, FRAME_CSP, POSTER_AT, SANDBOX_ATTRIBUTE, frameAt, isFrameMessage, pictureAsDataUrl, posterFrame, sceneMessage, shownFrame } from "./sceneSandbox.js";
 
 const composition = { source: encodeCode("s"), js: encodeCode("exports.Scene = 1;"), facts: { name: "Glioma" }, pictures: { picture: { asset: "5b1f0d6e-0000-4000-8000-0000000000aa", aspect: 0.8 } } };
 
@@ -43,10 +43,14 @@ describe("sceneMessage", () => {
   it("never passes an address that is not a data address, so the frame cannot be sent to load one", () => {
     for (const url of ["https://evil.example/x.png", "blob:abc", "javascript:alert(1)", "//evil.example/x.png", undefined]) {
       const message = sceneMessage({ composition, pictures: { "5b1f0d6e-0000-4000-8000-0000000000aa": url }, durationMs: 8000 });
-      expect(message.scene.images).toEqual({});
+      expect(message.scene.images).toEqual({ picture: { url: BLANK_PICTURE, aspect: 0.8 } });
     }
   });
-  it("gives the frame the code as text, decoded from the stored base64", () => {
+  it("gives a picture that is still loading a blank stand-in, so the scene's code never reads a missing entry", () => {
+    const message = sceneMessage({ composition, pictures: {}, durationMs: 4000 });
+    expect(message.scene.images.picture).toEqual({ url: BLANK_PICTURE, aspect: 0.8 });
+    expect(BLANK_PICTURE.startsWith("data:image/")).toBe(true);
+  });  it("gives the frame the code as text, decoded from the stored base64", () => {
     const message = sceneMessage({ composition, pictures: {}, durationMs: 4000 });
     expect(message.scene.js).toBe("exports.Scene = 1;");
   });
