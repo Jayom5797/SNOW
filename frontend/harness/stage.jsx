@@ -8,6 +8,7 @@ import "../src/styles/app.css";
 import RemotionStage from "../src/components/studio/RemotionStage.jsx";
 import { BlockFields, HeatFields } from "../src/components/studio/BlockFields.jsx";
 import { moveNode } from "../src/lib/diagram.js";
+import { proposalToDiagram } from "../src/lib/proposal.js";
 import CODE_SCENE from "./code-scene.json";
 import { moveLayer, resizeLayer, setLayerHeat, updateBlock } from "../src/lib/layers.js";
 
@@ -33,6 +34,14 @@ const DIAGRAM = {
   ],
   edges: [{ key: "e1", from: "n1", to: "n2" }, { key: "e2", from: "n2", to: "n3" }],
 };
+// ?wrap=1 draws a long chain that wraps into rows (the architecture of a real repository), to look at the arrows between rows.
+const NAMES = ["Presentation Layer", "API Gateway", "Inference Service", "Quality Gate", "Model Cache", "Brain MRI Module", "Chest X-ray Module", "Meta-Learner", "Uncertainty Layer", "Explainability", "Evidence Layer", "Report Assembly", "Artifact Store"];
+const ref = [{ path: "backend/app.py", start_line: 1, end_line: 3 }];
+const WRAPPED = proposalToDiagram({
+  name: "Architecture",
+  nodes: NAMES.map((label, i) => ({ id: `n${i}`, label, references: ref })),
+  edges: [[0, 1], [1, 2], [2, 3], [3, 4], [4, 5], [4, 6], [5, 7], [6, 7], [7, 8], [8, 9], [9, 10], [10, 11], [11, 12]].map(([from, to]) => ({ from: `n${from}`, to: `n${to}` })),
+});
 // ?only=diagram keeps one small heading, so nothing lies over the diagram and its boxes can be dragged.
 const ONLY_DIAGRAM = new URLSearchParams(window.location.search).get("only") === "diagram";
 if (ONLY_DIAGRAM) SCENE.layers = SCENE.layers.slice(0, 1).map((layer) => ({ ...layer, w: 3000, size: "small" }));
@@ -52,7 +61,7 @@ function makePicture() {
 
 function Harness() {
   const [scene, setScene] = useState(new URLSearchParams(window.location.search).get("scene") === "code" ? CODE_SCENE : SCENE);
-  const [diagram, setDiagram] = useState(DIAGRAM);
+  const [diagram, setDiagram] = useState(new URLSearchParams(window.location.search).get("wrap") === "1" ? WRAPPED.content : DIAGRAM);
   const [selected, setSelected] = useState(null);
   const [playing, setPlaying] = useState(false);
   const [ms, setMs] = useState(0);

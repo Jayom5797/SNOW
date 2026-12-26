@@ -7,6 +7,8 @@ import * as ecrAssets from "aws-cdk-lib/aws-ecr-assets";
 import * as iam from "aws-cdk-lib/aws-iam";
 import * as lambda from "aws-cdk-lib/aws-lambda";
 import * as destinations from "aws-cdk-lib/aws-lambda-destinations";
+import * as events from "aws-cdk-lib/aws-events";
+import * as targets from "aws-cdk-lib/aws-events-targets";
 import * as logs from "aws-cdk-lib/aws-logs";
 import * as s3 from "aws-cdk-lib/aws-s3";
 import * as s3n from "aws-cdk-lib/aws-s3-notifications";
@@ -59,6 +61,8 @@ export class WorkerStack extends Stack {
         { id: "expire-export-job-files", prefix: "export-jobs/", expiration: Duration.days(7) },
         // Preview holds test imports only. Production keeps imported code for as long as the owner does.
         ...(props.disposable ? [{ id: "expire-preview-snapshots", prefix: "snapshots/", expiration: Duration.days(30) }] : []),
+        // A finished video can be made again from the tour, so the files are not kept for ever.
+        { id: "expire-exports", prefix: "exports/", expiration: Duration.days(14) },
         { id: "abort-stale-uploads", abortIncompleteMultipartUploadAfter: Duration.days(1) },
       ],
     });
@@ -94,6 +98,12 @@ export class WorkerStack extends Stack {
       onFailure: new destinations.SnsDestination(alerts),
     });
     bucket.grantReadWrite(worker);
+    // Once a day the worker deletes recordings, voices and pictures whose rows are gone (a deleted tour or account): worker/src/cleanup.js.
+    new events.Rule(this, "DailyCleanup", {
+      description: "Delete stored files that no longer belong to a tour or an account",
+      schedule: events.Schedule.rate(Duration.days(1)),
+      targets: [new targets.LambdaFunction(worker, { event: events.RuleTargetInput.fromObject({ cleanup: true }), retryAttempts: 0 })],
+    });
     // Signing a Data API call as service_role needs this permission, on this backend only.
     worker.addToRolePolicy(
       new iam.PolicyStatement({ actions: ["amplifygen3:Connect"], resources: [props.backendBranchArn] }),

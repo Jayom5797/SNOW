@@ -4,6 +4,7 @@
 // input are read from the database row, which only the signed-in owner could create.
 // The one exception is {"type":"ping"}, a health check that touches nothing but a count.
 import { GetObjectCommand, S3Client } from "@aws-sdk/client-s3";
+import { cleanOrphans } from "./cleanup.js";
 import { createDataClient } from "./data.js";
 import { processJob } from "./process-job.js";
 import { createStorage } from "./storage.js";
@@ -26,6 +27,13 @@ async function isPing(bucket, key) {
 }
 
 export async function handler(event) {
+  // The daily schedule (infra/lib/worker-stack.ts) calls the worker with { cleanup: true }: files that belong to nothing are deleted.
+  // { cleanup: true, dryRun: true } only counts them.
+  if (event?.cleanup === true) {
+    const result = await cleanOrphans({ client: createDataClient(), s3, bucket: process.env.BUCKET_NAME, dryRun: event.dryRun === true });
+    console.log(JSON.stringify({ message: "Clean-up finished", dryRun: event.dryRun === true, ...result }));
+    return result;
+  }
   const client = createDataClient();
   const storage = createStorage({ bucket: process.env.BUCKET_NAME, region: process.env.AWS_REGION });
   const bedrock = createBedrock({ region: process.env.AWS_REGION });

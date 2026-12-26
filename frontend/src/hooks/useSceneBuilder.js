@@ -3,7 +3,7 @@ import { apiFetch } from "../lib/api.js";
 import { backend } from "../lib/backend.js";
 import { summarize } from "../lib/outline.js";
 import { startSceneBuild, readBuilds } from "../lib/sceneBuildRunner.js";
-import { BUILD_AT_ONCE, applyBuiltScene, classifyRun, nextToStart } from "../lib/sceneBuilds.js";
+import { BUILD_AT_ONCE, applyBuiltScene, classifyRun, nextToStart, shouldRetryOnce } from "../lib/sceneBuilds.js";
 
 const POLL_MS = 2500;
 const STORE = "snow.create.";
@@ -36,7 +36,7 @@ export default function useSceneBuilder({ key, tourId, outline, brief, repositor
   const count = outline.scenes.length;
   const [state, setState] = useState(() => {
     const saved = read(key);
-    return { jobs: saved?.jobs ?? {}, done: saved?.done ?? {}, failed: saved?.failed ?? {}, notes: saved?.notes ?? {} };
+    return { jobs: saved?.jobs ?? {}, done: saved?.done ?? {}, failed: saved?.failed ?? {}, notes: saved?.notes ?? {}, retried: saved?.retried ?? {} };
   });
   const [live, setLive] = useState({}); // index -> { status, message } from the runs
   const placing = useRef(new Set());
@@ -81,7 +81,20 @@ export default function useSceneBuilder({ key, tourId, outline, brief, repositor
                 update((now) => (result.ok ? { ...now, done: { ...now.done, [index]: true }, notes: result.warning ? { ...now.notes, [index]: result.warning } : now.notes } : { ...now, failed: { ...now.failed, [index]: result.message } }));
               });
             } else if (item.status === "failed") {
-              update((now) => (now.failed[index] ? now : { ...now, failed: { ...now.failed, [index]: item.message } }));
+              if (shouldRetryOnce(latest.current.retried, index) && !latest.current.failed[index]) {
+                // The first failure: start a new run for this scene by itself.
+                update((now) => {
+                  if (!shouldRetryOnce(now.retried, index)) return now;
+                  const { [index]: _job, ...jobs } = now.jobs;
+                  return { ...now, jobs, retried: { ...(now.retried ?? {}), [index]: true } };
+                });
+                setLive((previous) => {
+                  const { [index]: _gone, ...rest } = previous;
+                  return rest;
+                });
+              } else {
+                update((now) => (now.failed[index] ? now : { ...now, failed: { ...now.failed, [index]: item.message } }));
+              }
             }
           }
         }

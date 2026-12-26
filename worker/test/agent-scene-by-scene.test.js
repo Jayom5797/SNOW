@@ -15,16 +15,16 @@ const FILES = {
 };
 const language = (path) => (path.endsWith(".png") ? "image" : path.endsWith(".md") ? "markdown" : "python");
 
-function world(input, { jobStatus = "running" } = {}) {
+function world(input, { jobStatus = "running", files: FILES_IN = FILES } = {}) {
   const data = createFakeData({
     repositories: [{ id: REPO, owner_id: OWNER, github_owner: "acme", github_name: "neuro" }],
     snapshots: [{ id: "snap-1", repository_id: REPO, owner_id: OWNER, status: "ready", completed_at: "2026-01-01", file_count: 3 }],
-    snapshot_files: Object.keys(FILES).map((path, i) => ({ id: i + 1, snapshot_id: "snap-1", path, language: language(path), support_level: "file", line_count: 4, size_bytes: 10 })),
+    snapshot_files: Object.keys(FILES_IN).map((path, i) => ({ id: i + 1, snapshot_id: "snap-1", path, language: language(path), support_level: "file", line_count: 4, size_bytes: 10 })),
     symbols: [],
     symbol_edges: [],
     jobs: [{ id: "job-1", owner_id: OWNER, status: jobStatus }],
   });
-  const storage = { get: async (key) => { const found = FILES[key.replace("snapshots/snap-1/", "")]; if (found === undefined) throw new Error("no such object"); return Buffer.from(found); } };
+  const storage = { get: async (key) => { const found = FILES_IN[key.replace("snapshots/snap-1/", "")]; if (found === undefined) throw new Error("no such object"); return Buffer.from(found); } };
   const job = { id: "job-1", owner_id: OWNER, type: "run_agent", input: { agent: "tour_builder", repository_id: REPO, ...input } };
   return { data, storage, job, report: async () => {} };
 }
@@ -312,7 +312,40 @@ describe("an outline says what it left out", () => {
     await run(w, scripted([READ, ask(["propose_outline", OUTLINE]), say("ok")]));
     expect(w.data.tables.agent_suggestions[0].proposal.left_out).toBeUndefined();
   });
-});describe("an outline picks pictures by looking at them", () => {
+});describe("an outline shows the figures a repository states", () => {
+  const RICH = { ...FILES, "README.md": "# NeuroSight\nThe brain ensemble reaches 96.75% accuracy.\nThe chest module reaches 82.00% accuracy.\nCalibration error fell from 4.10% to 1.20%.\n" + "NeuroSight is a research prototype for medical image decision support. It reads a scan, answers with a calibrated confidence, and explains where it looked. ".repeat(3) };
+  const job = () => ({ goal: BRIEF, mode: "outline" });
+  const FIGURES = ask(["list_figures", {}]);
+  it("lists the figures with their file and line", async () => {
+    const w = world(job(), { files: RICH });
+    await run(w, scripted([READ, FIGURES, say("ok")]));
+    const output = w.data.tables.agent_steps.find((step) => step.tool === "list_figures").output;
+    expect(output).toMatch(/README.md line 2: .*96.75%/);
+    expect(output).toMatch(/README.md line 3: .*82.00%/);
+  });
+  it("says so when no document states a figure", async () => {
+    const w = world(job(), { files: { ...FILES, "README.md": FILES["README.md"].replace(/\d+(\.\d+)?%/g, "high") } });
+    await run(w, scripted([READ, FIGURES, say("ok")]));
+    expect(w.data.tables.agent_steps.find((step) => step.tool === "list_figures").output).toMatch(/No document of this repository states a figure/);
+  });
+  it("sends back an outline with no figures scene when the repository states three or more figures", async () => {
+    const w = world(job(), { files: RICH });
+    const noFigures = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "picture", seconds: scene.seconds, purpose: "A sample glioma scan from the demo data", picture: scene.picture } : scene)) };
+    const result = await run(w, scripted([READ, ask(["propose_outline", noFigures]), ask(["propose_outline", OUTLINE]), say("ok")]));
+    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/the repository states figures \(96.75% \(README.md line 2\)/);
+    expect(result.suggestions).toBe(1);
+  });
+  it("accepts an outline with a stats scene, and one for a repository that states few figures", async () => {
+    const w = world(job(), { files: RICH });
+    const stats = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "stats", seconds: scene.seconds, purpose: "Two headline accuracies of the modules", hints: ["README.md"] } : scene)) };
+    expect((await run(w, scripted([READ, ask(["propose_outline", stats]), say("ok")]))).suggestions).toBe(1);
+    const few = world(job());
+    const plain = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "picture", seconds: scene.seconds, purpose: "A sample glioma scan from the demo data", picture: scene.picture } : scene)) };
+    expect((await run(few, scripted([READ, ask(["propose_outline", plain]), say("ok")]))).suggestions).toBe(1);
+  });
+});
+
+describe("an outline picks pictures by looking at them", () => {
   it("is sent back when it names a picture it has not looked at", async () => {
     const w = world({ goal: BRIEF, mode: "outline" });
     const result = await run(w, scripted([READ_ONLY, ask(["propose_outline", OUTLINE]), ask(["view_image", { path: "data/glioma.png" }]), ask(["propose_outline", OUTLINE]), say("ok")]));

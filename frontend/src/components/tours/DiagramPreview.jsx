@@ -1,6 +1,7 @@
 import { Background, ReactFlow } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import { useMemo } from "react";
+import { edgeHandles } from "../../lib/diagram.js";
 import { flowNode, nodeTypes } from "./CodeNode.jsx";
 
 // A read-only picture of a diagram, for showing it next to a recording. It can't be dragged or
@@ -15,7 +16,10 @@ export default function DiagramPreview({ diagram, label = "Diagram", highlight =
     [diagram, lit],
   );
   const edges = useMemo(
-    () => (diagram?.edges ?? []).map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" }, className: lit ? (lit.edges.includes(edge.key) ? "edge-on" : "edge-dim") : undefined, animated: Boolean(lit?.edges.includes(edge.key)) })),
+    () => {
+      const at = new Map((diagram?.nodes ?? []).map((node) => [node.key, node]));
+      return (diagram?.edges ?? []).map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" }, className: lit ? (lit.edges.includes(edge.key) ? "edge-on" : "edge-dim") : undefined, animated: Boolean(lit?.edges.includes(edge.key)), ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
+    },
     [diagram, lit],
   );
   if (!diagram || nodes.length === 0) {

@@ -58,7 +58,7 @@ function Heading({ level = "h2", ...props }) {
   const Tag = level === "h1" ? "h1" : level === "h3" ? "h3" : "h2";
   return <Tag {...props} />;
 }
-export default function TourPlayer({ title, headingLevel = "h2", tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, autoPlay = false, playSignal = 0, onFinished = null, transition = null, captionStyle = "plain", feedback = null, pins = [], chapters = true, backHref = null, editHref = null }) {
+export default function TourPlayer({ title, headingLevel = "h2", tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, autoPlay = false, playSignal = 0, onFinished = null, transition = null, captionStyle = "plain", feedback = null, pins = [], chapters = true, backHref = null, editHref = null, onWatch = null }) {
   const single = !chapters && !renderMode;
   // The sections inside the player sit one level under its title, so the page's headings never skip a level.
   const sectionLevel = headingLevel === "h1" ? "h2" : "h3";
@@ -326,6 +326,18 @@ export default function TourPlayer({ title, headingLevel = "h2", tourKey = "tour
   const heard = Math.max(clock.ms - from - (clock.skipped ?? 0), 0);
   const hasMedia = media.status === "ready";
   const overall = (layout.offsets[index] ?? 0) + heard;
+  // The page may want to know how far the viewer got (the public page counts views without identifying anyone). It is told when playing
+  // starts or stops, and once a second while it plays.
+  const watching = useRef({ playing: false, overall: 0, total: 0 });
+  watching.current = { playing: Boolean(clock.playing), overall, total: layout.total };
+  useEffect(() => {
+    if (onWatch) onWatch(watching.current);
+  }, [onWatch, clock.playing]);
+  useEffect(() => {
+    if (!onWatch) return undefined;
+    const timer = setInterval(() => onWatch(watching.current), 1000);
+    return () => clearInterval(timer);
+  }, [onWatch]);
   const allMarkers = single ? scenes.flatMap((item, i) => markersFor(pins, item.key, layout.lengths[i]).map((marker) => ({ ...marker, percent: ((layout.offsets[i] + marker.atMs) / Math.max(layout.total, 1)) * 100 }))) : markersFor(pins, scene.key, total);
 
   const inspectorPanel = inspector.open ? (

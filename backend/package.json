@@ -1,5 +1,5 @@
 {
-  "name": "@codetrail/backend",
+  "name": "@snow/backend",
   "version": "0.1.0",
   "private": true,
   "type": "module",

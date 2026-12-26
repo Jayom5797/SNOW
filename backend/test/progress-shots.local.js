@@ -41,7 +41,7 @@ try {
   userId = (data.user ?? data).id;
 
   const context = await browser.newContext({ viewport: { width: 1024, height: 700 } });
-  await context.addInitScript(() => window.localStorage.setItem("codetrail.onboarding", JSON.stringify({ status: "dismissed" })));
+  await context.addInitScript(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed" })));
   const page = await context.newPage();
   page.on("console", (message) => { if (message.type() === "error" && !/Failed to load resource|favicon/.test(message.text())) consoleErrors.push(message.text()); });
   page.on("pageerror", (error) => consoleErrors.push(String(error)));

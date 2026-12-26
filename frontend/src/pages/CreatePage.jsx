@@ -3,6 +3,7 @@ import { Link, useNavigate, useParams } from "react-router-dom";
 import { checkOutline } from "../../../shared/storyboard.js";
 import { TOUR_LIMITS, validateTour } from "../../../shared/tour-schema.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
+import ModeChoice from "../components/make/ModeChoice.jsx";
 import AgentProgress from "../components/agents/AgentProgress.jsx";
 import BuildBoard from "../components/create/BuildBoard.jsx";
 import OutlineEditor from "../components/create/OutlineEditor.jsx";
@@ -272,7 +273,14 @@ export default function CreatePage() {
       {() => (
         <>
           <PageTrail items={[{ label: "Create a video", to: "/create" }, ...(jobId ? [{ label: saved?.tourId ? "Build" : "Scenes" }] : [])]} fallback={{ to: "/dashboard", label: "Back to the dashboard" }} />
-          {jobId ? <RunStep jobId={jobId} /> : <BriefStep />}
+          {jobId ? (
+            <RunStep jobId={jobId} />
+          ) : (
+            <>
+              <ModeChoice current="create" />
+              <BriefStep />
+            </>
+          )}
         </>
       )}
     </AccountLayout>

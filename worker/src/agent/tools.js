@@ -7,6 +7,7 @@ import { buildOverview } from "./overview.js";
 import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, outlinePictureProblems, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
 import { LAYER_CARD_LIMITS } from "../../../shared/tour-schema.js";
 import { focusAfterDocstring } from "../../../shared/code-focus.js";
+import { countFigures, figuresIn, isDocument } from "../../../shared/figures.js";
 
 export const LIMITS = { maxListed: 300, maxLines: 150, minLines: 60, maxSymbols: 30, maxLinks: 20, maxProposals: 3, minNodes: 2, maxNodes: 12, maxNodeReferences: 3, maxImageViews: 6, maxViewBytes: 3.5 * 1024 * 1024 };
 
@@ -248,7 +249,33 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
     let listedImages = false;
     const looked = new Set();
     const imageRows = () => fileRows.filter((row) => row.language === "image");
+    // The figures the repository states about itself, read from its documents once. The outline uses them to plan a scene that shows them.
+    let figureFindings = null;
+    const scanFigures = async () => {
+      if (figureFindings) return figureFindings;
+      figureFindings = [];
+      const documents = fileRows.filter((row) => row.language !== "image" && isDocument(row.path) && (row.size_bytes ?? 0) <= 1024 * 1024).slice(0, 30);
+      for (const row of documents) {
+        if (figureFindings.length >= 40) break;
+        try {
+          figureFindings.push(...figuresIn(row.path, await loadLines(row.path), { max: 12 }));
+        } catch {
+          // A document that cannot be read is skipped, like any other.
+        }
+      }
+      return figureFindings.slice(0, 40);
+    };
     tools.splice(tools.findIndex((tool) => tool.name === "propose_diagram"), 0,
+      {
+        name: "list_figures",
+        description: "List the figures the repository's documents state about itself (accuracy, error rates, sizes, speeds), each with its file and line. Call it once before you plan result, stats or steps scenes: those scenes can only show figures that are really written here.",
+        schema: obj({}),
+        run: async () => {
+          const found = await scanFigures();
+          if (found.length === 0) return "No document of this repository states a figure (no percentages or measured values in the README or the docs).";
+          return found.map((item) => `${item.path} line ${item.line}: ${item.text}`).join("\n");
+        },
+      },
       {
         name: "list_images",
         description: "List the pictures in the repository (logos, screenshots, diagrams) with their size. Use view_image to look at one.",
@@ -402,6 +429,14 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
             if (seen.has(scene.picture.path)) problems.push(`scene ${index + 1} uses the same picture as scene ${seen.get(scene.picture.path) + 1} ("${scene.picture.path}"). Give each scene its own picture, or none.`);
             else seen.set(scene.picture.path, index);
           });
+        }
+        // A repository that states figures should have a scene that shows them, not an outline of pictures and diagrams only.
+        if (checked.ok && !checked.outline.scenes.some((scene) => ["result", "stats", "steps"].includes(scene.layout))) {
+          const found = await scanFigures();
+          if (countFigures(found) >= 3) {
+            const sample = found.slice(0, 3).map((item) => `${item.figures[0]} (${item.path} line ${item.line})`).join(", ");
+            problems.push(`the repository states figures (${sample}) but no scene shows them. Add a "stats" scene (two to four headline figures) or a "result" scene, with "hints" naming the file that has them.`);
+          }
         }
         // The helper's own rule (the creator may change this later): open with a title scene and close with an end scene.
         if (checked.ok) {

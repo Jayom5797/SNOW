@@ -10,7 +10,7 @@ import PageTrail from "../components/nav/PageTrail.jsx";
 import ReferencePicker from "../components/tours/ReferencePicker.jsx";
 import UndoRedo from "../components/tours/UndoRedo.jsx";
 import useDiagram from "../hooks/useDiagram.js";
-import { addEdge, addNode, addReference, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode } from "../lib/diagram.js";
+import { addEdge, addNode, edgeHandles, addReference, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode } from "../lib/diagram.js";
 import { loadAllFiles } from "./RepositoryPage.jsx";
 
 function useSnapshotFiles(snapshotId) {
@@ -218,7 +218,11 @@ function DiagramEditor({ diagramId }) {
     setFlowNodes(content.nodes.map((node) => flowNode(node, { selected: node.key === selected }, true)));
   }, [content, selected]);
   const flowEdges = useMemo(
-    () => (content ? content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" } })) : []),
+    () => {
+      if (!content) return [];
+      const at = new Map(content.nodes.map((node) => [node.key, node]));
+      return content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" }, ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
+    },
     [content],
   );
 

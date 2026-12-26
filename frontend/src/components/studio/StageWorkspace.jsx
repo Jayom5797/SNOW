@@ -6,7 +6,7 @@ import { diagramAddress, stripReturn } from "../../lib/nav.js";
 import { TOUR_LIMITS } from "../../../../shared/tour-schema.js";
 import useDiagram from "../../hooks/useDiagram.js";
 import { activeWordIndex, wordsOfSegment } from "../../lib/captions.js";
-import { addEdge, addNodeAt, addNodeFrom, addReference, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode, tidyDiagram } from "../../lib/diagram.js";
+import { addEdge, addNodeAt, edgeHandles, addNodeFrom, addReference, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode, tidyDiagram } from "../../lib/diagram.js";
 import { flowNode, nodeTypes } from "../tours/CodeNode.jsx";
 import { createDiagram, duplicateDiagram } from "../../lib/diagramLibrary.js";
 import { backend } from "../../lib/backend.js";
@@ -189,7 +189,11 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     return () => observer.disconnect();
   }, [flow, editing, Boolean(content)]);
   const flowEdges = useMemo(
-    () => (content ? content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, selected: selected?.kind === "edge" && selected.key === edge.key, markerEnd: { type: "arrowclosed" }, className: classFor(edge.key, "edge"), animated: Boolean(lit?.edges.includes(edge.key)) })) : []),
+    () => {
+      if (!content) return [];
+      const at = new Map(content.nodes.map((node) => [node.key, node]));
+      return content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, selected: selected?.kind === "edge" && selected.key === edge.key, markerEnd: { type: "arrowclosed" }, className: classFor(edge.key, "edge"), animated: Boolean(lit?.edges.includes(edge.key)), ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
+    },
     [content, selected, lit],
   );
   // A node that was just added gets its name selected, ready to type over.

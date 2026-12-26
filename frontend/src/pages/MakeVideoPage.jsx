@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AI_VOICES, DEFAULT_VOICE } from "../../../shared/voices.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
+import ModeChoice from "../components/make/ModeChoice.jsx";
 import AgentProgress from "../components/agents/AgentProgress.jsx";
 import StoryboardSuggestion from "../components/agents/StoryboardSuggestion.jsx";
 import { Beam, Bot } from "../components/fx/fx.jsx";
@@ -522,7 +523,16 @@ export default function MakeVideoPage() {
   const { jobId } = useParams();
   return (
     <AccountLayout title="Make a video" intro="Say what the video is for. A helper plans it from your code and writes the words. You review the plan, record your voice, and share it.">
-      {() => (jobId ? <RunFlow jobId={jobId} /> : <StartForm />)}
+      {() =>
+        jobId ? (
+          <RunFlow jobId={jobId} />
+        ) : (
+          <>
+            {new URLSearchParams(window.location.search).get("first") === "1" ? null : <ModeChoice current="make" />}
+            <StartForm />
+          </>
+        )
+      }
     </AccountLayout>
   );
 }

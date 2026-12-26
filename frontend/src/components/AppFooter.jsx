@@ -6,6 +6,7 @@ export default function AppFooter() {
       <p className="app-footer__name">SNOW</p>
       <nav aria-label="Footer">
         <Link to="/help">Help</Link>
+      <Link to="/privacy">Privacy</Link>
         <Link to={{ pathname: "/", hash: "#docs" }}>Docs</Link>
         <Link to="/health">System health</Link>
         <a href="https://github.com/Utsav-Singh-35/SNOW" target="_blank" rel="noreferrer">

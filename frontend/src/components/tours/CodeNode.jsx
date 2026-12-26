@@ -17,6 +17,13 @@ export default function CodeNode({ data }) {
   return (
     <div className="code-node" data-has-code={references.length > 0 ? "true" : "false"}>
       <Handle type="target" position={Position.Left} />
+      {/* The four extra handles carry the arrows that wrap to the next row (lib/diagram.js, edgeHandles). They are not for dragging. */}
+      <Handle id="in-top" type="target" position={Position.Top} isConnectable={false} className="code-node__spare" />
+      <Handle id="in-bottom" type="target" position={Position.Bottom} isConnectable={false} className="code-node__spare" />
+      <Handle id="out-top" type="source" position={Position.Top} isConnectable={false} className="code-node__spare" />
+      <Handle id="out-bottom" type="source" position={Position.Bottom} isConnectable={false} className="code-node__spare" />
+      <Handle id="in-right" type="target" position={Position.Right} isConnectable={false} className="code-node__spare" />
+      <Handle id="out-left" type="source" position={Position.Left} isConnectable={false} className="code-node__spare" />
       <span className="code-node__label">{data.label}</span>
       {references.length > 0 ? (
         <span className="code-node__code" title={references.map(referenceText).join(", ")}>

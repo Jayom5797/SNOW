@@ -2,7 +2,7 @@ import React, { useMemo } from "react";
 import { COLORS, FONT, MONO } from "./theme";
 import { useColors } from "./palette";
 import type { Diagram, DiagramNode, Highlight } from "./types";
-import { activeHighlight } from "./viewer";
+import { activeHighlight, arrowBetween } from "./viewer";
 import { useEditing } from "./editing";
 
 // The tour's diagram, as a still-life of boxes and arrows. It follows the viewer's rules (frontend/src/components/tours/CodeNode.jsx):
@@ -121,19 +121,15 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, w
           const to = boxes.get(edge.to);
           if (!from || !to) return null;
           const lit = litness(highlights, ms, (h) => h.edges, edge.key);
-          const x1 = from.x + from.w;
-          const y1 = from.y + from.h / 2;
-          const x2 = to.x;
-          const y2 = to.y + to.h / 2;
-          const bend = Math.max(Math.abs(x2 - x1) * 0.5, 30);
+          const arrow = arrowBetween(from, to) as { d: string; mid: { x: number; y: number } };
           const born = intro ? clamp01((ms - ((delays.get(edge.from) ?? 0) + NODE_IN_MS * 0.6)) / EDGE_IN_MS) : 1;
           const drawn = 1 - Math.pow(1 - born, 3);
           const hot = lit > 0.95 && highlights.length > 0 && !!activeHighlight(highlights, ms) && (activeHighlight(highlights, ms) as Highlight).edges.includes(edge.key);
           return (
             <g key={edge.key} opacity={lit * (born > 0 ? 1 : 0)}>
-              <path d={`M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`} fill="none" pathLength={1} strokeDasharray={born < 1 ? "1 1" : undefined} strokeDashoffset={born < 1 ? 1 - drawn : undefined} stroke={hot ? c.flame : COLORS.muted} strokeWidth={hot ? 2 : 1.4} markerEnd={born >= 1 ? (hot ? "url(#arrow-lit)" : "url(#arrow)") : undefined} />
+              <path d={arrow.d} fill="none" pathLength={1} strokeDasharray={born < 1 ? "1 1" : undefined} strokeDashoffset={born < 1 ? 1 - drawn : undefined} stroke={hot ? c.flame : COLORS.muted} strokeWidth={hot ? 2 : 1.4} markerEnd={born >= 1 ? (hot ? "url(#arrow-lit)" : "url(#arrow)") : undefined} />
               {edge.label && born >= 1 ? (
-                <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 6} fill={COLORS.muted} fontSize={11} textAnchor="middle" style={{ paintOrder: "stroke", stroke: COLORS.ink, strokeWidth: 4 }}>
+                <text x={arrow.mid.x} y={arrow.mid.y - 6} fill={COLORS.muted} fontSize={11} textAnchor="middle" style={{ paintOrder: "stroke", stroke: COLORS.ink, strokeWidth: 4 }}>
                   {edge.label}
                 </text>
               ) : null}

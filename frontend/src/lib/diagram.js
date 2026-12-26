@@ -199,3 +199,51 @@ export function tidyDiagram(diagram) {
   }
   return { ...diagram, nodes: nodes.map((node) => ({ ...node, ...place.get(node.key) })) };
 }
+// Where an arrow leaves a box and where it arrives. Most arrows run from the right side of a box to the left side of the next one. A long
+// chain wraps into rows that run back and forth (the second row runs right to left), so an arrow to a box in the next column of the
+// same row runs sideways in either direction, and an arrow to another row leaves the bottom and arrives at the top (or the other way
+// round when the target is above). A curve from a right side to a left side across the diagram would loop over everything.
+export const SIDE_REACH = 200; // how far apart (left edge to left edge) two boxes have to be for an arrow to run sideways
+const SAME_ROW = 120; // how much higher or lower a box may be and still count as in the same row
+
+/** "right", "left", "down" or "up": the way the arrow from a box at (x, y) to another at (x, y) runs. Positions are top left corners. */
+export function routeOf(from, to, reach = SIDE_REACH) {
+  const dx = to.x - from.x;
+  const dy = to.y - from.y;
+  if (dx >= reach) return "right";
+  if (dx <= -reach && Math.abs(dy) < SAME_ROW) return "left";
+  return dy >= 0 ? "down" : "up";
+}
+
+/** True when the arrow runs to the right (kept for callers that only ask that). */
+export const runsSideways = (from, to, reach = SIDE_REACH) => routeOf(from, to, reach) === "right";
+
+const HANDLES = {
+  right: {},
+  left: { sourceHandle: "out-left", targetHandle: "in-right" },
+  down: { sourceHandle: "out-bottom", targetHandle: "in-top" },
+  up: { sourceHandle: "out-top", targetHandle: "in-bottom" },
+};
+/** The handle ids of a React Flow edge between two nodes. An arrow to the right uses the default handles (no ids). */
+export const edgeHandles = (from, to) => HANDLES[routeOf(from, to)];
+
+/** The same decision for drawn boxes ({x, y, w, h}): the path of the arrow, and the middle of it for a label. */
+export function arrowBetween(from, to) {
+  const direction = routeOf(from, to);
+  if (direction === "right" || direction === "left") {
+    const right = direction === "right";
+    const x1 = right ? from.x + from.w : from.x;
+    const y1 = from.y + from.h / 2;
+    const x2 = right ? to.x : to.x + to.w;
+    const y2 = to.y + to.h / 2;
+    const bend = Math.max(Math.abs(x2 - x1) * 0.5, 30) * (right ? 1 : -1);
+    return { d: `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`, mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, direction };
+  }
+  const down = direction === "down";
+  const x1 = from.x + from.w / 2;
+  const y1 = down ? from.y + from.h : from.y;
+  const x2 = to.x + to.w / 2;
+  const y2 = down ? to.y : to.y + to.h;
+  const bend = Math.max(Math.abs(y2 - y1) * 0.5, 30) * (down ? 1 : -1);
+  return { d: `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`, mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, direction };
+}

@@ -8,8 +8,8 @@ Each entry says what was run, what was seen, and what was not tested.
 
 | Backend | `/health` | Signed read | Result |
 |---|---|---|---|
-| Preview, branch `utsav` (`utsav-go74--codetrail`) | 200 | HTTP 200, count 0 | works, first call 4.1 s |
-| Production (`prod--codetrail`) | 200 | HTTP 200, count 0 | works, first call 3.1 s |
+| Preview, branch `utsav` (`utsav-go74--snow`) | 200 | HTTP 200, count 0 | works, first call 4.1 s |
+| Production (`prod--snow`) | 200 | HTTP 200, count 0 | works, first call 3.1 s |
 
 **Also confirmed:** the migration ran on both backends, because the `repositories` table exists on each.
 
@@ -19,7 +19,7 @@ Each entry says what was run, what was seen, and what was not tested.
 - The Lambda's execution role therefore needs `amplifygen3:Connect`, scoped to the backend it calls.
 - The Express app on Amplify gets `amplifygen3:Connect` through its deployment session policy in the default `scoped` mode. Switching to `full` role permissions is not needed.
 
-**Confirmed from a real Lambda (task 3.1, 2026-12-08):** the preview worker Lambda, whose role has only `amplifygen3:Connect` on `arn:aws:amplifygen3:us-east-1:025066242516:app/codetrail/environment/preview/branch/utsav`, made a signed Data API read and got 0 rows in 1.6 s. So the branch ARN works as the resource, and no wider permission is needed.
+**Confirmed from a real Lambda (task 3.1, 2026-12-08):** the preview worker Lambda, whose role has only `amplifygen3:Connect` on `arn:aws:amplifygen3:us-east-1:025066242516:app/snow/environment/preview/branch/utsav`, made a signed Data API read and got 0 rows in 1.6 s. So the branch ARN works as the resource, and no wider permission is needed.
 
 **Design effect:** the first request after idle took 3 to 4 seconds. Data API limits are 3 seconds for anonymous and 8 seconds for signed-in requests, so the first read after a quiet period can time out. The UI needs a retry on its first load, and the worker should retry its first call.
 

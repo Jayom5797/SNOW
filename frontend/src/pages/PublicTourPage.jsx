@@ -4,6 +4,7 @@ import PageShell from "../components/PageShell.jsx";
 import TourPlayer from "../components/tours/TourPlayer.jsx";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
 import { usePinSender } from "../hooks/useFeedback.js";
+import useViewCounts from "../hooks/useViewCounts.js";
 import usePublishedTour from "../hooks/usePublishedTour.js";
 import { formatDate } from "../lib/account.js";
 
@@ -13,6 +14,8 @@ export default function PublicTourPage() {
   const { slug } = useParams();
   const tour = usePublishedTour(slug);
   const feedback = usePinSender(slug, tour.published?.version ?? 0);
+  const counting = new URLSearchParams(window.location.search).get("render") !== "1";
+  const onWatch = useViewCounts({ slug, ready: tour.status === "ready" && counting });
   useDocumentTitle(tour.published?.title ?? "Tour");
   if (new URLSearchParams(window.location.search).get("render") === "1") {
     // ?render=1 shows only the stage, at a fixed size, for the video export tool (backend/scripts/export-tour.mjs).
@@ -44,9 +47,9 @@ export default function PublicTourPage() {
         {tour.status === "ready" ? (
           <>
             <p className="public-tour__meta">
-              Version {tour.published.version}, published {formatDate(tour.published.published_at)}. Made with <Link to="/">SNOW</Link>.
+              Version {tour.published.version}, published {formatDate(tour.published.published_at)}. Made with <Link to="/">SNOW</Link>. Views are counted without identifying you.
             </p>
-            <TourPlayer headingLevel="h1" title={tour.published.title} tourKey={`published-${slug}`} scenes={tour.scenes} files={tour.files} transition={tour.transition} captionStyle={tour.captionStyle} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} feedback={feedback} chapters={new URLSearchParams(window.location.search).get("chapters") === "1"} />
+            <TourPlayer onWatch={onWatch} headingLevel="h1" title={tour.published.title} tourKey={`published-${slug}`} scenes={tour.scenes} files={tour.files} transition={tour.transition} captionStyle={tour.captionStyle} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} feedback={feedback} chapters={new URLSearchParams(window.location.search).get("chapters") === "1"} />
           </>
         ) : null}
       </main>

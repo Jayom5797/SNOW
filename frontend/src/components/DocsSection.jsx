@@ -7,9 +7,9 @@ const INDEX = [
   { id: "docs-status", label: "What works today" },
 ];
 
-// Every statement here comes from .kiro/specs/codetrail-v1/requirements.md or
+// Every statement here comes from .kiro/specs/snow-v1/requirements.md or
 // from what is built on the branch. Keep the status lists in step with
-// .kiro/steering/codetrail-state.md when features land.
+// .kiro/steering/snow-state.md when features land.
 export default function DocsSection() {
   return (
     <section id="docs" className="docs" aria-labelledby="docs-title">

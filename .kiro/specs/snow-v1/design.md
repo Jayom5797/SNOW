@@ -1,8 +1,9 @@
-# Design: CodeTrail V1
+# Design: SNOW V1
 
+> **Status note, 2026-12-26.** This design describes the first plan. What changed: the product makes videos (Remotion scenes drawn in the editor and by the exporter), there is an exporter Lambda and a scene-checker Lambda in an isolated VPC, a model writes some scenes as code that runs in a sandboxed frame, agents run in modes (diagram, storyboard, outline, scene, chat) on Claude, Nova and Kimi models, and voices come from Amazon Polly. The data model has grown (recordings and pictures share one table, feedback pins, anonymous counts, jobs for voices, designs and exports). The architecture picture in `README.md` is the current one. The Maintenance and Improvement agents, the coaching collection and embeds in this file were cut.
 ## Overview
 
-CodeTrail is one AWS Amplify Gen 3 app (`codetrail`, `us-east-1`) plus a small set of AWS resources that Amplify does not manage. The React frontend and Express API already deploy through the Amplify Node.js adapter. V1 adds the Amplify backend (PostgreSQL, sign-in, Data API) and a background worker for work that cannot fit in a web request.
+SNOW is one AWS Amplify Gen 3 app (`snow`, `us-east-1`) plus a small set of AWS resources that Amplify does not manage. The React frontend and Express API already deploy through the Amplify Node.js adapter. V1 adds the Amplify backend (PostgreSQL, sign-in, Data API) and a background worker for work that cannot fit in a web request.
 
 ## Verified constraints
 

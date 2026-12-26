@@ -1,5 +1,5 @@
 {
-  "name": "@codetrail/exporter",
+  "name": "@snow/exporter",
   "version": "0.1.0",
   "private": true,
   "type": "module",

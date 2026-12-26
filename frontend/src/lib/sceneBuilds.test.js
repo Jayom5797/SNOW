@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { checkScene } from "../../../shared/storyboard.js";
 import { validateTour } from "../../../shared/tour-schema.js";
 import { placeholderContent } from "./outline.js";
-import { BUILD_AT_ONCE, applyBuiltScene, classifyRun, nextToStart } from "./sceneBuilds.js";
+import { BUILD_AT_ONCE, applyBuiltScene, classifyRun, nextToStart, shouldRetryOnce } from "./sceneBuilds.js";
 
 const OUTLINE = {
   title: "NeuroSight",
@@ -171,5 +171,15 @@ describe("applyBuiltScene", () => {
     expect((await applyBuiltScene({ tourId: "t1", index: 1, built, outline: OUTLINE, run: RUN }, { backend: failing.backend, apiFetch: apiFetch([]) })).message).toMatch(/diagram couldn't be added/);
     const noDraft = { from: () => ({ select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null }) }) }) }) };
     expect((await applyBuiltScene({ tourId: "t1", index: 0, built: statement(), outline: OUTLINE, run: RUN }, { backend: noDraft, apiFetch: apiFetch([]) })).message).toMatch(/draft couldn't be read/);
+  });
+});
+
+describe("shouldRetryOnce", () => {
+  it("lets a scene try again once, and then shows the failure", () => {
+    expect(shouldRetryOnce(undefined, 3)).toBe(true);
+    expect(shouldRetryOnce({}, 3)).toBe(true);
+    expect(shouldRetryOnce({ 3: true }, 3)).toBe(false);
+    expect(shouldRetryOnce({ 3: true }, "3")).toBe(false);
+    expect(shouldRetryOnce({ 2: true }, 3)).toBe(true);
   });
 });

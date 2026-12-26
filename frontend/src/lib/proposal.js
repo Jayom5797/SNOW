@@ -66,7 +66,8 @@ export function proposalToDiagram(proposal) {
     return {
       key: keyById.get(node.id),
       label: String(node.label ?? "").trim().slice(0, TOUR_LIMITS.labelLength) || `Node ${index + 1}`,
-      x: (level[index] % perBand) * COLUMN,
+      // The rows run back and forth: the second row goes right to left, so the arrow between two rows is short and straight down.
+      x: (Math.floor(level[index] / perBand) % 2 === 0 ? level[index] % perBand : perBand - 1 - (level[index] % perBand)) * COLUMN,
       y: bandTop[Math.floor(level[index] / perBand)] + row * ROW,
       references: (node.references ?? []).slice(0, TOUR_LIMITS.maxReferencesPerNode).map((ref) => ({ path: ref.path, start_line: ref.start_line, end_line: ref.end_line, ...(ref.symbol ? { symbol: ref.symbol } : {}) })),
     };

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyDiagram, TOUR_LIMITS, validateDiagram } from "../../../shared/tour-schema.js";
-import { addEdge, addNode, addReference, checkRange, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode, addNodeAt, addNodeFrom } from "./diagram.js";
+import { addEdge, addNode, addReference, checkRange, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode, addNodeAt, addNodeFrom, arrowBetween, edgeHandles, routeOf, runsSideways } from "./diagram.js";
 
 const ref = (start = 1, end = 5) => ({ path: "app/main.py", start_line: start, end_line: end });
 // The helpers work on a scene-shaped object: the diagram plus the scene's highlights.
@@ -157,5 +157,44 @@ describe("addNodeAt and addNodeFrom", () => {
     expect(key).toBe("node-2");
     expect(edgeKey).toBeNull();
     expect(scene.diagram.edges).toEqual([]);
+  });
+});
+
+describe("arrows that wrap to the next row", () => {
+  const box = (x, y, w = 190, h = 60) => ({ x, y, w, h });
+  it("names the way an arrow runs", () => {
+    expect(routeOf({ x: 0, y: 0 }, { x: 280, y: 0 })).toBe("right");
+    expect(routeOf({ x: 840, y: 180 }, { x: 560, y: 180 })).toBe("left");
+    expect(routeOf({ x: 840, y: 0 }, { x: 840, y: 180 })).toBe("down");
+    expect(routeOf({ x: 0, y: 0 }, { x: 0, y: 140 })).toBe("down");
+    expect(routeOf({ x: 0, y: 300 }, { x: 0, y: 100 })).toBe("up");
+    expect(routeOf({ x: 840, y: 0 }, { x: 0, y: 200 })).toBe("down");
+    expect(runsSideways({ x: 0, y: 0 }, { x: 280, y: 0 })).toBe(true);
+    expect(runsSideways({ x: 840, y: 180 }, { x: 560, y: 180 })).toBe(false);
+  });
+  it("gives each way its own connection points, and the default ones to a rightward arrow", () => {
+    expect(edgeHandles({ x: 0, y: 0 }, { x: 280, y: 0 })).toEqual({});
+    expect(edgeHandles({ x: 840, y: 180 }, { x: 560, y: 180 })).toEqual({ sourceHandle: "out-left", targetHandle: "in-right" });
+    expect(edgeHandles({ x: 840, y: 0 }, { x: 840, y: 180 })).toEqual({ sourceHandle: "out-bottom", targetHandle: "in-top" });
+    expect(edgeHandles({ x: 0, y: 300 }, { x: 0, y: 100 })).toEqual({ sourceHandle: "out-top", targetHandle: "in-bottom" });
+  });
+  it("draws a rightward arrow from the right side to the left side", () => {
+    const arrow = arrowBetween(box(0, 0), box(280, 0));
+    expect(arrow.direction).toBe("right");
+    expect(arrow.d.startsWith("M 190 30 C")).toBe(true);
+    expect(arrow.d.endsWith("280 30")).toBe(true);
+  });
+  it("draws a leftward arrow in a row that runs back, from the left side to the right side of the next box", () => {
+    const arrow = arrowBetween(box(840, 180), box(560, 180));
+    expect(arrow.direction).toBe("left");
+    expect(arrow.d.startsWith("M 840 210 C")).toBe(true);
+    expect(arrow.d.endsWith("750 210")).toBe(true);
+  });
+  it("draws a wrapped arrow from the bottom of one box to the top of the next", () => {
+    const arrow = arrowBetween(box(840, 0), box(840, 180));
+    expect(arrow.direction).toBe("down");
+    expect(arrow.d.startsWith("M 935 60 C")).toBe(true);
+    expect(arrow.d.endsWith("935 180")).toBe(true);
+    expect(arrowBetween(box(0, 300), box(0, 100)).direction).toBe("up");
   });
 });

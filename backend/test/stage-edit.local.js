@@ -148,7 +148,7 @@ try {
   await saved();
   check("Double-clicking an empty place adds a node there", (await diagramRow()).content.nodes.length === 4);
 
-  const handle = await page.locator("[data-testid=studio-stage] .react-flow__node", { hasText: "Upload API" }).locator(".react-flow__handle.source").boundingBox();
+  const handle = await page.locator("[data-testid=studio-stage] .react-flow__node", { hasText: "Upload API" }).locator(".react-flow__handle.source.react-flow__handle-right").boundingBox();
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(canvas.x + canvas.width * 0.12, canvas.y + canvas.height * 0.75, { steps: 8 });

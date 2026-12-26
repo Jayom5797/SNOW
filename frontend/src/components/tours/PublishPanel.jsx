@@ -1,5 +1,6 @@
 import { useState } from "react";
 import usePublishing from "../../hooks/usePublishing.js";
+import InsightsPanel from "./InsightsPanel.jsx";
 import { formatDate } from "../../lib/account.js";
 
 const VISIBILITY = {
@@ -147,6 +148,7 @@ export default function PublishPanel({ tourId, content, pinnedSnapshotId, saveSt
       </div>
       {confirmingPrivate ? <p className="acct-note">The link will stop working at once. You can publish again any time.</p> : null}
 
+      {latest ? <InsightsPanel tourId={tourId} /> : null}
       {versions.length > 0 ? (
         <section aria-label="Versions" className="publish__versions">
           <h3>Versions</h3>

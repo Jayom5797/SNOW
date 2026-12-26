@@ -85,3 +85,19 @@ describe("band heights", () => {
     expect(secondBand).toBe(180);
   });
 });
+describe("rows that run back and forth", () => {
+  it("puts the second row right to left, so the box after the end of a row sits straight below it", () => {
+    const ids = Array.from({ length: 9 }, (_, i) => `s${i}`);
+    const { content } = proposalToDiagram({ name: "Chain", nodes: ids.map((id) => node(id)), edges: ids.slice(1).map((id, i) => ({ from: ids[i], to: id })) });
+    const at = Object.fromEntries(content.nodes.map((n) => [n.key, n]));
+    // nine steps wrap into three rows of three: s0 s1 s2 / s5 s4 s3 / s6 s7 s8
+    expect(at.s2.x).toBe(2 * 280);
+    expect(at.s3.x).toBe(at.s2.x);
+    expect(at.s3.y).toBeGreaterThan(at.s2.y);
+    expect(at.s5.x).toBe(0);
+    expect(at.s6.x).toBe(0);
+    expect(at.s3.x).toBeGreaterThan(at.s4.x);
+    expect(at.s4.x).toBeGreaterThan(at.s5.x);
+    expect(at.s7.x).toBeGreaterThan(at.s6.x);
+  });
+});

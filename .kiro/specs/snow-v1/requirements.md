@@ -1,8 +1,9 @@
-# Requirements: CodeTrail V1
+# Requirements: SNOW V1
 
+> **Status note, 2026-12-26.** SNOW grew from a recorded walkthrough tool into a video maker: a helper plans and builds a narrated video from a repository, and the recorded tour is one way to make or change it. Built: Requirements 1 to 9, 13, 16 and 18, and the immutable versions of 10 (comparison is not built). Replaced by something smaller: 11 (timestamped notes from viewers and anonymous counts instead of confusion markers). Cut: 12 (comprehension checks and insights), 14 (Maintenance Agent), 15 (Improvement Agent and coaching), 17 (embeddable tours) and 19 (stretch goals). What is left to build is in `tasks.md`; what exists is in `.kiro/steering/snow-state.md`.
 ## Introduction
 
-CodeTrail turns a spoken walkthrough of a codebase into an interactive architecture tour linked to real code. A creator imports a public GitHub repository, records short explanations, and publishes scenes that combine narration, a transcript, an editable diagram, and exact code references. Bounded AI agents draft tours, keep them accurate as code changes, and suggest improvements from real viewer evidence. Creators approve every change.
+SNOW turns a spoken walkthrough of a codebase into an interactive architecture tour linked to real code. A creator imports a public GitHub repository, records short explanations, and publishes scenes that combine narration, a transcript, an editable diagram, and exact code references. Bounded AI agents draft tours, keep them accurate as code changes, and suggest improvements from real viewer evidence. Creators approve every change.
 
 This spec covers the hackathon build, due January 15, 2027. The first deep language is Python, because the demo repository (`Utsav-Singh-35/Alemeno-Assignment`) is a Python FastAPI service. Every other text file is still supported at a lower level.
 
@@ -16,7 +17,7 @@ Requirements 1 to 18 are the committed scope. Requirement 19 lists stretch goals
 - **Code reference:** a file path and line range in a snapshot, optionally with a symbol name.
 - **Scene:** one recorded explanation with its transcript, diagram state, and code references.
 - **Tour version:** an immutable published copy of a tour's scenes.
-- **Support level:** how much CodeTrail understands a file's language: Deep, Symbols, or Any file.
+- **Support level:** how much SNOW understands a file's language: Deep, Symbols, or Any file.
 - **Agent run:** one execution of an agent, with its goal, tool calls, evidence, result, and cost.
 
 ## Requirement 1: Sign-in and ownership
@@ -40,7 +41,7 @@ Requirements 1 to 18 are the committed scope. Requirement 19 lists stretch goals
 
 ## Requirement 3: Multi-language code understanding
 
-**User story:** As a creator, I want CodeTrail to understand the languages in my repository, so that it can suggest accurate diagrams and references.
+**User story:** As a creator, I want SNOW to understand the languages in my repository, so that it can suggest accurate diagrams and references.
 
 1. THE SYSTEM SHALL assign every imported file one support level: Deep, Symbols, or Any file.
 2. FOR files at the Deep level (Python in V1), THE SYSTEM SHALL extract functions, classes, methods, and imports, SHALL resolve imports to files in the snapshot, and SHALL build a call graph.
@@ -165,7 +166,7 @@ Requirements 1 to 18 are the committed scope. Requirement 19 lists stretch goals
 
 ## Requirement 16: Agent safety, limits, and audit
 
-**User story:** As the owner of CodeTrail, I want agents to be bounded and auditable, so that they are safe and affordable.
+**User story:** As the owner of SNOW, I want agents to be bounded and auditable, so that they are safe and affordable.
 
 1. THE SYSTEM SHALL give agents only read-only tools over snapshot data and draft-writing tools. Agents SHALL have no shell, no repository write access, and no permission to publish.
 2. THE SYSTEM SHALL limit each agent run by step count, tokens, and wall-clock time, and SHALL stop the run cleanly at any limit.
@@ -183,7 +184,7 @@ Requirements 1 to 18 are the committed scope. Requirement 19 lists stretch goals
 
 ## Requirement 18: Cost and availability guardrails
 
-**User story:** As the owner of CodeTrail, I want costs and free-plan limits under control, so that the app stays live during judging.
+**User story:** As the owner of SNOW, I want costs and free-plan limits under control, so that the app stays live during judging.
 
 1. THE SYSTEM SHALL run long work (imports, transcription, agent runs) outside Amplify's request path, so that no request exceeds Amplify's 60-second limit.
 2. THE SYSTEM SHALL cap per-creator agent runs and recording minutes per day.

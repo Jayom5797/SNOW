@@ -8,6 +8,13 @@ import { proposalToDiagram } from "./proposal.js";
 
 /** At most this many scenes are being built at once. The API allows more, but a few at a time keeps the AI service calm. */
 export const BUILD_AT_ONCE = 3;
+/**
+ * A scene whose build failed is tried once more by itself before the person is told: the model's answers vary, and a second run often
+ * passes the checks that the first one did not. The second failure is shown, with a button to try again.
+ * @param {Record<string, boolean>|undefined} retried scenes that were already tried again
+ * @param {number|string} index
+ */
+export const shouldRetryOnce = (retried, index) => !retried?.[String(index)];
 const SAVE_TRIES = 5;
 
 /**

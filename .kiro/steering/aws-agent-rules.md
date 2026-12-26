@@ -72,7 +72,7 @@
   `asm-exec` so the secret resolves at runtime without entering context.
 <!-- END AWS Agent Toolkit rules -->
 
-# CodeTrail project notes (take precedence over the rules above)
+# SNOW project notes (take precedence over the rules above)
 
 - AWS profile: `snow`. Region: `us-east-1`.
 - The app is hosted on AWS Amplify Gen 3 (`amplify.jsonc`, `aws amplifygen3`). For Amplify-managed hosting, backend, database, sign-in, and integrations, follow the `aws-amplify` skill and do not add CDK or CloudFormation. Use infrastructure-as-code only for AWS resources that Amplify does not manage.

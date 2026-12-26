@@ -332,6 +332,14 @@ try {
   await page.getByRole("button", { name: "Delete this note" }).click();
   await page.waitForFunction(() => ![...document.querySelectorAll("[data-testid=note]")].some((item) => /End-to-end note/.test(item.textContent)), null, { timeout: 15000 });
   check("Deleting the note removes it", true);
+  // The visitor leaves, and the owner sees anonymous totals for the link: one opened, one started, the seconds watched.
+  await visitor.goto("about:blank");
+  await new Promise((done) => setTimeout(done, 4000));
+  await page.goto(`${page.url().split("?")[0]}?panel=publish`);
+  await page.getByTestId("insights").waitFor({ timeout: 45000 });
+  const opened = Number((await page.getByTestId("insights-views").innerText().catch(() => "0")).trim());
+  const started = Number((await page.getByTestId("insights-plays").innerText().catch(() => "0")).trim());
+  check("The owner sees anonymous viewing totals for the link (one opened, one started)", opened >= 1 && started >= 1, `opened ${opened}, started ${started}`);
   // Export as MP4 through the real exporter Lambda: the published version is drawn on the server and the file is downloaded and probed.
   await page.getByTestId("studio-export").click();
   await page.getByTestId("export-start").waitFor({ timeout: 30000 });
@@ -352,10 +360,13 @@ try {
     check("The download is an H.264 video at 1280 by 720 with an AAC sound track", video?.codec_name === "h264" && video?.width === 1280 && video?.height === 720 && audio?.codec_name === "aac", `${video?.codec_name} ${video?.width}x${video?.height} ${audio?.codec_name}, ${Number(probe.format?.duration ?? 0).toFixed(1)} s, ${statSync(file).size} bytes`);
   }
   await page.keyboard.press("Escape");
-  await page.getByRole("tab", { name: "Publish", exact: true }).click();  await page.getByRole("button", { name: "Stop sharing" }).click();
+  // The page was reloaded on the Publish panel to read the totals, so the panel may already be open: a click on its tab would close it.
+  if (!(await page.getByRole("button", { name: "Stop sharing" }).isVisible().catch(() => false))) await page.getByRole("tab", { name: "Publish", exact: true }).click();
+  await page.getByRole("button", { name: "Stop sharing" }).click();
   await page.getByRole("button", { name: "Make it private" }).click();
   await page.getByTestId("publish-private").waitFor({ timeout: 20000 });
-  await visitor.reload();
+  // The visitor left the page to be counted, so the link is opened again to see that it is closed.
+  await visitor.goto(`${shareLink}?chapters=1`);
   await visitor.getByText("This tour isn't available").waitFor({ timeout: 30000 });
   check("Stopping sharing closes the link at once", true);
   await visitorContext.close();
