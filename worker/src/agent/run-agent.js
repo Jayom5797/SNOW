@@ -91,7 +91,9 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     repositoryName: `${repository.github_owner}/${repository.github_name}`,
     brief,
     purpose: mode === "scene" ? outline.scenes[sceneIndex].purpose : "",
-    picture: mode === "scene" ? outline.scenes[sceneIndex].picture?.path ?? null : null,
+    // Only a picture or result scene keeps its picture; a diagram scene is built from its picture (it must be looked at, not sent).
+    picture: mode === "scene" && ["picture", "result"].includes(outline.scenes[sceneIndex].layout) ? outline.scenes[sceneIndex].picture?.path ?? null : null,
+    lookAt: mode === "scene" ? outline.scenes[sceneIndex].picture?.path ?? null : null,
     maxSeconds: mode === "storyboard" || mode === "outline" ? maxSeconds : null,
     // A short video still shows how the code fits together: one diagram scene, lit box by box.
     needDiagram: mode === "storyboard" && maxSeconds !== null,

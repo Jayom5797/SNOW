@@ -87,7 +87,9 @@ export function missingNumbers(text, corpus) {
   const flat = body.replace(/(\d),(?=\d{3}\b)/g, "$1");
   // A whole figure: "85" is not found inside "0.85", "1985" or "85.5", which are other numbers.
   const found = (haystack, token) => new RegExp(`(?<!\\d)(?<!\\d\\.)${token.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(?!\\d)(?!\\.\\d)`).test(haystack);
-  return numbersIn(text).filter((token) => token.replace(/\D/g, "").length > 1 && !found(body, token) && !found(flat, token.replace(/(\d),(?=\d{3}\b)/g, "$1")));
+  // Digits that are part of a name (ResNet50, DenseNet121, EfficientNet-B0, VGG-16, COVID-19) are not figures: nobody can have made them up.
+  const figures = [...String(text ?? "").matchAll(NUMBER)].filter((match) => !/[A-Za-z]-?$/.test(String(text).slice(Math.max(0, match.index - 2), match.index))).map((match) => match[0]);
+  return figures.filter((token) => token.replace(/\D/g, "").length > 1 && !found(body, token) && !found(flat, token.replace(/(\d),(?=\d{3}\b)/g, "$1")));
 }
 const safePath = (value) => {
   const path = typeof value === "string" ? value.replace(CONTROL, "").trim() : "";
@@ -620,7 +622,10 @@ export function checkScene(scene, { needNarration = false, ...options } = {}) {
 export function sceneGoal({ brief, outline, index }) {
   const scene = outline.scenes[index];
   const list = outline.scenes.map((item, i) => `${i + 1}. ${item.layout}, about ${item.seconds} s: ${item.purpose}`).join("\n");
-  const picture = scene.picture ? `\nUse the picture ${scene.picture.path}: send it as "picture": {"path": "${scene.picture.path}"}. The scene must keep it. If the files state no figures about it, use the layout "picture" with a caption of what it shows; never write words about the repository or the scene instead.` : "";
+  // A diagram scene has no picture of its own: the outline's picture is what to build the diagram FROM, so it is looked at and not sent.
+  const picture = !scene.picture ? "" : scene.layout === "diagram"
+    ? `\nLook at the picture ${scene.picture.path} with view_image and build the diagram from what it shows (the boxes and arrows it draws). Do not send it as "picture": a diagram scene has a diagram, with a code reference for every box that is real code.`
+    : `\nUse the picture ${scene.picture.path}: send it as "picture": {"path": "${scene.picture.path}"}. The scene must keep it. If the files state no figures about it, use the layout "picture" with a caption of what it shows; never write words about the repository or the scene instead.`;
   const hints = scene.hints?.length ? `\nFiles worth reading first: ${scene.hints.join(", ")}.` : "";
   return [
     `The creator's brief for the whole video: ${brief}`,
