@@ -660,3 +660,16 @@ describe("outlinePictureProblems", () => {
     expect(outlinePictureProblems({ scenes: [scene("How the image classifier combines three models")] }, { imageCount: 3 })).toEqual([]);
   });
 });
+describe("checkScene refuses a caption that only says it is a picture", () => {
+  const scene = (lines, narration = "A glioma sample from the demo data, one of four classes.") => ({ layout: "picture", seconds: 6, lines, narration, picture: { path: "data/glioma.png" } });
+  it("sends back a headline that starts with The picture shows", () => {
+    for (const line of ["The picture shows a brain MRI scan", "This image shows a glioma", "This figure illustrates the ensemble"]) {
+      const result = checkScene(scene([line]), { needNarration: true });
+      expect(result.ok).toBe(false);
+      expect(result.problems.join(" ")).toMatch(/The picture shows/);
+    }
+  });
+  it("accepts a headline that names what the picture is", () => {
+    expect(checkScene(scene(["Glioma sample, brain MRI", "One of four classes the model separates"]), { needNarration: true }).ok).toBe(true);
+  });
+});

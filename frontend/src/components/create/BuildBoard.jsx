@@ -9,7 +9,7 @@ const stateText = (state) => (state.status === "building" && state.placing ? "Pu
  * can be opened at any time and the scenes still being built fill in as they finish. A scene that could not be built says why and can
  * be built again on its own.
  */
-export default function BuildBoard({ outline, states, summary, tourId, onRetry, editorHref }) {
+export default function BuildBoard({ outline, states, summary, tourId, onRetry, editorHref, designer = null }) {
   const heading = summary.finished
     ? summary.failed === 0
       ? "Every scene is built."
@@ -21,6 +21,18 @@ export default function BuildBoard({ outline, states, summary, tourId, onRetry, 
       <p role="status" aria-live="polite" data-testid="build-status">
         {heading}
       </p>
+      {designer && summary.finished && (designer.eligible.length > 0 || designer.running) ? (
+        <div className="build__design" data-testid="design-panel">
+          <h3>Design the figure scenes</h3>
+          <p className="acct-note">
+            {designer.eligible.length === 1 ? "One scene has" : `${designer.eligible.length} scenes have`} figures or stages. A model can lay each one out as its own designed scene, using only the words and
+            figures already in it. It takes about a minute for each scene and the scenes are done one after another. The plain version stays underneath, and you can switch back in the editor.
+          </p>
+          <button type="button" className="auth-button auth-button--primary" onClick={designer.start} disabled={designer.running || designer.eligible.length === 0} data-testid="design-start">
+            {designer.running ? "Designing" : designer.eligible.length === 1 ? "Design this scene" : `Design these ${designer.eligible.length} scenes`}
+          </button>
+        </div>
+      ) : null}
       <ol className="build__list">
         {outline.scenes.map((scene, index) => {
           const state = states[index];
@@ -41,6 +53,11 @@ export default function BuildBoard({ outline, states, summary, tourId, onRetry, 
                   </span>
                 ) : null}
                 {state.note ? <span className="acct-note">{state.note}</span> : null}
+                {designer && designer.stateOf(index).status === "failed" ? (
+                  <span className="auth-message auth-message--error" role="alert" data-testid={`design-failed-${index}`}>
+                    The designed version failed: {designer.stateOf(index).message}
+                  </span>
+                ) : null}
               </div>
               <div className="build__state">
                 {state.status === "building" ? <Orb state="working" size={20} label={`Scene ${index + 1} is being built`} /> : null}
@@ -48,6 +65,18 @@ export default function BuildBoard({ outline, states, summary, tourId, onRetry, 
                 {state.status === "failed" ? (
                   <button type="button" className="auth-button auth-button--ghost" onClick={() => onRetry(index)} data-testid={`build-retry-${index}`}>
                     Build again
+                  </button>
+                ) : null}
+                {designer && designer.stateOf(index).status === "designing" ? (
+                  <>
+                    <Orb state="working" size={20} label={`Scene ${index + 1} is being designed`} />
+                    <span data-testid={`design-state-${index}`}>Designing{designer.stateOf(index).message ? `: ${designer.stateOf(index).message}` : ""}</span>
+                  </>
+                ) : null}
+                {designer && designer.stateOf(index).status === "done" ? <span className="acct-note" data-testid={`design-state-${index}`}>Designed</span> : null}
+                {designer && designer.stateOf(index).status === "failed" && !designer.running ? (
+                  <button type="button" className="auth-button auth-button--ghost" onClick={() => designer.retry(index)} data-testid={`design-retry-${index}`}>
+                    Design again
                   </button>
                 ) : null}
                 {state.status === "ready" ? (

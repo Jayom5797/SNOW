@@ -7,7 +7,7 @@
 // on /create, reads the outline the helper proposes (and saves it), confirms it as it is, watches every scene being built, opens the
 // editor and photographs each scene on the Remotion stage. Then it deletes the user (and the tour with it) unless KEEP=1.
 // This costs real AI usage: one outline run and one run for each scene.
-// Environment: REPO (default NeuroSight), SECONDS (length asked for, default 60), BRIEF (the brief text), KEEP=1 keeps the user.
+// Environment: REPO (default NeuroSight), SECONDS (length asked for, default 60), BRIEF (the brief text), KEEP=1 keeps the user, DESIGN=1 also designs the figure scenes (real model calls).
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -124,7 +124,8 @@ try {
   const kinds = new Set(outline.scenes.map((scene) => scene.layout));
   check("The outline is varied, not a row of text", kinds.size >= 4, [...kinds].join(", "));
   check("It opens with a title and ends with an end card", outline.scenes[0].layout === "title" && outline.scenes.at(-1).layout === "end");
-  check("It plans a diagram and a result or figures", kinds.has("diagram") && (kinds.has("result") || kinds.has("stats")));
+  // The repository may not state figures for a case, and then the honest outline has pictures and diagrams instead of a result card.
+check("It plans a diagram and a picture, result or figures scene", kinds.has("diagram") && (kinds.has("result") || kinds.has("stats") || kinds.has("steps") || kinds.has("picture")));
   check("The outline can be confirmed as it is", await page.getByTestId("outline-confirm").isEnabled());
 
   // 4. Confirm, and watch the scenes being built.
@@ -164,6 +165,40 @@ try {
   }
   writeFileSync(join(out, "build.json"), JSON.stringify({ outline, states: finalStates, seenAt, buildSeconds, outlineSeconds }, null, 2));
 
+  // 4b. With DESIGN=1: the figure scenes are designed by a model (real Kimi calls, about 20 cents a scene, covered by credits).
+  let designedCount = 0;
+  if (process.env.DESIGN === "1") {
+    const panel = page.getByTestId("design-panel");
+    const shown = await panel.isVisible().catch(() => false);
+    const hasFigureScenes = outline.scenes.some((scene) => ["result", "steps", "stats"].includes(scene.layout));
+    // With no result, steps or stats scene there is nothing to design, and the board says nothing.
+    check(hasFigureScenes ? "The board offers to design the figure scenes" : "The board offers no design when there is no figure scene", shown === hasFigureScenes);
+    if (shown) {
+      const label = await page.getByTestId("design-start").innerText();
+      say(`   design button: ${label}`);
+      await shot("06b-design-offer", { fullPage: true });
+      await page.getByTestId("design-start").click();
+      const designStarted = Date.now();
+      const wanted = outline.scenes.map((scene, i) => (["result", "steps", "stats"].includes(scene.layout) ? i : -1)).filter((i) => i >= 0);
+      const texts = {};
+      for (;;) {
+        const now = await page.evaluate((list) => list.map((i) => document.querySelector(`[data-testid="design-state-${i}"]`)?.textContent ?? (document.querySelector(`[data-testid="design-failed-${i}"]`) ? "failed" : "")), wanted);
+        now.forEach((text, k) => {
+          if (text !== texts[wanted[k]]) {
+            texts[wanted[k]] = text;
+            say(`   design, scene ${wanted[k] + 1}: ${text || "-"} (${((Date.now() - designStarted) / 1000).toFixed(0)} s)`);
+          }
+        });
+        if (now.every((text) => text === "Designed" || text === "failed")) break;
+        if (Date.now() - designStarted > 15 * 60 * 1000) break;
+        await sleep(4000);
+      }
+      designedCount = Object.values(texts).filter((text) => text === "Designed").length;
+      await shot("06c-designed", { fullPage: true });
+      check("The figure scenes are designed", designedCount === wanted.length, `${designedCount} of ${wanted.length} in ${((Date.now() - designStarted) / 1000).toFixed(0)} s`);
+      for (const [i, text] of Object.entries(texts)) if (text === "failed") say(`   scene ${Number(i) + 1}: ${(await page.getByTestId(`design-failed-${i}`).innerText().catch(() => "")).slice(0, 300)}`);
+    }
+  }
   // 5. The editor: every scene on the Remotion stage, none of them still a placeholder.
   await page.getByTestId("build-editor").click();
   await page.waitForURL("**/tours/**", { timeout: 60000 });
@@ -181,8 +216,14 @@ try {
     await rows.nth(i).locator(".scene-row__number").click();
     await page.getByTestId("remotion-stage").waitFor({ timeout: 45000 }).catch(() => {});
     await sleep(1800);
+    // A picture is hidden until its size is known: wait for the pictures of this scene to load before looking at it.
+    await page.waitForFunction(() => Array.from(document.querySelectorAll('[data-testid="remotion-stage"] img')).every((img) => img.complete && img.naturalWidth > 0), null, { timeout: 15000 }).catch(() => {});
+    await sleep(600);
     const text = await page.locator('[data-testid="remotion-stage"] .rstage__player').innerText().catch(() => "");
-    if (text) onStage += 1;
+    // A designed scene runs in a sandboxed frame: its words are not in the page text, so the frame itself shows it is drawn.
+    const framed = await page.locator('[data-testid="remotion-stage"] iframe').count().catch(() => 0);
+    if (text || framed) onStage += 1;
+    if (framed) say(`   scene ${i + 1} is a designed scene (sandboxed frame)`);
     if (/Building this scene/.test(text)) placeholders += 1;
     await shot(`scene-${String(i + 1).padStart(2, "0")}`);
     say(`   editor, scene ${i + 1}: ${text.replace(/\s+/g, " ").slice(0, 150)}`);
@@ -190,6 +231,10 @@ try {
   check("Every scene is drawn by Remotion on the editor stage", onStage === rowCount, `${onStage} of ${rowCount}`);
   // A scene that could not be built is still a placeholder, and that is the truth; one that is Ready must not be.
   check("Every scene that was built is in the editor, and none that was built is still a placeholder", placeholders === finalStates.filter((state) => state !== "Ready").length, `${placeholders} placeholders, ${finalStates.filter((state) => state !== "Ready").length} not built`);
+  if (process.env.DESIGN === "1" && designedCount > 0) {
+    const frames = await page.locator('[data-testid="remotion-stage"] iframe').count().catch(() => 0);
+    say(`   designed scenes visited: sandbox frames seen on the last scene: ${frames}`);
+  }
   check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | ").slice(0, 300));
 } catch (error) {
   say(`ERROR ${String(error?.stack ?? error).slice(0, 900)}`);

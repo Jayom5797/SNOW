@@ -10,6 +10,7 @@ import { Beam } from "../components/fx/fx.jsx";
 import PageTrail from "../components/nav/PageTrail.jsx";
 import useAgentRun from "../hooks/useAgentRun.js";
 import useSceneBuilder, { recallCreate, rememberCreate } from "../hooks/useSceneBuilder.js";
+import useSceneDesigner from "../hooks/useSceneDesigner.js";
 import { apiFetch } from "../lib/api.js";
 import { backend } from "../lib/backend.js";
 import { BRIEF_IDEAS, LENGTHS } from "../lib/make.js";
@@ -154,13 +155,14 @@ function BriefStep() {
 // Once the outline is confirmed the scenes are built. This is the whole screen while that happens, and it can be left and come back to.
 function BuildView({ jobId, saved }) {
   const builder = useSceneBuilder({ key: jobId, tourId: saved.tourId, outline: saved.outline, brief: saved.brief, repositoryId: saved.repositoryId });
+  const designer = useSceneDesigner({ tourId: saved.tourId, outline: saved.outline, states: builder.states });
   return (
     <div className="make" data-testid="create-build">
       <Steps current="build" />
       <p className="acct-note" data-testid="create-brief-echo">
         Your brief: {saved.brief}
       </p>
-      <BuildBoard outline={saved.outline} states={builder.states} summary={builder.summary} tourId={saved.tourId} onRetry={builder.retry} editorHref={`/tours/${saved.tourId}`} />
+      <BuildBoard outline={saved.outline} states={builder.states} summary={builder.summary} tourId={saved.tourId} onRetry={builder.retry} editorHref={`/tours/${saved.tourId}`} designer={designer} />
     </div>
   );
 }
@@ -248,6 +250,11 @@ function RunStep({ jobId }) {
           <Link to="/create" className="auth-button auth-button--primary" data-testid="create-again">
             Start again
           </Link>
+        </p>
+      ) : null}
+      {outline && typeof suggestion?.proposal?.left_out === "string" && suggestion.proposal.left_out ? (
+        <p className="acct-notice" data-testid="outline-left-out">
+          <strong>Left out of the plan:</strong> {suggestion.proposal.left_out}
         </p>
       ) : null}
       {outline ? <OutlineEditor outline={outline} onChange={setOutline} onConfirm={confirm} busy={busy} error={error} /> : null}

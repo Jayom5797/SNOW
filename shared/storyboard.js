@@ -372,11 +372,11 @@ function plainLayersFor(scene, assetFor, index = 0) {
     const name = scene.picture?.path.split("/").pop() ?? "picture";
     const wraps = first.length > 40;
     return [
-      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 500, y: 500, w: 9000, fit_bottom: 7600 }, "zoom", 0, 900)] : []),
-      // A caption of more than about 40 characters wraps to two lines inside its pill, which then grows downward: it starts higher and the
-      // line below it moves down, so the two never overlap.
-      come(text(first, "medium", "pill", 1500, wraps ? 6900 : 7900, 7000, { align: "center" }), "slide-up", 500),
-      ...rest.map((line, i) => come(text(line, "small", "plain", 1000, wraps ? 9150 : 8800, 8000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
+      ...(asset ? [come({ kind: "image", asset, alt: `${name} from the repository`.slice(0, 200), x: 500, y: 500, w: 9000, fit_bottom: wraps ? 6700 : 7600 }, "zoom", 0, 900)] : []),
+      // A caption of more than about 40 characters would wrap to two lines inside a big pill that covers the picture. It is set smaller,
+      // the picture is made a little shorter, and the line under the pill moves down, so nothing overlaps and nothing runs off the bottom.
+      come(text(first, wraps ? "small" : "medium", "pill", 1500, wraps ? 6950 : 7900, 7000, { align: "center" }), "slide-up", 500),
+      ...rest.map((line, i) => come(text(line, "small", "plain", 1000, wraps ? 8450 : 8800, 8000, { align: "center", opacity: 80 }), "fade", 500 + (i + 1) * step)),
     ];
   }
   // A title lockup, as in a hand-made intro: the headline in the display serif, a rule that draws itself under it, then the line
@@ -597,7 +597,7 @@ export function shortenScene(scene, { keep = [] } = {}) {
   return out;
 }
 /** Phrases a builder writes when it explains its own gap to itself. They never belong on screen or in a voice-over. */
-const META_TALK = /\b(?:the (?:repository|repo|readme|files?) (?:does not|doesn't|did not|has no|have no|contains no|provides? no|do not provide|does not provide|did not provide)|(?:the|this) scene (?:shows|displays|presents|depicts|is)|not (?:provided|stated|specified|available) in the (?:repository|repo|readme|files?))\b/i;
+const META_TALK = /\b(?:the (?:repository|repo|readme|files?) (?:does not|doesn't|did not|has no|have no|contains no|provides? no|do not provide|does not provide|did not provide)|(?:the|this) scene (?:shows|displays|presents|depicts|is)|not (?:provided|stated|specified|available) in the (?:repository|repo|readme|files?))\b|^\s*(?:the|this) (?:picture|image|photo|figure|screenshot|diagram) (?:shows|displays|illustrates|depicts|presents)\b/im;
 export function checkScene(scene, { needNarration = false, ...options } = {}) {
   const checked = checkStoryboard({ title: "Scene", scenes: [scene] }, { ...options, single: true });
   if (!checked.ok) return { ok: false, problems: checked.problems };
@@ -606,7 +606,7 @@ export function checkScene(scene, { needNarration = false, ...options } = {}) {
   if (needNarration && !made.narration) problems.push('this scene has no "narration". Send what the presenter says over it, 1 to 3 plain sentences.');
   // Words that talk ABOUT the repository or the scene instead of being the video's words: the builder explaining to itself why it has nothing.
   const meta = META_TALK.exec([...(made.lines ?? []), made.narration ?? ""].join(" \n "));
-  if (meta) problems.push(`the words talk about the repository or the scene ("${meta[0]}") instead of saying something to the viewer. Say what the picture or the code shows, using only what the files state. If the files do not state what the outline asked for, build the scene around what they do state and leave the rest out.`);
+  if (meta) problems.push(`the words talk about the repository or the scene ("${meta[0]}") instead of saying something to the viewer (a line that starts "The picture shows" or "This image shows" is the same fault). Name what the picture or the code is, in the words of the repository, and add one fact from the files, using only what the files state. If the files do not state what the outline asked for, build the scene around what they do state and leave the rest out.`);
   // A card under a headline that says the same words twice looks like a mistake. The heading is a short label for the card.
   const heading = made.result?.heading ?? made.steps?.heading ?? made.stats?.heading;
   if (heading && made.lines[0] && clean(heading).toLowerCase() === clean(made.lines[0]).toLowerCase()) problems.push(`the card heading "${heading}" repeats the headline. Give the card a different, shorter heading (a label for the figures, not the headline again).`);

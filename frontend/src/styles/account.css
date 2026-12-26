@@ -1948,6 +1948,9 @@ progress::-moz-progress-bar { background: var(--color-flame); border-radius: 99p
 .build__body { display: grid; gap: 4px; min-width: 0; }
 .build__purpose { color: var(--color-muted, #b4aea3); overflow-wrap: anywhere; }
 .build__state { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+.build__design { display: grid; gap: 8px; padding: 14px; border: 1px solid var(--color-line, #ece4d433); border-radius: 10px; background: #1b1a18; justify-items: start; }
+.build__design h3 { margin: 0; font-size: 1rem; }
+.build__design p { margin: 0; max-width: 62ch; }
 .build__footer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 8px; }
 @media (max-width: 640px) {
   .outline__head { grid-template-columns: 1fr; }

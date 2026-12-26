@@ -245,6 +245,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
     // The helper can see the project: which pictures the repository has, and what one of them looks like.
     let viewed = 0;
     let listedImages = false;
+    const looked = new Set();
     const imageRows = () => fileRows.filter((row) => row.language === "image");
     tools.splice(tools.findIndex((tool) => tool.name === "propose_diagram"), 0,
       {
@@ -265,6 +266,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         run: async ({ path }) => {
           const row = files.get(path);
           if (!row || row.language !== "image") throw new Error(`"${path}" is not a picture in this repository. Use list_images.`);
+          looked.add(path);
           if (viewed >= LIMITS.maxImageViews) throw new Error(`You have already looked at ${LIMITS.maxImageViews} pictures. Choose from those.`);
           const bytes = await storage.get(`snapshots/${snapshotId}/${path}`);
           if (bytes.length > LIMITS.maxViewBytes) throw new Error(`"${path}" is ${Math.round(bytes.length / 1024)} KB, too large to look at. You can still use it in a picture scene by its path.`);
@@ -363,11 +365,12 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         `Each scene has a "layout": ${LAYOUTS.map((name) => `"${name}"`).join(", ")} ("title" only first, "end" only last), "seconds" (${STORYBOARD_LIMITS.minSeconds} to ${STORYBOARD_LIMITS.maxSeconds}) and a "purpose": one sentence, ${OUTLINE_LIMITS.minPurpose} to ${OUTLINE_LIMITS.purpose} characters, saying what the scene shows or says, using what you read (name the case, the figures or the part of the code it is about; do not write the words that go on screen). ` +
         `A scene may name "picture": {"path"} (an image from list_images it should show) and "hints": up to ${OUTLINE_LIMITS.hints} files worth reading for it (for example the results file for a result scene). ` +
         `Vary the layouts so the video is not a row of text: "result", "steps" and "stats" are for real figures and stages, "diagram" for how parts connect, "code" only for real code, "picture" for a screenshot or scan. At most ${STORYBOARD_LIMITS.maxDiagrams} diagram scenes, ${STORYBOARD_LIMITS.maxCodeScenes} code scenes, ${STORYBOARD_LIMITS.maxPictures} with a picture and ${STORYBOARD_LIMITS.maxBlocks} result, steps and stats scenes in all. ` +
-        `Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}. A proposal with a mistake is returned to you with what to fix.`,
+        `If the brief asks for something the repository cannot support, say so in "left_out" (one or two plain sentences, at most 300 characters) so the creator knows what is missing and why. Also choose a "look" for the whole video, one of ${LOOKS.join(", ")}. A proposal with a mistake is returned to you with what to fix.`,
       schema: obj(
         {
           title: { type: "string" },
           look: { type: "string", enum: LOOKS },
+          left_out: { type: "string" },
           scenes: { type: "array", items: obj({ layout: { type: "string", enum: LAYOUTS }, seconds: { type: "integer" }, purpose: { type: "string" }, picture: obj({ path: { type: "string" } }, ["path"]), hints: { type: "array", items: { type: "string" } } }, ["layout", "seconds", "purpose"]) },
         },
         ["title", "scenes"],
@@ -382,6 +385,21 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         // A repository that has pictures must have been looked through before the plan: a scene about a sample or a scan needs one of them.
         if (imageRows().length > 0 && !listedImages) throw new Error(`This repository has ${imageRows().length} picture(s). Call list_images first, look at the ones that fit with view_image, then propose again with "picture" on every scene that shows a sample, a screenshot or a scan.`);
         if (checked.ok) problems.push(...outlinePictureProblems(checked.outline, { imageCount: imageRows().length }));
+        // A picture is chosen by looking at it: a file name says little (a footer.png that is a black square, a chart called a heat map).
+        if (checked.ok) {
+          checked.outline.scenes.forEach((scene, index) => {
+            if (scene.picture && files.get(scene.picture.path)?.language === "image" && !looked.has(scene.picture.path)) problems.push(`scene ${index + 1}: you have not looked at "${scene.picture.path}". Call view_image on it first, and keep it only if it really shows what the scene is about.`);
+          });
+        }
+        // Two scenes showing the same picture read as a mistake (the architecture figure twice, for different ideas).
+        if (checked.ok) {
+          const seen = new Map();
+          checked.outline.scenes.forEach((scene, index) => {
+            if (!scene.picture) return;
+            if (seen.has(scene.picture.path)) problems.push(`scene ${index + 1} uses the same picture as scene ${seen.get(scene.picture.path) + 1} ("${scene.picture.path}"). Give each scene its own picture, or none.`);
+            else seen.set(scene.picture.path, index);
+          });
+        }
         // The helper's own rule (the creator may change this later): open with a title scene and close with an end scene.
         if (checked.ok) {
           const list = checked.outline.scenes;
@@ -402,7 +420,9 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         }
         if (problems.length > 0) throw new Error(`The outline was not saved. Fix these and propose again:\n- ${problems.slice(0, 12).join("\n- ")}`);
         stored += 1;
-        await onProposal({ target: "scene", title: checked.outline.title.slice(0, 120), proposal: { kind: "outline", ...checked.outline } });
+        // What the brief asked for and the repository cannot support (no per-image prediction, no dashboard picture), said to the creator.
+        const leftOut = typeof input.left_out === "string" ? input.left_out.replace(/\s+/g, " ").trim().slice(0, 300) : "";
+        await onProposal({ target: "scene", title: checked.outline.title.slice(0, 120), proposal: { kind: "outline", ...checked.outline, ...(leftOut ? { left_out: leftOut } : {}) } });
         return `Saved the outline "${checked.outline.title}" for the creator to review (${checked.outline.scenes.length} scenes).`;
       },
     };
@@ -439,6 +459,12 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         if (!made.ok) throw new Error(`The scene was not saved. Fix these and propose again:\n- ${made.problems.slice(0, 12).join("\n- ")}`);
         // The outline gave this scene a picture, and the creator confirmed it. A scene that drops it (for example because the files state no
         // figures, so the helper falls back to words) is sent back: with no figures the scene is a "picture" scene, a picture and a caption.
+        // A caption must say what the picture shows. A builder that never looked at it writes the outline's guess (a "heat map" over a
+        // calibration chart), so the picture has to have been looked at first.
+        if (scenePicture && !looked.has(scenePicture)) {
+          refusals += 1;
+          throw new Error(`The scene was not saved. Look at the picture first: call view_image with "${scenePicture}", then write the lines and the narration about what it really shows (a chart is a chart, a scan is a scan), not what the outline hoped for.`);
+        }
         if (scenePicture && made.scene.picture?.path !== scenePicture) {
           refusals += 1;
           throw new Error(`The scene was not saved. The outline gave this scene the picture "${scenePicture}" and the scene must show it. Send it as "picture": {"path": "${scenePicture}"}. If the files state no figures for it, use the layout "picture" (the picture and one or two caption lines about what it shows) instead of "statement" or "result".`);

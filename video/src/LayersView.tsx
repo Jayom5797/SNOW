@@ -52,7 +52,9 @@ const FittedPicture: React.FC<{ layer: Layer; box: React.CSSProperties; src?: st
     if (fitted > 0 && fitted < width) width = fitted;
   }
   const left = layer.x / 100 + (layer.w / 100 - width) / 2;
-  const placed: React.CSSProperties = { ...box, width: `${width}%`, left: `${left}%` };
+  // Until the picture's proportions are known it cannot be sized, so it is not drawn yet (an export waits for this: see useAspect).
+  const waiting = Boolean(layer.fit_bottom && src && aspect === null);
+  const placed: React.CSSProperties = { ...box, width: `${width}%`, left: `${left}%`, ...(waiting ? { visibility: "hidden" as const } : {}) };
   return (
     <div data-layer-key={editing ? layer.key : undefined} style={layer.frame === false ? placed : { ...placed, overflow: "hidden", borderRadius: 14, boxShadow: `0 28px 70px #000b, 0 0 0 1px #ffffff1f, 0 0 60px ${alpha(flame, 0.16)}` }}>
       {src ? <Img src={src} alt={layer.alt ?? ""} style={{ display: "block", width: "100%", height: "auto", ...driftStyle(look) }} /> : null}
