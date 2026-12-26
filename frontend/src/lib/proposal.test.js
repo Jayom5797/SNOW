@@ -72,3 +72,16 @@ describe("proposalToDiagram", () => {
     expect(bad.message).toMatch(/can't be turned into a diagram/);
   });
 });
+describe("band heights", () => {
+  it("makes a band of single boxes shorter than a band that branches", () => {
+    // s0 > s1 > s2 > s3 > (a, b) > s5 > s6 : seven steps wrap into two bands of four, and only the second branches.
+    const names = ["s0", "s1", "s2", "s3", "a", "b", "s5", "s6"];
+    const edges = [["s0", "s1"], ["s1", "s2"], ["s2", "s3"], ["s3", "a"], ["s3", "b"], ["a", "s5"], ["b", "s5"], ["s5", "s6"]].map(([from, to]) => ({ from, to }));
+    const { content } = proposalToDiagram({ name: "Branch", nodes: names.map((id) => node(id)), edges });
+    const y = Object.fromEntries(content.nodes.map((n) => [n.key, n.y]));
+    expect(y.s0).toBe(0);
+    // The first band holds one row, so the second starts 180 below it (one row of 140 plus 40), not 320 (two rows).
+    const secondBand = Math.min(...content.nodes.filter((n) => n.key === "a" || n.key === "b").map((n) => n.y));
+    expect(secondBand).toBe(180);
+  });
+});

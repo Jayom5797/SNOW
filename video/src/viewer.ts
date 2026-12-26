@@ -5,5 +5,5 @@
 export { layerMotion, motionStyle, driftStyle, revealedText, cameraLook, cameraStyle } from "../../frontend/src/lib/motion.js";
 export { layerVisible, isBehind } from "../../frontend/src/lib/layers.js";
 export { activeHighlight } from "../../frontend/src/lib/playback.js";
-export { wordsOfSegment, activeWordIndex } from "../../frontend/src/lib/captions.js";
+export { wordsOfSegment, activeWordIndex, captionWindow } from "../../frontend/src/lib/captions.js";
 export { SHAPE_STYLE } from "../../frontend/src/lib/layers.js";

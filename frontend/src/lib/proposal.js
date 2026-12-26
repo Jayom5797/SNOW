@@ -51,8 +51,14 @@ export function proposalToDiagram(proposal) {
   const steps = Math.max(...level) + 1;
   const bands = steps > 5 ? Math.ceil(steps / 4) : 1;
   const perBand = Math.ceil(steps / bands);
-  const tallest = Math.max(...Array.from({ length: steps }, (_, step) => level.filter((value) => value === step).length));
-  const bandHeight = tallest * ROW + 40;
+  // Each band is only as tall as its own tallest column, so a row of single boxes does not leave the room of a branching row, and the
+  // whole diagram can be drawn larger on the stage.
+  const rowsAt = (step) => level.filter((value) => value === step).length;
+  const bandTop = [0];
+  for (let band = 0; band < bands; band += 1) {
+    const tallest = Math.max(1, ...Array.from({ length: perBand }, (_, k) => rowsAt(band * perBand + k)));
+    bandTop.push(bandTop[band] + tallest * ROW + 40);
+  }
   const rowOf = new Map();
   const nodes = source.map((node, index) => {
     const row = rowOf.get(level[index]) ?? 0;
@@ -61,7 +67,7 @@ export function proposalToDiagram(proposal) {
       key: keyById.get(node.id),
       label: String(node.label ?? "").trim().slice(0, TOUR_LIMITS.labelLength) || `Node ${index + 1}`,
       x: (level[index] % perBand) * COLUMN,
-      y: Math.floor(level[index] / perBand) * bandHeight + row * ROW,
+      y: bandTop[Math.floor(level[index] / perBand)] + row * ROW,
       references: (node.references ?? []).slice(0, TOUR_LIMITS.maxReferencesPerNode).map((ref) => ({ path: ref.path, start_line: ref.start_line, end_line: ref.end_line, ...(ref.symbol ? { symbol: ref.symbol } : {}) })),
     };
   });

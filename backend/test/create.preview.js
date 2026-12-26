@@ -7,7 +7,7 @@
 // on /create, reads the outline the helper proposes (and saves it), confirms it as it is, watches every scene being built, opens the
 // editor and photographs each scene on the Remotion stage. Then it deletes the user (and the tour with it) unless KEEP=1.
 // This costs real AI usage: one outline run and one run for each scene.
-// Environment: REPO (default NeuroSight), SECONDS (length asked for, default 60), BRIEF (the brief text), KEEP=1 keeps the user, DESIGN=1 also designs the figure scenes (real model calls).
+// Environment: REPO (default NeuroSight), SECONDS (length asked for, default 60), BRIEF (the brief text), KEEP=1 keeps the user, DESIGN=1 also designs the figure scenes (real model calls), VOICES=1 also makes the AI voices (real Polly calls).
 import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
@@ -179,7 +179,8 @@ check("It plans a diagram and a picture, result or figures scene", kinds.has("di
       await shot("06b-design-offer", { fullPage: true });
       await page.getByTestId("design-start").click();
       const designStarted = Date.now();
-      const wanted = outline.scenes.map((scene, i) => (["result", "steps", "stats"].includes(scene.layout) ? i : -1)).filter((i) => i >= 0);
+      // Only a scene that was built can be designed: one that could not be built is reported by the build check, not waited for here.
+      const wanted = outline.scenes.map((scene, i) => (["result", "steps", "stats"].includes(scene.layout) && finalStates[i] === "Ready" ? i : -1)).filter((i) => i >= 0);
       const texts = {};
       for (;;) {
         const now = await page.evaluate((list) => list.map((i) => document.querySelector(`[data-testid="design-state-${i}"]`)?.textContent ?? (document.querySelector(`[data-testid="design-failed-${i}"]`) ? "failed" : "")), wanted);
@@ -197,6 +198,34 @@ check("It plans a diagram and a picture, result or figures scene", kinds.has("di
       await shot("06c-designed", { fullPage: true });
       check("The figure scenes are designed", designedCount === wanted.length, `${designedCount} of ${wanted.length} in ${((Date.now() - designStarted) / 1000).toFixed(0)} s`);
       for (const [i, text] of Object.entries(texts)) if (text === "failed") say(`   scene ${Number(i) + 1}: ${(await page.getByTestId(`design-failed-${i}`).innerText().catch(() => "")).slice(0, 300)}`);
+    }
+  }
+  // 4c. With VOICES=1: an AI voice for every scene that has a script (real Polly calls, a fraction of a cent each).
+  let voicesMade = 0;
+  if (process.env.VOICES === "1") {
+    const panel = page.getByTestId("voice-panel");
+    const shown = await panel.isVisible().catch(() => false);
+    check("The board offers to make the voices", shown);
+    if (shown) {
+      say(`   voice button: ${await page.getByTestId("voice-start").innerText()}`);
+      await shot("06d-voice-offer", { fullPage: true });
+      await page.getByTestId("voice-start").click();
+      const voiceStarted = Date.now();
+      for (;;) {
+        const states = await page.evaluate((n) => Array.from({ length: n }, (_, i) => document.querySelector(`[data-testid="voice-state-${i}"]`)?.textContent ?? (document.querySelector(`[data-testid="voice-failed-${i}"]`) ? "failed" : "")), total);
+        const working = states.filter((text) => text === "Making the voice").length;
+        const done = states.filter((text) => text === "Voice added").length;
+        const failed = states.filter((text) => text === "failed").length;
+        if (working === 0 && (done > 0 || failed > 0) && !(await page.getByTestId("voice-start").isDisabled().catch(() => false))) {
+          voicesMade = done;
+          break;
+        }
+        if (Date.now() - voiceStarted > 8 * 60 * 1000) break;
+        await sleep(3000);
+      }
+      await shot("06e-voices-done", { fullPage: true });
+      const stillNeeding = await page.getByTestId("voice-panel").isVisible().catch(() => false);
+      check("Every scene with a script has a voice", voicesMade > 0 && !stillNeeding, `${voicesMade} voices in ${((Date.now() - voiceStarted) / 1000).toFixed(0)} s`);
     }
   }
   // 5. The editor: every scene on the Remotion stage, none of them still a placeholder.

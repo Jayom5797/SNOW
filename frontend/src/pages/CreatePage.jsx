@@ -11,6 +11,7 @@ import PageTrail from "../components/nav/PageTrail.jsx";
 import useAgentRun from "../hooks/useAgentRun.js";
 import useSceneBuilder, { recallCreate, rememberCreate } from "../hooks/useSceneBuilder.js";
 import useSceneDesigner from "../hooks/useSceneDesigner.js";
+import useSceneVoices from "../hooks/useSceneVoices.js";
 import { apiFetch } from "../lib/api.js";
 import { backend } from "../lib/backend.js";
 import { BRIEF_IDEAS, LENGTHS } from "../lib/make.js";
@@ -156,13 +157,14 @@ function BriefStep() {
 function BuildView({ jobId, saved }) {
   const builder = useSceneBuilder({ key: jobId, tourId: saved.tourId, outline: saved.outline, brief: saved.brief, repositoryId: saved.repositoryId });
   const designer = useSceneDesigner({ tourId: saved.tourId, outline: saved.outline, states: builder.states });
+  const voices = useSceneVoices({ tourId: saved.tourId, states: builder.states });
   return (
     <div className="make" data-testid="create-build">
       <Steps current="build" />
       <p className="acct-note" data-testid="create-brief-echo">
         Your brief: {saved.brief}
       </p>
-      <BuildBoard outline={saved.outline} states={builder.states} summary={builder.summary} tourId={saved.tourId} onRetry={builder.retry} editorHref={`/tours/${saved.tourId}`} designer={designer} />
+      <BuildBoard outline={saved.outline} states={builder.states} summary={builder.summary} tourId={saved.tourId} onRetry={builder.retry} editorHref={`/tours/${saved.tourId}`} designer={designer} voices={voices} />
     </div>
   );
 }

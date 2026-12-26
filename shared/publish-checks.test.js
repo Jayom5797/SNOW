@@ -184,3 +184,16 @@ describe("a designed scene (task 50)", () => {
     expect(checkBeforePublishing(base())).toEqual({ errors: [], warnings: [] });
   });
 });
+
+describe("a scene that was never built", () => {
+  const placeholder = { key: "scene-4", title: "Detail the steps", notes: "", diagram_id: null, layers: [{ key: "building", kind: "text", text: "Building this scene..." }] };
+  const base = { pinnedSnapshotId: null, diagrams: new Map(), recordings: new Map(), transcripts: new Set(), files: new Map() };
+  it("is an error, so it cannot be published or exported as a placeholder card", () => {
+    const result = checkBeforePublishing({ ...base, content: { schema: 2, scenes: [placeholder] } });
+    expect(result.errors.map((e) => e.message).join(" ")).toMatch(/still the placeholder "Building this scene..."/);
+  });
+  it("is not reported for a scene that has real layers", () => {
+    const built = { ...placeholder, layers: [{ key: "l1", kind: "text", text: "A real line" }] };
+    expect(checkBeforePublishing({ ...base, content: { schema: 2, scenes: [built] } }).errors.some((e) => /placeholder/.test(e.message))).toBe(false);
+  });
+});

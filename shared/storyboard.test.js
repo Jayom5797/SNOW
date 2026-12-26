@@ -693,3 +693,18 @@ describe("sceneGoal for a diagram scene that has a picture", () => {
     expect(goal).not.toContain("The scene must keep it");
   });
 });
+describe("shortenScene cuts step cards and stats", () => {
+  const long = "Base CNNs produce probability vectors, which a logistic regression meta-learner combines into one answer.";
+  it("cuts a step detail that is a little over its limit at a word, and drops cards past the maximum", () => {
+    const steps = Array.from({ length: 10 }, (_, i) => ({ label: `Step ${i}`, detail: long }));
+    const shortened = shortenScene({ layout: "steps", lines: ["Steps"], steps });
+    expect(shortened.steps).toHaveLength(8);
+    expect(shortened.steps[0].detail.length).toBeLessThanOrEqual(80);
+    expect(long.startsWith(shortened.steps[0].detail.replace(/[.,]$/, ""))).toBe(true);
+  });
+  it("cuts a stat label and leaves the figure alone", () => {
+    const shortened = shortenScene({ layout: "stats", lines: ["Numbers"], stats: [{ value: "96.75%", label: "Ensemble accuracy across all four classes on the held out test set of images" }] });
+    expect(shortened.stats[0].value).toBe("96.75%");
+    expect(shortened.stats[0].label.length).toBeLessThanOrEqual(40);
+  });
+});

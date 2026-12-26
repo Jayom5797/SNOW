@@ -16,6 +16,9 @@
 // With symbols and lines the checks also ask whether the lines are the RIGHT ones: a reference
 // that names a symbol should sit where that symbol is, and should not point at blank lines.
 export const LONG_RANGE_LINES = 200;
+/** The key of the one layer of a scene that is waiting to be built (frontend/src/lib/outline.js uses the same). */
+export const BUILDING_LAYER_KEY = "building";
+export const isBuildingPlaceholder = (scene) => Array.isArray(scene?.layers) && scene.layers.length === 1 && scene.layers[0]?.key === BUILDING_LAYER_KEY && !scene.composition;
 // The studio's "Use a sample diagram" names its diagram with this start (frontend/src/lib/sampleDiagram.js).
 export const SAMPLE_DIAGRAM_PREFIX = "Sample diagram";
 
@@ -32,6 +35,8 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
   scenes.forEach((scene, index) => {
     const name = scene.title || `Scene ${index + 1}`;
     const diagram = scene.diagram_id ? diagrams.get(scene.diagram_id) : null;
+    // A scene the helper has not built (or could not build) is the placeholder "Building this scene...": it would be published and exported as that card.
+    if (isBuildingPlaceholder(scene)) errors.push({ scene: name, message: `"${name}" is still the placeholder "Building this scene...", so it was not built. Build it again from the Create page, write it yourself in the editor, or delete it.` });
     if (scene.diagram_id && !diagram) {
       errors.push({ scene: name, message: `"${name}" points at a diagram that no longer exists. Choose another diagram for it.` });
     }

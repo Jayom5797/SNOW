@@ -596,6 +596,14 @@ export function shortenScene(scene, { keep = [] } = {}) {
     if (typeof out.result.note === "string") out.result.note = fitText(out.result.note, C.note);
     if (Array.isArray(out.result.rows)) out.result.rows = out.result.rows.map((row) => (row && typeof row.label === "string" ? { ...row, label: fitText(row.label, C.label) } : row));
   }
+  // Step cards and stats: a label or detail a few characters over its limit is cut at a word, the way a headline is. Extra cards are dropped.
+  const CARD = LAYER_CARD_LIMITS;
+  if (Array.isArray(scene.steps)) {
+    out.steps = scene.steps.slice(0, CARD.maxSteps).map((item) => (item && typeof item === "object" ? { ...item, ...(typeof item.label === "string" ? { label: fitText(item.label, CARD.label) } : {}), ...(typeof item.detail === "string" ? { detail: fitText(item.detail, CARD.detail, { sentences: true }) } : {}) } : item));
+  }
+  if (Array.isArray(scene.stats)) {
+    out.stats = scene.stats.slice(0, CARD.maxStats).map((item) => (item && typeof item === "object" && typeof item.label === "string" ? { ...item, label: fitText(item.label, CARD.label) } : item));
+  }
   return out;
 }
 /** Phrases a builder writes when it explains its own gap to itself. They never belong on screen or in a voice-over. */

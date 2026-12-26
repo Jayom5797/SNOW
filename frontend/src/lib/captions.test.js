@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { activeWordIndex, wordsOfSegment } from "./captions.js";
+import { activeWordIndex, captionWindow, wordsOfSegment } from "./captions.js";
 
 describe("wordsOfSegment", () => {
   const segment = { start_ms: 1000, end_ms: 3000, text: "Upload the file today" };
@@ -32,5 +32,37 @@ describe("activeWordIndex", () => {
     expect(activeWordIndex(words, 0)).toBe(0);
     expect(activeWordIndex(words, 1500)).toBe(1);
     expect(activeWordIndex(words, 9999)).toBe(3);
+  });
+});
+
+describe("captionWindow", () => {
+  const words = (text) => text.split(" ").map((t) => ({ text: t }));
+  const LONG = words("The system includes a Presentation Layer, an API Gateway, a Model Cache, and two modules. Uncertainty comes next, then evidence, then the report");
+  it("shows one short phrase of a long line, cut at a comma or a full stop", () => {
+    const first = captionWindow(LONG, 0);
+    expect(first.offset).toBe(0);
+    expect(first.words.map((w) => w.text).join(" ")).toBe("The system includes a Presentation Layer,");
+    const second = captionWindow(LONG, 7);
+    expect(second.words[0].text).toBe("an");
+    expect(second.offset).toBe(first.words.length);
+  });
+  it("never shows more than the longest allowed phrase", () => {
+    const run = words("one two three four five six seven eight nine ten eleven twelve thirteen");
+    for (let i = 0; i < run.length; i += 1) expect(captionWindow(run, i, 9).words.length).toBeLessThanOrEqual(9);
+  });
+  it("covers every word exactly once across the phrases", () => {
+    const seen = new Set();
+    for (let i = 0; i < LONG.length; i += 1) {
+      const { words: shown, offset } = captionWindow(LONG, i);
+      expect(offset + shown.length).toBeGreaterThan(i);
+      expect(offset).toBeLessThanOrEqual(i);
+      shown.forEach((_, k) => seen.add(offset + k));
+    }
+    expect(seen.size).toBe(LONG.length);
+  });
+  it("shows the first phrase before the first word and keeps a short line whole", () => {
+    expect(captionWindow(LONG, -1).offset).toBe(0);
+    expect(captionWindow(words("Short line here"), 1)).toEqual({ words: words("Short line here"), offset: 0 });
+    expect(captionWindow([], 0)).toEqual({ words: [], offset: 0 });
   });
 });

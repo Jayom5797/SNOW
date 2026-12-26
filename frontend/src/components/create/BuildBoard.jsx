@@ -9,7 +9,7 @@ const stateText = (state) => (state.status === "building" && state.placing ? "Pu
  * can be opened at any time and the scenes still being built fill in as they finish. A scene that could not be built says why and can
  * be built again on its own.
  */
-export default function BuildBoard({ outline, states, summary, tourId, onRetry, editorHref, designer = null }) {
+export default function BuildBoard({ outline, states, summary, tourId, onRetry, editorHref, designer = null, voices = null }) {
   const heading = summary.finished
     ? summary.failed === 0
       ? "Every scene is built."
@@ -30,6 +30,28 @@ export default function BuildBoard({ outline, states, summary, tourId, onRetry, 
           </p>
           <button type="button" className="auth-button auth-button--primary" onClick={designer.start} disabled={designer.running || designer.eligible.length === 0} data-testid="design-start">
             {designer.running ? "Designing" : designer.eligible.length === 1 ? "Design this scene" : `Design these ${designer.eligible.length} scenes`}
+          </button>
+        </div>
+      ) : null}
+      {voices && summary.finished && (voices.needing.length > 0 || voices.running) ? (
+        <div className="build__design" data-testid="voice-panel">
+          <h3>Add a voice</h3>
+          <p className="acct-note">
+            {voices.needing.length === 1 ? "One scene has" : `${voices.needing.length} scenes have`} a script and no voice yet. A made voice reads each script. It is labelled as AI in the video, and you can record your own over it
+            in the editor at any time. Each voice takes a few seconds, two at a time.
+          </p>
+          <label htmlFor="voice-pick" className="build__voice-label">
+            Voice
+          </label>
+          <select id="voice-pick" value={voices.voice} onChange={(event) => voices.setVoice(event.target.value)} disabled={voices.running} data-testid="voice-pick">
+            {voices.voices.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.label ?? item.id}
+              </option>
+            ))}
+          </select>
+          <button type="button" className="auth-button auth-button--primary" onClick={voices.start} disabled={voices.running || voices.needing.length === 0} data-testid="voice-start">
+            {voices.running ? "Making the voices" : voices.needing.length === 1 ? "Make this voice" : `Make ${voices.needing.length} voices`}
           </button>
         </div>
       ) : null}
@@ -67,6 +89,11 @@ export default function BuildBoard({ outline, states, summary, tourId, onRetry, 
                     Build again
                   </button>
                 ) : null}
+                {voices && voices.stateOf(index).status === "failed" ? (
+                  <span className="auth-message auth-message--error" role="alert" data-testid={`voice-failed-${index}`}>
+                    The voice failed: {voices.stateOf(index).message}
+                  </span>
+                ) : null}
                 {designer && designer.stateOf(index).status === "designing" ? (
                   <>
                     <Orb state="working" size={20} label={`Scene ${index + 1} is being designed`} />
@@ -74,6 +101,18 @@ export default function BuildBoard({ outline, states, summary, tourId, onRetry, 
                   </>
                 ) : null}
                 {designer && designer.stateOf(index).status === "done" ? <span className="acct-note" data-testid={`design-state-${index}`}>Designed</span> : null}
+                {voices && voices.stateOf(index).status === "working" ? (
+                  <>
+                    <Orb state="working" size={20} label={`The voice of scene ${index + 1} is being made`} />
+                    <span data-testid={`voice-state-${index}`}>Making the voice</span>
+                  </>
+                ) : null}
+                {voices && voices.stateOf(index).status === "done" ? <span className="acct-note" data-testid={`voice-state-${index}`}>Voice added</span> : null}
+                {voices && voices.stateOf(index).status === "failed" && !voices.running ? (
+                  <button type="button" className="auth-button auth-button--ghost" onClick={() => voices.retry(index)} data-testid={`voice-retry-${index}`}>
+                    Make the voice again
+                  </button>
+                ) : null}
                 {designer && designer.stateOf(index).status === "failed" && !designer.running ? (
                   <button type="button" className="auth-button auth-button--ghost" onClick={() => designer.retry(index)} data-testid={`design-retry-${index}`}>
                     Design again
