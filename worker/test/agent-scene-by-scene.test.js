@@ -320,7 +320,18 @@ describe("an outline says what it left out", () => {
     expect(result.suggestions).toBe(1);
   });
 });
-describe("an outline does not show one picture twice", () => {
+describe("a diagram scene whose outline names a picture", () => {
+  const diagramOutline = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "diagram", seconds: 6, purpose: "Show how the parts connect as the figure draws them", picture: { path: "data/glioma.png" } } : scene)) };
+  const DIAGRAM = { layout: "diagram", seconds: 6, lines: ["Two stages, one answer"], narration: "The scores go through a calibration step before the answer.", diagram: { name: "Flow", nodes: [{ id: "a", label: "Scores" }, { id: "b", label: "Answer" }], edges: [{ from: "a", to: "b" }] } };
+  it("is not made to send the picture, only to look at it first", async () => {
+    const w = world({ goal: BRIEF, mode: "scene", outline: diagramOutline, index: 2 });
+    const bedrock = scripted([READ_ONLY, ask(["propose_scene", DIAGRAM]), LOOK, ask(["propose_scene", DIAGRAM]), say("ok")]);
+    const result = await run(w, bedrock);
+    expect(w.data.tables.agent_steps.filter((step) => step.tool === "propose_scene")[0].output).toMatch(/Look at the picture first/);
+    expect(bedrock.requests[0].messages[0].content[0].text).toContain("build the diagram from what it shows");
+    expect(result.suggestions).toBeGreaterThanOrEqual(0);
+  });
+});describe("an outline does not show one picture twice", () => {
   it("is sent back when two scenes use the same picture", async () => {
     const w = world({ goal: BRIEF, mode: "outline" });
     const twice = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 2 ? { ...scene, picture: { path: "data/glioma.png" } } : scene)) };

@@ -129,7 +129,7 @@ export function suggestPaths(path, allPaths, { max = 15 } = {}) {
  * `mode` is "diagram" (propose diagrams with code references) or "storyboard" (propose one short video made of
  * text cards and diagrams). The read tools are the same; only the one write tool differs.
  */
-export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null, brief = "", purpose = "", picture: scenePicture = null }) {
+export async function createTourBuilderTools({ client, storage, snapshotId, onProposal, mode = "diagram", maxSeconds = null, needDiagram = false, repositoryName = null, brief = "", purpose = "", picture: scenePicture = null, lookAt = null }) {
   // Everything the agent has read so far, as text. A figure on screen must occur in it (see the storyboard's `grounded` check), so a
   // number the model made up is sent back instead of reaching a video. The agent's own proposals are not part of it.
   let corpus = "";
@@ -463,9 +463,10 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         // figures, so the helper falls back to words) is sent back: with no figures the scene is a "picture" scene, a picture and a caption.
         // A caption must say what the picture shows. A builder that never looked at it writes the outline's guess (a "heat map" over a
         // calibration chart), so the picture has to have been looked at first.
-        if (scenePicture && !looked.has(scenePicture)) {
+        const mustLook = scenePicture ?? lookAt;
+        if (mustLook && !looked.has(mustLook)) {
           refusals += 1;
-          throw new Error(`The scene was not saved. Look at the picture first: call view_image with "${scenePicture}", then write the lines and the narration about what it really shows (a chart is a chart, a scan is a scan), not what the outline hoped for.`);
+          throw new Error(`The scene was not saved. Look at the picture first: call view_image with "${mustLook}", then write the lines and the narration about what it really shows (a chart is a chart, a scan is a scan), not what the outline hoped for.`);
         }
         if (scenePicture && made.scene.picture?.path !== scenePicture) {
           refusals += 1;

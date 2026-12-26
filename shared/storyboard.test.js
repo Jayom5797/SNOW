@@ -673,3 +673,20 @@ describe("checkScene refuses a caption that only says it is a picture", () => {
     expect(checkScene(scene(["Glioma sample, brain MRI", "One of four classes the model separates"]), { needNarration: true }).ok).toBe(true);
   });
 });
+describe("digits that belong to a name are not figures", () => {
+  it("does not ask for ResNet50, DenseNet121, EfficientNet-B0, VGG-16 or COVID-19 in the files", () => {
+    expect(missingNumbers("Three CNNs: ResNet50, DenseNet121 and EfficientNet-B0, plus VGG-16 on COVID-19 data.", "nothing here")).toEqual([]);
+  });
+  it("still asks for a real figure next to a name", () => {
+    expect(missingNumbers("ResNet50 reaches 97.4% on its own.", "ResNet50 only")).toEqual(["97.4"]);
+    expect(missingNumbers("accuracy 85 for ResNet50", "no figures")).toEqual(["85"]);
+  });
+});
+describe("sceneGoal for a diagram scene that has a picture", () => {
+  const outline = { title: "T", look: "calm", scenes: [{ layout: "title", seconds: 3, purpose: "Open with the name of it" }, { layout: "diagram", seconds: 8, purpose: "Show the architecture of the system", picture: { path: "docs/arch.png" } }, { layout: "end", seconds: 3, purpose: "Close with the name" }] };
+  it("says to build the diagram from the picture and not to send the picture", () => {
+    const goal = sceneGoal({ brief: "b", outline, index: 1 });
+    expect(goal).toContain("Look at the picture docs/arch.png with view_image and build the diagram from what it shows");
+    expect(goal).not.toContain("The scene must keep it");
+  });
+});
