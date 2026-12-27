@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { emptyDiagram, TOUR_LIMITS, validateDiagram } from "../../../shared/tour-schema.js";
-import { addEdge, addNode, addReference, checkRange, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode, addNodeAt, addNodeFrom, arrowBetween, edgeHandles, routeOf, runsSideways } from "./diagram.js";
+import { addEdge, addNode, addReference, checkRange, moveNode, removeEdge, removeNode, removeReference, renameEdge, renameNode, addNodeAt, addNodeFrom, arrowBetween, edgeHandles, routeOf, runsSideways, elbowPath, focalKeys, edgeSlots } from "./diagram.js";
 
 const ref = (start = 1, end = 5) => ({ path: "app/main.py", start_line: start, end_line: end });
 // The helpers work on a scene-shaped object: the diagram plus the scene's highlights.
@@ -181,20 +181,91 @@ describe("arrows that wrap to the next row", () => {
   it("draws a rightward arrow from the right side to the left side", () => {
     const arrow = arrowBetween(box(0, 0), box(280, 0));
     expect(arrow.direction).toBe("right");
-    expect(arrow.d.startsWith("M 190 30 C")).toBe(true);
+    expect(arrow.d).toBe("M 190 30 L 280 30");
     expect(arrow.d.endsWith("280 30")).toBe(true);
   });
   it("draws a leftward arrow in a row that runs back, from the left side to the right side of the next box", () => {
     const arrow = arrowBetween(box(840, 180), box(560, 180));
     expect(arrow.direction).toBe("left");
-    expect(arrow.d.startsWith("M 840 210 C")).toBe(true);
+    expect(arrow.d.startsWith("M 840 210")).toBe(true);
     expect(arrow.d.endsWith("750 210")).toBe(true);
   });
   it("draws a wrapped arrow from the bottom of one box to the top of the next", () => {
     const arrow = arrowBetween(box(840, 0), box(840, 180));
     expect(arrow.direction).toBe("down");
-    expect(arrow.d.startsWith("M 935 60 C")).toBe(true);
+    expect(arrow.d.startsWith("M 935 60")).toBe(true);
     expect(arrow.d.endsWith("935 180")).toBe(true);
     expect(arrowBetween(box(0, 300), box(0, 100)).direction).toBe("up");
+  });
+  it("bends at right angles with rounded corners when the boxes are at different heights, and never draws a diagonal", () => {
+    const arrow = arrowBetween(box(0, 0), box(280, 120));
+    expect(arrow.d).toMatch(/^M 190 30 L 227 30 Q 235 30 235 38 L 235 142 Q 235 150 243 150 L 280 150$/);
+    expect(arrow.mid).toEqual({ x: 235, y: 90 });
+  });
+  it("keeps a corner from eating more than half of a short side", () => {
+    expect(elbowPath([{ x: 0, y: 0 }, { x: 10, y: 0 }, { x: 10, y: 6 }], 8)).toBe("M 0 0 L 7 0 Q 10 0 10 3 L 10 6");
+  });
+});
+describe("attach points", () => {
+  const box = (x, y, w = 190, h = 60) => ({ x, y, w, h });
+  it("gives two arrows leaving the same side different points, ordered by where they go", () => {
+    const boxes = new Map([["a", box(0, 0)], ["b", box(0, 200)], ["c", box(400, 200)]]);
+    const slots = edgeSlots(boxes, [{ key: "e1", from: "a", to: "c" }, { key: "e2", from: "a", to: "b" }]);
+    const first = arrowBetween(boxes.get("a"), boxes.get("b"), slots.get("e2"));
+    const second = arrowBetween(boxes.get("a"), boxes.get("c"), slots.get("e1"));
+    expect(first.d.split(" ").slice(0, 3).join(" ")).not.toBe(second.d.split(" ").slice(0, 3).join(" "));
+  });
+  it("also keeps an arrow going in apart from an arrow going out on the same side", () => {
+    const boxes = new Map([["a", box(0, 0)], ["b", box(0, 200)], ["c", box(0, 400)]]);
+    const slots = edgeSlots(boxes, [{ key: "e1", from: "a", to: "b" }, { key: "e2", from: "b", to: "a" }]);
+    expect(slots.get("e1").in).not.toEqual(slots.get("e2").out);
+    expect(slots.get("e1").out[1]).toBe(2);
+  });
+  it("leaves a single arrow in the middle of its side", () => {
+    const boxes = new Map([["a", box(0, 0)], ["b", box(280, 0)]]);
+    expect(edgeSlots(boxes, [{ key: "e", from: "a", to: "b" }]).get("e")).toEqual({ out: [0, 1], in: [0, 1] });
+  });
+  it("skips an edge to a box that is not there", () => {
+    expect(edgeSlots(new Map([["a", box(0, 0)]]), [{ key: "e", from: "a", to: "x" }]).size).toBe(0);
+  });
+});
+describe("arrows round the boxes in their way", () => {
+  const box = (x, y, w = 190, h = 60) => ({ x, y, w, h });
+  it("goes straight when nothing is in the way", () => {
+    expect(arrowBetween(box(0, 0), box(280, 0), undefined, [box(0, 300)]).d).toBe("M 190 30 L 280 30");
+  });
+  it("goes round a box that sits in the path of a vertical arrow, and does not touch it", () => {
+    const blocker = box(0, 180);
+    const arrow = arrowBetween(box(0, 0), box(0, 360), undefined, [blocker]);
+    const numbers = arrow.d.match(/-?\d+(?:\.\d+)?/g).map(Number);
+    const xs = numbers.filter((_, i) => i % 2 === 0);
+    // The route reaches a column outside the blocker (x below 0 or above 190), so no segment crosses it.
+    expect(xs.some((x) => x < -6 || x > 196)).toBe(true);
+  });
+  it("goes round a box in the path of a sideways arrow", () => {
+    const arrow = arrowBetween(box(0, 0), box(600, 0), undefined, [box(300, 0)]);
+    const ys = arrow.d.match(/-?\d+(?:\.\d+)?/g).map(Number).filter((_, i) => i % 2 === 1);
+    expect(ys.some((y) => y < -6 || y > 66)).toBe(true);
+  });
+  it("keeps the plain route when no way round is clear", () => {
+    const wall = [box(-2000, 100, 4000, 40)];
+    const arrow = arrowBetween(box(0, 0), box(0, 300), undefined, wall);
+    expect(arrow.d.startsWith("M 95 60")).toBe(true);
+  });
+});
+describe("the focal box", () => {
+  const nodes = ["a", "b", "c", "d", "e"].map((key) => ({ key }));
+  const edge = (from, to) => ({ key: from + to, from, to });
+  it("is the box with the most connections when it has three or more", () => {
+    expect(focalKeys({ nodes, edges: [edge("a", "b"), edge("a", "c"), edge("d", "a"), edge("c", "e")] })).toEqual(["a"]);
+  });
+  it("is nothing for a plain chain, where no box stands out", () => {
+    expect(focalKeys({ nodes, edges: [edge("a", "b"), edge("b", "c"), edge("c", "d"), edge("d", "e")] })).toEqual([]);
+  });
+  it("is nothing when three or more boxes tie, so the accent never goes on everything", () => {
+    expect(focalKeys({ nodes: nodes.slice(0, 4), edges: [edge("a", "b"), edge("a", "c"), edge("a", "d"), edge("b", "c"), edge("b", "d"), edge("c", "d")] })).toEqual([]);
+  });
+  it("copes with no diagram", () => {
+    expect(focalKeys(null)).toEqual([]);
   });
 });

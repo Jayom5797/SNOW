@@ -227,23 +227,136 @@ const HANDLES = {
 /** The handle ids of a React Flow edge between two nodes. An arrow to the right uses the default handles (no ids). */
 export const edgeHandles = (from, to) => HANDLES[routeOf(from, to)];
 
-/** The same decision for drawn boxes ({x, y, w, h}): the path of the arrow, and the middle of it for a label. */
-export function arrowBetween(from, to) {
+export const ELBOW_RADIUS = 8;
+/**
+ * A path through the given points with right angles, each corner rounded by up to `radius` (never more than half of either side, so two
+ * corners close together do not cross). Connectors that bend at right angles read as wiring between parts; diagonals and curves read as
+ * decoration (diagram-design, MIT: "orthogonal connectors, rounded elbows, no diagonals").
+ */
+export function elbowPath(points, radius = ELBOW_RADIUS) {
+  const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+  const toward = (a, b, by) => {
+    const length = dist(a, b);
+    return length === 0 ? a : { x: a.x + ((b.x - a.x) / length) * by, y: a.y + ((b.y - a.y) / length) * by };
+  };
+  const round = (n) => Math.round(n * 100) / 100;
+  let d = `M ${round(points[0].x)} ${round(points[0].y)}`;
+  for (let i = 1; i < points.length - 1; i += 1) {
+    const r = Math.min(radius, dist(points[i - 1], points[i]) / 2, dist(points[i], points[i + 1]) / 2);
+    const before = toward(points[i], points[i - 1], r);
+    const after = toward(points[i], points[i + 1], r);
+    d += ` L ${round(before.x)} ${round(before.y)} Q ${round(points[i].x)} ${round(points[i].y)} ${round(after.x)} ${round(after.y)}`;
+  }
+  const end = points[points.length - 1];
+  return `${d} L ${round(end.x)} ${round(end.y)}`;
+}
+/**
+ * The box that the work passes through most: the one with the most connections, when that is three or more and it is the only one (or one
+ * of two). A diagram with no such hub (a plain chain) has no focal box, and the accent is left to what the narration points at. The
+ * accent marks one or two things; a box that is lit everywhere is lit nowhere.
+ */
+export function focalKeys(diagram) {
+  const degree = new Map((diagram?.nodes ?? []).map((node) => [node.key, 0]));
+  for (const edge of diagram?.edges ?? []) {
+    if (degree.has(edge.from)) degree.set(edge.from, degree.get(edge.from) + 1);
+    if (degree.has(edge.to)) degree.set(edge.to, degree.get(edge.to) + 1);
+  }
+  const most = Math.max(0, ...degree.values());
+  if (most < 3) return [];
+  const top = [...degree].filter(([, count]) => count === most).map(([key]) => key);
+  return top.length <= 2 ? top : [];
+}
+const EXIT_SIDE = { right: "right", left: "left", down: "bottom", up: "top" };
+const ENTER_SIDE = { right: "left", left: "right", down: "top", up: "bottom" };
+/**
+ * Where along its side each arrow leaves or arrives, so two arrows never share a point or run on top of each other (diagram-design: no
+ * shared attach points). `boxes` is a Map of key to {x, y, w, h}. Returns a Map of edge key to {out: [index, count], in: [index, count]};
+ * arrows on one side are ordered by where their other end is, so they do not cross each other needlessly.
+ */
+export function edgeSlots(boxes, edges) {
+  const groups = new Map();
+  const add = (id, edge, order, way) => {
+    if (!groups.has(id)) groups.set(id, []);
+    groups.get(id).push({ edge, order, way });
+  };
+  for (const edge of edges) {
+    const from = boxes.get(edge.from);
+    const to = boxes.get(edge.to);
+    if (!from || !to) continue;
+    const direction = routeOf(from, to);
+    const across = direction === "right" || direction === "left" ? (box) => box.y + box.h / 2 : (box) => box.x + box.w / 2;
+    // Arrows going in and arrows going out share a side's room, so a box never has two arrows on one point.
+    add(`${edge.from}:${EXIT_SIDE[direction]}`, edge, across(to), "out");
+    add(`${edge.to}:${ENTER_SIDE[direction]}`, edge, across(from), "in");
+  }
+  const slots = new Map();
+  for (const [id, list] of groups) {
+    list.sort((a, b) => a.order - b.order || String(a.edge.key).localeCompare(String(b.edge.key)));
+    list.forEach(({ edge, way }, index) => {
+      const current = slots.get(edge.key) ?? { out: [0, 1], in: [0, 1] };
+      current[way] = [index, list.length];
+      slots.set(edge.key, current);
+    });
+  }
+  return slots;
+}
+const along = (start, length, [index, count]) => start + (length * (index + 1)) / (count + 1);
+const CLEARANCE = 6; // how far an arrow keeps from a box it is not going to
+const DETOUR = 14; // how far an arrow runs straight out of a box before it turns, when it has to go around
+/** True when no segment of the path touches a box (grown by CLEARANCE) in `obstacles`. Segments are horizontal or vertical. */
+function pathIsClear(points, obstacles) {
+  for (let i = 0; i < points.length - 1; i += 1) {
+    const x0 = Math.min(points[i].x, points[i + 1].x);
+    const x1 = Math.max(points[i].x, points[i + 1].x);
+    const y0 = Math.min(points[i].y, points[i + 1].y);
+    const y1 = Math.max(points[i].y, points[i + 1].y);
+    for (const box of obstacles) if (x1 >= box.x - CLEARANCE && x0 <= box.x + box.w + CLEARANCE && y1 >= box.y - CLEARANCE && y0 <= box.y + box.h + CLEARANCE) return false;
+  }
+  return true;
+}
+const lengthOf = (points) => points.reduce((sum, point, i) => (i === 0 ? 0 : sum + Math.abs(point.x - points[i - 1].x) + Math.abs(point.y - points[i - 1].y)), 0);
+/**
+ * Picks the plain route when it is clear, and otherwise the shortest route that goes round the boxes in the way through a channel beside
+ * them (diagram-design: an arrow never passes behind a box it is not going to). With no clear route the plain one is kept.
+ */
+function chooseRoute(plain, detours, obstacles) {
+  if (obstacles.length === 0 || pathIsClear(plain, obstacles)) return plain;
+  const clear = detours.filter((points) => pathIsClear(points, obstacles)).sort((a, b) => lengthOf(a) - lengthOf(b));
+  return clear[0] ?? plain;
+}
+/** The same decision for drawn boxes ({x, y, w, h}): the path of the arrow, and the middle of it for a label. `slots` comes from edgeSlots. */
+export function arrowBetween(from, to, slots = { out: [0, 1], in: [0, 1] }, obstacles = []) {
   const direction = routeOf(from, to);
   if (direction === "right" || direction === "left") {
     const right = direction === "right";
     const x1 = right ? from.x + from.w : from.x;
-    const y1 = from.y + from.h / 2;
+    const y1 = along(from.y, from.h, slots.out);
     const x2 = right ? to.x : to.x + to.w;
-    const y2 = to.y + to.h / 2;
-    const bend = Math.max(Math.abs(x2 - x1) * 0.5, 30) * (right ? 1 : -1);
-    return { d: `M ${x1} ${y1} C ${x1 + bend} ${y1}, ${x2 - bend} ${y2}, ${x2} ${y2}`, mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, direction };
+    const y2 = along(to.y, to.h, slots.in);
+    const middle = (x1 + x2) / 2;
+    const plain = Math.abs(y1 - y2) < 1 ? [{ x: x1, y: y1 }, { x: x2, y: y2 }] : [{ x: x1, y: y1 }, { x: middle, y: y1 }, { x: middle, y: y2 }, { x: x2, y: y2 }];
+    const inSpan = obstacles.filter((box) => box.x + box.w >= Math.min(x1, x2) - CLEARANCE && box.x <= Math.max(x1, x2) + CLEARANCE);
+    const above = Math.min(y1, y2, ...inSpan.map((box) => box.y)) - DETOUR;
+    const below = Math.max(y1, y2, ...inSpan.map((box) => box.y + box.h)) + DETOUR;
+    const step = right ? DETOUR : -DETOUR;
+    const detours = [above, below].map((cy) => [{ x: x1, y: y1 }, { x: x1 + step, y: y1 }, { x: x1 + step, y: cy }, { x: x2 - step, y: cy }, { x: x2 - step, y: y2 }, { x: x2, y: y2 }]);
+    const route = chooseRoute(plain, detours, obstacles);
+    const longest = route.length === 6 ? { x: (route[2].x + route[3].x) / 2, y: route[2].y } : { x: middle, y: (y1 + y2) / 2 };
+    return { d: elbowPath(route), mid: longest, direction };
   }
   const down = direction === "down";
-  const x1 = from.x + from.w / 2;
+  const x1 = along(from.x, from.w, slots.out);
   const y1 = down ? from.y + from.h : from.y;
-  const x2 = to.x + to.w / 2;
+  const x2 = along(to.x, to.w, slots.in);
   const y2 = down ? to.y : to.y + to.h;
-  const bend = Math.max(Math.abs(y2 - y1) * 0.5, 30) * (down ? 1 : -1);
-  return { d: `M ${x1} ${y1} C ${x1} ${y1 + bend}, ${x2} ${y2 - bend}, ${x2} ${y2}`, mid: { x: (x1 + x2) / 2, y: (y1 + y2) / 2 }, direction };
+  const middle = (y1 + y2) / 2;
+  const plain = Math.abs(x1 - x2) < 1 ? [{ x: x1, y: y1 }, { x: x2, y: y2 }] : [{ x: x1, y: y1 }, { x: x1, y: middle }, { x: x2, y: middle }, { x: x2, y: y2 }];
+  const inSpan = obstacles.filter((box) => box.y + box.h >= Math.min(y1, y2) - CLEARANCE && box.y <= Math.max(y1, y2) + CLEARANCE);
+  const leftOf = Math.min(x1, x2, ...inSpan.map((box) => box.x)) - DETOUR;
+  const rightOf = Math.max(x1, x2, ...inSpan.map((box) => box.x + box.w)) + DETOUR;
+  const step = down ? DETOUR : -DETOUR;
+  const detours = [leftOf, rightOf].map((cx) => [{ x: x1, y: y1 }, { x: x1, y: y1 + step }, { x: cx, y: y1 + step }, { x: cx, y: y2 - step }, { x: x2, y: y2 - step }, { x: x2, y: y2 }]);
+  const route = chooseRoute(plain, detours, obstacles);
+  const longest = route.length === 6 ? { x: route[2].x, y: (route[2].y + route[3].y) / 2 } : { x: (x1 + x2) / 2, y: middle };
+  return { d: elbowPath(route), mid: longest, direction };
 }

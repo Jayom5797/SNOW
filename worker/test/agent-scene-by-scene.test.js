@@ -15,11 +15,11 @@ const FILES = {
 };
 const language = (path) => (path.endsWith(".png") ? "image" : path.endsWith(".md") ? "markdown" : "python");
 
-function world(input, { jobStatus = "running", files: FILES_IN = FILES } = {}) {
+function world(input, { jobStatus = "running", files: FILES_IN = FILES, analysed = false } = {}) {
   const data = createFakeData({
     repositories: [{ id: REPO, owner_id: OWNER, github_owner: "acme", github_name: "neuro" }],
     snapshots: [{ id: "snap-1", repository_id: REPO, owner_id: OWNER, status: "ready", completed_at: "2026-01-01", file_count: 3 }],
-    snapshot_files: Object.keys(FILES_IN).map((path, i) => ({ id: i + 1, snapshot_id: "snap-1", path, language: language(path), support_level: "file", line_count: 4, size_bytes: 10 })),
+    snapshot_files: Object.keys(FILES_IN).map((path, i) => ({ id: i + 1, snapshot_id: "snap-1", path, language: language(path), support_level: analysed && language(path) === "python" ? "deep" : "file", line_count: 4, size_bytes: 10 })),
     symbols: [],
     symbol_edges: [],
     jobs: [{ id: "job-1", owner_id: OWNER, status: jobStatus }],
@@ -133,7 +133,19 @@ describe("an outline has to come from the repository", () => {
     const w = world(outlineJob());
     const plain = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "result", seconds: scene.seconds, purpose: "Show the ensemble accuracy next to each single model", hints: ["README.md"] } : scene)) };
     expect((await run(w, scripted([READ, ask(["propose_outline", plain]), say("ok")]))).suggestions).toBe(1);
-  });  it("needs a code scene to name the file that holds its code", async () => {
+  });  it("needs a diagram scene when the repository has real code, and accepts the outline once one is added", async () => {
+    const files = { ...FILES, "app/a.py": "def a():\n    return 1\n", "app/b.py": "def b():\n    return 2\n" };
+    const w = world(outlineJob(), { files, analysed: true });
+    const withDiagram = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "diagram", seconds: scene.seconds, purpose: "Show how the model code and the helpers connect", hints: ["app/model.py"] } : scene)) };
+    const result = await run(w, scripted([READ, ask(["propose_outline", OUTLINE]), ask(["propose_outline", withDiagram]), say("ok")]));
+    expect(steps(w)[0].output).toMatch(/3 code files but no scene is a "diagram"/);
+    expect(result.suggestions).toBe(1);
+  });
+  it("does not ask for a diagram when the repository has little code", async () => {
+    const w = world(outlineJob());
+    expect((await run(w, scripted([READ, ask(["propose_outline", OUTLINE]), say("ok")]))).suggestions).toBe(1);
+  });
+  it("needs a code scene to name the file that holds its code", async () => {
     const w = world(outlineJob());
     const loose = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "code", seconds: scene.seconds, purpose: "Highlight a key function or rule from the code." } : scene)) };
     await run(w, scripted([READ, ask(["propose_outline", loose]), say("ok")]));

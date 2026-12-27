@@ -549,9 +549,10 @@ export function outlinePictureProblems(outline, { imageCount }) {
   const problems = [];
   (outline?.scenes ?? []).forEach((scene, index) => {
     // A code scene shows code, and the title and end scenes are words: none of them needs a picture even if the purpose names a scan.
-    if (scene.picture || ["picture", "code", "title", "end"].includes(scene.layout)) return;
+    // A steps or stats scene lists stages or figures, and a stage may be called "Grad-CAM" without the scene showing one.
+    if (scene.picture || ["picture", "code", "title", "end", "steps", "stats"].includes(scene.layout)) return;
     const word = PICTURE_WORDS.exec(scene.purpose ?? "");
-    if (word) problems.push(`scene ${index + 1}: the purpose talks about a "${word[0]}" but the scene has no picture. Add "picture": {"path"} with one image from list_images (look at it with view_image), or reword the purpose if no image in the repository fits.`);
+    if (word) problems.push(`scene ${index + 1}: the purpose talks about a "${word[0]}" but the scene has no picture. Add "picture": {"path"} with one image from list_images (look at it with view_image). If no image in the repository really shows it, do not keep the word: change the layout to "statement" or "steps" and describe the idea in words.`);
   });
   return problems;
 }

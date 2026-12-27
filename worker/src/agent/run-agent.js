@@ -70,7 +70,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
 
   const modelId = videoMode ? STORYBOARD_MODEL_ID : MODEL_ID;
   // A video plan reads more and may need a second try, so it gets a larger allowance than a single diagram: and a stronger model, so a plan costs about 50 cents to $1.50.
-  const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 36 } : mode === "outline" ? { maxTokens: OUTLINE_MAX_TOKENS, maxSteps: 24 } : mode === "scene" ? { maxTokens: SCENE_MAX_TOKENS, maxSteps: 22, maxFailedInARow: 8, stopAfterProposal: true } : {};
+  const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 36 } : mode === "outline" ? { maxTokens: OUTLINE_MAX_TOKENS, maxSteps: 24, maxFailedInARow: 8 } : mode === "scene" ? { maxTokens: SCENE_MAX_TOKENS, maxSteps: 22, maxFailedInARow: 8, stopAfterProposal: true } : {};
   const effective = { ...DEFAULT_LIMITS, ...allowance, ...limits };
   const run = must(
     await client

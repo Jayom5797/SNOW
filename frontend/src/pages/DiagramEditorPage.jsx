@@ -221,7 +221,7 @@ function DiagramEditor({ diagramId }) {
     () => {
       if (!content) return [];
       const at = new Map(content.nodes.map((node) => [node.key, node]));
-      return content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" }, ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
+      return content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, type: "smoothstep", pathOptions: { borderRadius: 8 }, markerEnd: { type: "arrowclosed" }, ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
     },
     [content],
   );

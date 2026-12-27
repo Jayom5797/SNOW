@@ -654,6 +654,7 @@ describe("outlinePictureProblems", () => {
     expect(outlinePictureProblems({ scenes: [scene("Show a sample scan")] }, { imageCount: 0 })).toEqual([]);
   });
   it("does not ask a code, title or end scene for a picture", () => {
+    for (const layout of ["steps", "stats"]) expect(outlinePictureProblems({ scenes: [{ layout, seconds: 5, purpose: "The stages include a Grad-CAM overlay" }] }, { imageCount: 3 })).toEqual([]);
     for (const layout of ["code", "title", "end"]) expect(outlinePictureProblems({ scenes: [{ layout, seconds: 5, purpose: "Show the code that reads a scan" }] }, { imageCount: 3 })).toEqual([]);
   });
   it("does not trigger on the word image alone", () => {

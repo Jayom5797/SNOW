@@ -192,7 +192,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
     () => {
       if (!content) return [];
       const at = new Map(content.nodes.map((node) => [node.key, node]));
-      return content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, selected: selected?.kind === "edge" && selected.key === edge.key, markerEnd: { type: "arrowclosed" }, className: classFor(edge.key, "edge"), animated: Boolean(lit?.edges.includes(edge.key)), ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
+      return content.edges.map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, selected: selected?.kind === "edge" && selected.key === edge.key, type: "smoothstep", pathOptions: { borderRadius: 8 }, markerEnd: { type: "arrowclosed" }, className: classFor(edge.key, "edge"), animated: Boolean(lit?.edges.includes(edge.key)), ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
     },
     [content, selected, lit],
   );

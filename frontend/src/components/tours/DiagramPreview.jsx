@@ -18,7 +18,7 @@ export default function DiagramPreview({ diagram, label = "Diagram", highlight =
   const edges = useMemo(
     () => {
       const at = new Map((diagram?.nodes ?? []).map((node) => [node.key, node]));
-      return (diagram?.edges ?? []).map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, markerEnd: { type: "arrowclosed" }, className: lit ? (lit.edges.includes(edge.key) ? "edge-on" : "edge-dim") : undefined, animated: Boolean(lit?.edges.includes(edge.key)), ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
+      return (diagram?.edges ?? []).map((edge) => ({ id: edge.key, source: edge.from, target: edge.to, label: edge.label, type: "smoothstep", pathOptions: { borderRadius: 8 }, markerEnd: { type: "arrowclosed" }, className: lit ? (lit.edges.includes(edge.key) ? "edge-on" : "edge-dim") : undefined, animated: Boolean(lit?.edges.includes(edge.key)), ...(at.get(edge.from) && at.get(edge.to) ? edgeHandles(at.get(edge.from), at.get(edge.to)) : {}) }));
     },
     [diagram, lit],
   );

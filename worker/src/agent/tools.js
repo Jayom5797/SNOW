@@ -438,6 +438,12 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
             problems.push(`the repository states figures (${sample}) but no scene shows them. Add a "stats" scene (two to four headline figures) or a "result" scene, with "hints" naming the file that has them.`);
           }
         }
+        // A repository with real code has parts that connect, and a video about it needs one picture of that. The brief may not ask for it
+        // (a research app's brief talks about results), so the rule is the helper's. Not for a repository of documents and pictures.
+        if (checked.ok && !checked.outline.scenes.some((scene) => scene.layout === "diagram")) {
+          const codeFiles = fileRows.filter((row) => row.support_level === "deep" || row.support_level === "symbols").length;
+          if (codeFiles >= 3) problems.push(`the repository has ${codeFiles} code files but no scene is a "diagram". Make one middle scene a "diagram" that shows how its main parts connect (3 to 6 boxes in the order the work happens), with "hints" naming the files that define them.`);
+        }
         // The helper's own rule (the creator may change this later): open with a title scene and close with an end scene.
         if (checked.ok) {
           const list = checked.outline.scenes;

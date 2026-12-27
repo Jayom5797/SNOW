@@ -2,12 +2,14 @@ import React, { useMemo } from "react";
 import { COLORS, FONT, MONO } from "./theme";
 import { useColors } from "./palette";
 import type { Diagram, DiagramNode, Highlight } from "./types";
-import { activeHighlight, arrowBetween } from "./viewer";
+import { activeHighlight, arrowBetween, focalKeys, edgeSlots } from "./viewer";
 import { useEditing } from "./editing";
 
 // The tour's diagram, as a still-life of boxes and arrows. It follows the viewer's rules (frontend/src/components/tours/CodeNode.jsx):
 // a box shows its name and under it the first code reference, connections run left to right, and while the narration points at
-// something that thing stands out and the rest dims. It is SVG, so a frame is the same in the Player and in the render.
+// something that thing stands out and the rest dims. Its drawing rules come from the diagram-design skill (MIT, github.com/cathrynlavery/diagram-design):
+// connectors bend at right angles, boxes have borders and no shadows, and the accent is for one or two boxes (the hub, see focalKeys) and for
+// whatever the narration is pointing at, never for every box. It is SVG, so a frame is the same in the Player and in the render.
 const DIM = 0.35;
 const FADE_MS = 260;
 const MIN_W = 132;
@@ -94,6 +96,8 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, w
   const highlights = settled ? [] : given;
   const intro = wantsIntro && !settled;
   const { boxes, bounds } = useMemo(() => layout(diagram, clean), [diagram, clean]);
+  const slots = useMemo(() => edgeSlots(boxes, diagram.edges) as Map<string, { out: [number, number]; in: [number, number] }>, [boxes, diagram]);
+  const focal = useMemo(() => new Set(focalKeys(diagram) as string[]), [diagram]);
   // The order the boxes arrive in: left to right, then top to bottom.
   const delays = useMemo(() => new Map([...diagram.nodes].sort((a, b) => a.x - b.x || a.y - b.y).map((node, i) => [node.key, i * NODE_STAGGER_MS])), [diagram]);
   if (diagram.nodes.length === 0) return null;
@@ -121,7 +125,7 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, w
           const to = boxes.get(edge.to);
           if (!from || !to) return null;
           const lit = litness(highlights, ms, (h) => h.edges, edge.key);
-          const arrow = arrowBetween(from, to) as { d: string; mid: { x: number; y: number } };
+          const arrow = arrowBetween(from, to, slots.get(edge.key), [...boxes.values()].filter((other) => other !== from && other !== to)) as { d: string; mid: { x: number; y: number } };
           const born = intro ? clamp01((ms - ((delays.get(edge.from) ?? 0) + NODE_IN_MS * 0.6)) / EDGE_IN_MS) : 1;
           const drawn = 1 - Math.pow(1 - born, 3);
           const hot = lit > 0.95 && highlights.length > 0 && !!activeHighlight(highlights, ms) && (activeHighlight(highlights, ms) as Highlight).edges.includes(edge.key);
@@ -149,13 +153,14 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, w
               {glow && on ? <rect x={box.x - 2} y={box.y - 2} width={box.w + 4} height={box.h + 4} rx={10} fill="none" stroke={c.flame} strokeWidth={5} opacity={0.85} filter="url(#glow)" /> : null}
               {on ? <rect x={box.x - 4} y={box.y - 4} width={box.w + 8} height={box.h + 8} rx={11} fill="none" stroke={c.flame} strokeOpacity={0.35} strokeWidth={6} /> : null}
               <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={8} fill="#1b1a18" stroke={on ? c.flame : "#ece4d440"} strokeWidth={on ? 2 : 1} />
+              {focal.has(box.node.key) && !on ? <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={8} fill={c.flame} fillOpacity={0.1} stroke={c.flame} strokeOpacity={0.8} strokeWidth={1.4} /> : null}
               {box.lines.map((line, i) => (
                 <text key={i} x={box.x + 14} y={box.y + 9 + (i + 0.8) * LINE_H} fill={COLORS.text} fontSize={LABEL_FONT} fontWeight={600}>
                   {line}
                 </text>
               ))}
               {box.code ? (
-                <text x={box.x + 14} y={box.y + 9 + box.lines.length * LINE_H + 11} fill={c.flame} fontSize={CODE_FONT} fontFamily={MONO}>
+                <text x={box.x + 14} y={box.y + 9 + box.lines.length * LINE_H + 11} fill={COLORS.muted} fontSize={CODE_FONT} fontFamily={MONO}>
                   {box.code}
                 </text>
               ) : null}
