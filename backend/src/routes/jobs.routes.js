@@ -410,11 +410,18 @@ async function startDesign(request, response) {
 // public) and has a published version can be exported. The job row names the tour, its link name and the version; the exporter reads
 // nothing else from the request.
 const MAX_ACTIVE_EXPORTS = 1;
-const MAX_EXPORTS_PER_DAY = 10;
+const MAX_EXPORTS_PER_DAY = 20;
 async function startExport(request, response) {
-  const { tourId } = request.body ?? {};
+  const { tourId, publish } = request.body ?? {};
   if (typeof tourId !== "string" || !UUID.test(tourId)) {
     response.status(400).json({ error: "Choose one of your tours." });
+    return;
+  }
+  // `publish: true` makes the video the share link plays, kept next to the published version, instead of a file to download.
+  const forLink = publish === true;
+  // On a developer's computer a render means a whole Chrome and ffmpeg run for every publish, so the link video is only made in the cloud.
+  if (forLink && !usesS3() && process.env.LOCAL_LINK_VIDEO !== "1") {
+    response.status(409).json({ error: "The video for the link is made by the cloud exporter, so it isn't made on this computer." });
     return;
   }
   const db = request.db;
@@ -455,7 +462,7 @@ async function startExport(request, response) {
     response.status(429).json({ error: `You've exported ${MAX_EXPORTS_PER_DAY} videos today, which is the daily limit. Try again tomorrow.` });
     return;
   }
-  const created = await db.from("jobs").insert({ type: "export_video", input: { tour_id: tourId, slug: tour.data.slug, version: latest.data.version } }).select("id").single();
+  const created = await db.from("jobs").insert({ type: "export_video", input: { tour_id: tourId, slug: tour.data.slug, version: latest.data.version, ...(forLink ? { publish: true } : {}) } }).select("id").single();
   if (created.error) return sendDataError(response, created.error);
   const jobId = created.data.id;
   try {
@@ -467,7 +474,7 @@ async function startExport(request, response) {
     response.status(502).json({ error: "The video couldn't be started. Try again in a moment." });
     return;
   }
-  response.status(202).json({ id: jobId, version: latest.data.version });
+  response.status(202).json({ id: jobId, version: latest.data.version, publish: forLink });
 }
 
 // Where to download a finished video from: a signed address that saves the file under the tour's name, or, in development, this API.

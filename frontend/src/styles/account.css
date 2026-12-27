@@ -1478,6 +1478,11 @@
 .public-tour__meta { margin: 0 0 12px; color: var(--color-muted); font-size: 14px; }
 .public-tour .player__head h2, .public-tour .player__head h1 { font-size: 28px; }
 @media (max-width: 560px) { .public-tour { padding: 16px 12px 48px; } }
+/* The video file a share link plays (PublicVideo.jsx): as wide as the page allows, 16 by 9, with the interactive player one button below. */
+.public-video__title { margin: 0 0 12px; font-size: 28px; }
+.public-video__file { display: block; width: 100%; max-height: 66vh; aspect-ratio: 16 / 9; background: #060606; border-radius: 8px; }
+.public-video__more { margin: 12px 0 0; color: var(--color-muted); font-size: 14px; }
+.public-video__more .auth-button { min-height: 44px; }
 /* The presenter's pointer, ripples and pen, and the sheet that records them */
 .stage__diagram { position: relative; }
 .annotations { position: absolute; inset: 0; z-index: 4; pointer-events: none; overflow: hidden; }

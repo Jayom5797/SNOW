@@ -246,7 +246,7 @@ try {
 
   // Places it must not appear ----------------------------------------------------------------------------------------------------------------
   await page.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "active", index: 0, offered: true })));
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?player=1`);
   await page.waitForTimeout(800);
   check("It stays out of the owner's preview", (await guide(page).count()) === 0);
   await page.goto(`${APP}/t/aaaaaaaaaaaa`);

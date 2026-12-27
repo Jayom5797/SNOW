@@ -73,6 +73,10 @@ export type CodeStepData = {
 
 /** A designed scene (task 50): code a model wrote, run only in a sandboxed iframe, and only by the exporter (see DesignedSceneFrame.tsx). */
 export type DesignedScene = { js: string; facts: unknown; pictures?: Record<string, { asset: string; aspect: number }> };
+/** How the presenter's camera picture is placed and styled (shared/tour-schema.js, `presenter`). Only styling: the recording is not changed. */
+export type FaceLayout = { shape?: string; corner?: string; size?: string; mirror?: boolean; x?: number; y?: number; w?: number; look?: { brightness?: number; contrast?: number; saturation?: number }; light?: string };
+/** The presenter's pointer, clicks and pen (frontend/src/lib/annotations.js): ["m", t, x, y], ["c", t, x, y], ["s", t, color, [[dt, x, y], ...]]. */
+export type AnnotationEvent = ["m" | "c", number, number, number] | ["s", number, string, [number, number, number][]];
 export type Trim = { start_ms: number; end_ms: number };
 export type Cut = { start_ms: number; end_ms: number };
 
@@ -92,6 +96,9 @@ export type InputScene = {
   voiceUrl: string | null;
   segments: TranscriptSegment[];
   code: CodeStepData[] | null;
+  /** The recording is a camera recording: its picture is drawn in this layout (the narration is the same file). Times are recording time. */
+  face?: FaceLayout | null;
+  annotations?: AnnotationEvent[];
   /** Set only when the exporter asks for designed scenes (publishedToInput with designed: true). The app's own players never get one. */
   composition?: DesignedScene | null;
 };
@@ -142,6 +149,10 @@ export type VideoScene = {
   segments: TranscriptSegment[];
   code: CodeStepData[] | null;
   composition?: DesignedScene | null;
+  /** The camera picture, drawn from the same file as the voice (`voice.src`) over the same parts. */
+  face?: FaceLayout | null;
+  /** The pointer, clicks and pen, in the scene's own heard time. */
+  annotations?: AnnotationEvent[];
 };
 
 export type TourVideo = {

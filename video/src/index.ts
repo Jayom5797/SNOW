@@ -3,8 +3,9 @@
 export { TourComposition } from "./TourComposition";
 export { resolveVideo, resolveScene, sceneTime, DEFAULT_CARD_MS, VIDEO_LIMIT_MS } from "./build";
 export { SceneStage } from "./SceneStage";
+export { FaceFrame } from "./FaceView";
 export type { StageInput } from "./SceneStage";
-export { planTiming, videoFrames, msToFrames } from "./timing";
+export { planTiming, videoFrames, msToFrames, sceneStartFrames } from "./timing";
 export { prepareVideo } from "./prepare";
 export type { Highlighter } from "./prepare";
 export { tokenizeLines } from "./tokenize";

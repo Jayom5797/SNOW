@@ -205,9 +205,16 @@ try {
   const sentBehind = layers.find((item) => item.kind === "text");
   check("Send back at the bottom puts the layer behind the diagram", sentBehind.behind === true);
   check("The inspector says where the layer sits", /Behind the diagram/.test(await page.getByTestId("layer-position").innerText()));
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await page.getByTestId("monitor").waitFor();
-  check("The preview draws a layer that is behind the diagram under the diagram", (await page.locator("[data-testid=monitor] [data-testid=layers-behind]").count()) === 1 && (await page.locator("[data-testid=monitor] [data-testid=layers]").count()) === 1);
+  await page.getByRole("button", { name: "Scene", exact: true }).click();
+  await page.getByTestId("remotion-stage").waitFor();
+  await page.waitForTimeout(600);
+  const underneath = await page.evaluate((key) => {
+    const stage = document.querySelector("[data-testid=remotion-stage]");
+    const layer = stage.querySelector(`[data-layer-key="${key}"]`);
+    const diagram = stage.querySelector("[data-diagram-fit]");
+    return Boolean(layer && diagram && layer.compareDocumentPosition(diagram) & Node.DOCUMENT_POSITION_FOLLOWING);
+  }, sentBehind.key);
+  check("The scene draws a layer that is behind the diagram under the diagram", underneath);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.getByRole("button", { name: "Bring forward" }).click();
   await waitSaved(page);

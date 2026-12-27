@@ -129,6 +129,8 @@ const publishedTour = (slug, js) => ({
 const PUBLISHED = {
   aaaaaaaaaaaa: publishedTour("aaaaaaaaaaaa", kitScene("Designed words")),
   bbbbbbbbbbbb: publishedTour("bbbbbbbbbbbb", encodeCode('exports.Scene = function Scene() { throw new Error("broken on purpose"); };')),
+  // A published version that has a video file (the dev server answers /api/public/tours/cccccccccccc/video, see vite.audit.config.js).
+  cccccccccccc: publishedTour("cccccccccccc", kitScene("Designed words")),
 };const ok = (data = null) => Promise.resolve({ data, error: null });
 export const backendConfigured = true;
 export const backend = {

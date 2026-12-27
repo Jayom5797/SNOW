@@ -57,7 +57,10 @@ try {
   // A brand-new account is offered the start guide, whose card can sit over page controls. The guide has its own test (onboarding.local.js).
   await context.addInitScript(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
   // The studio opens on the Remotion Scene view; these steps drive the editing canvas, which is the Edit view.
-  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "edit"));
+  await context.addInitScript(() => {
+    window.localStorage.setItem("snow.studio.monitor", "edit");
+    window.localStorage.setItem("snow.noLinkVideo", "1");
+  });
   const page = await context.newPage();
   lastPage = page;
   page.on("response", async (response) => {
@@ -273,7 +276,9 @@ try {
   const sceneUrl = page.url();
   await page.getByRole("link", { name: "Back to the tour" }).click();
   await page.getByRole("link", { name: "Preview the tour" }).click();
-  await page.getByTestId("player").waitFor({ timeout: 30000 });
+  // The preview opens on the video the export draws (Remotion), with the real recording; the interactive player is one link away.
+  await page.getByTestId("video-preview").waitFor({ timeout: 60000 });
+  check("The preview opens on the Remotion video, from real storage", (await page.getByTestId("player").count()) === 0);
   await page.goto(`${new URL(page.url()).origin}${new URL(page.url()).pathname}?chapters=1`);
   await page.getByTestId("player").waitFor({ timeout: 30000 });
   await page.locator(".player__scenes button").nth(1).click();

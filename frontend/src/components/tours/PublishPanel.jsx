@@ -57,6 +57,20 @@ export default function PublishPanel({ tourId, content, pinnedSnapshotId, saveSt
             <strong>{VISIBILITY[tour.visibility]?.label ?? tour.visibility}</strong>: version {latest.version} is live, published {formatDate(latest.created_at)}.
             {changed ? " The draft has changes that viewers can't see yet." : ""}
           </p>
+          <p className="acct-note" data-testid="publish-video" role="status">
+            {publishing.video.phase === "ready" ? "Viewers watch a video file of this version, with the camera, pointer and captions in it. They can still open the interactive player from the page." : null}
+            {publishing.video.phase === "working" ? `Making the video the link plays (${Math.round(publishing.video.progress)}%${publishing.video.message ? `, ${publishing.video.message.toLowerCase()}` : ""}). Until it is ready, viewers see the live player.` : null}
+            {publishing.video.phase === "failed" ? `The video for the link wasn't made: ${publishing.video.message} Viewers see the live player instead.` : null}
+            {publishing.video.phase === "idle" ? "This version has no video file yet, so viewers see the live player." : null}
+            {publishing.video.phase === "failed" || publishing.video.phase === "idle" ? (
+              <>
+                {" "}
+                <button type="button" className="auth-button auth-button--ghost" onClick={publishing.makeVideo} data-testid="make-link-video">
+                  Make the video
+                </button>
+              </>
+            ) : null}
+          </p>
           <div className="publish__link">
             <label htmlFor="share-link">Share link</label>
             <div>

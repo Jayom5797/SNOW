@@ -41,5 +41,19 @@ export function planTiming(scenes: Pick<VideoScene, "durationMs">[], transition:
   return { items, overlaps, frames: Math.max(1, frames) };
 }
 
+/**
+ * The frame each scene's sequence starts at (the same running total TourComposition uses), so a player can open on a given scene. The
+ * scene's own time starts `lead` frames later, after the part it shares with the scene before.
+ */
+export function sceneStartFrames(video: Pick<TourVideo, "scenes" | "transition" | "fps">): number[] {
+  const plan = planTiming(video.scenes, video.transition, video.fps);
+  const starts: number[] = [];
+  let at = 0;
+  plan.items.forEach((item, i) => {
+    starts.push(at);
+    at += item.total - (plan.overlaps[i] ?? 0);
+  });
+  return starts;
+}
 /** Length of the whole video in frames, for the Player and for Remotion's composition. */
 export const videoFrames = (video: Pick<TourVideo, "scenes" | "transition" | "fps">) => planTiming(video.scenes, video.transition, video.fps).frames;

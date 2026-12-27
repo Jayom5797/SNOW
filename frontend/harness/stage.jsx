@@ -11,6 +11,7 @@ import { moveNode } from "../src/lib/diagram.js";
 import { proposalToDiagram } from "../src/lib/proposal.js";
 import CODE_SCENE from "./code-scene.json";
 import { moveLayer, resizeLayer, setLayerHeat, updateBlock } from "../src/lib/layers.js";
+import { nearestSize, presetFace, faceWidth } from "../src/lib/face.js";
 
 const IMAGE_ID = "5b1f0d6e-0000-4000-8000-0000000000aa";
 const SCENE = {
@@ -59,7 +60,11 @@ function makePicture() {
   return canvas.toDataURL("image/png");
 }
 
+// ?face=1 puts the presenter's camera on the stage: a stand-in picture where the live video would be, and a layout the stage can change.
+const WITH_FACE = new URLSearchParams(window.location.search).get("face") === "1";
+const FACE_NODE = <div data-testid="face-picture" style={{ width: "100%", height: "100%", background: "linear-gradient(135deg, #2fbf71, #1a7a4a)" }} />;
 function Harness() {
+  const [faceLayout, setFaceLayout] = useState({ shape: "round", corner: "bottom-right", size: "medium", mirror: true });
   const [scene, setScene] = useState(new URLSearchParams(window.location.search).get("scene") === "code" ? CODE_SCENE : SCENE);
   const [diagram, setDiagram] = useState(new URLSearchParams(window.location.search).get("wrap") === "1" ? WRAPPED.content : DIAGRAM);
   const [selected, setSelected] = useState(null);
@@ -75,7 +80,7 @@ function Harness() {
   };
   const look = useMemo(() => LOOK, []);
   useEffect(() => {
-    window.__stage = { scene, diagram, selected, log, playing };
+    window.__stage = { scene, diagram, selected, log, playing, faceLayout };
   });
   return (
     <div className="layout">
@@ -95,6 +100,9 @@ function Harness() {
           onResizeLayer={(key, w) => edit((current) => resizeLayer(current, key, w), `size:${key}`)}
           onMoveNode={(key, x, y) => setDiagram((current) => moveNode({ diagram: current, highlights: [] }, key, x, y).diagram)}
           onAddNode={() => {}}
+          face={WITH_FACE ? FACE_NODE : null}
+          faceLayout={WITH_FACE ? faceLayout : null}
+          onFace={WITH_FACE ? (patch) => { setFaceLayout((current) => (patch === null ? { ...presetFace(current), size: nearestSize(faceWidth(current)) } : { ...current, ...patch })); setLog((items) => [...items.slice(-30), "face"]); } : null}
           disabled={false}
         />
       </div>

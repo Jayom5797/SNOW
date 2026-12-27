@@ -88,19 +88,18 @@ try {
   const recordingBefore = JSON.stringify(await recordingRow());
 
   const context = await browser.newContext({ viewport: { width: 1366, height: 900 } });
-  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "preview"));
-  const page = await context.newPage();
+    const page = await context.newPage();
   page.on("pageerror", (error) => consoleErrors.push(error.message));
   page.on("console", (message) => {
     if (message.type() === "error" && !/Failed to load resource/.test(message.text())) consoleErrors.push(message.text());
   });
   await signIn(page, user);
   await page.goto(`${APP}/tours/${tourId}`);
-  const monitor = page.getByTestId("monitor");
-  await monitor.waitFor({ timeout: 20000 });
-  const face = monitor.locator(".stage__face");
+  const monitor = page.getByTestId("remotion-stage");
+  await monitor.waitFor({ timeout: 30000 });
+  const face = monitor.locator("[data-face]");
   await face.waitFor();
-  await page.waitForFunction(() => document.querySelector('[data-testid="monitor"] .stage__face video')?.readyState >= 2, null, { timeout: 20000 });
+  await page.waitForFunction(() => document.querySelector('[data-testid="remotion-stage"] [data-face] video')?.readyState >= 2, null, { timeout: 20000 });
   const panel = page.locator(".stage-tools details.rec-look");
   await panel.locator("summary").click();
   const select = panel.getByLabel("Lighting look");
@@ -116,7 +115,7 @@ try {
     await select.selectOption({ label: name });
     await face.getByTestId("face-light").first().waitFor({ timeout: 10000 });
     const count = await face.getByTestId("face-light").count();
-    const filter = await face.evaluate((element) => element.style.getPropertyValue("--face-filter"));
+    const filter = await face.evaluate((element) => element.firstElementChild.style.filter);
     await waitSaved(page);
     const stored = await presenterInDb();
     check(`${name}: overlays are drawn on the picture, a filter is set, and the name is stored`, count >= 2 && /brightness\(/.test(filter) && stored?.light === id, `${count} overlays, ${filter}, stored ${stored?.light}`);
@@ -138,7 +137,7 @@ try {
   await panel.getByLabel("Brightness").fill("120");
   await waitSaved(page);
   const stored = await presenterInDb();
-  const filter = await face.evaluate((element) => element.style.getPropertyValue("--face-filter"));
+  const filter = await face.evaluate((element) => element.firstElementChild.style.filter);
   check("The brightness slider and the lighting look multiply (120% of 78% is 94%)", stored?.look?.brightness === 120 && stored?.light === "neon" && /brightness\(94%\)/.test(filter), filter);
 
   // Published, a signed-out viewer sees it.

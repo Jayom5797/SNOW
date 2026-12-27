@@ -109,49 +109,48 @@ try {
   // The first view is the scene as the video draws it (Remotion), whether or not it has a recording; Preview is one click away.
   await page.getByTestId("remotion-stage").waitFor({ timeout: 30000 });
   check("A recorded scene opens on the Scene view, drawn by Remotion", (await page.getByRole("button", { name: "Scene", exact: true }).getAttribute("aria-pressed")) === "true" && (await page.locator("[data-testid=remotion-stage] [data-node-key]").count()) === 2);
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await monitor.waitFor({ timeout: 20000 });
-  check("Preview shows the monitor with the camera", (await page.getByRole("button", { name: "Preview", exact: true }).getAttribute("aria-pressed")) === "true");
-  check("The monitor is a 16 by 9 screen", await page.evaluate(() => { const box = document.querySelector(".monitor__screen").getBoundingClientRect(); return Math.abs(box.width / box.height - 16 / 9) < 0.03; }));
-  await page.waitForFunction(() => document.querySelectorAll(".monitor .react-flow__node").length === 2, null, { timeout: 15000 }).catch(() => {});
-  check("It draws the diagram", (await monitor.locator(".react-flow__node").count()) === 2);
+  // The camera is drawn in the Scene view itself, in the frame the export uses (the old Preview tab is gone) ------------------------------------
+  const stage = page.getByTestId("remotion-stage");
+  check("There is no separate Preview tab: the stage views are Scene and Edit", JSON.stringify(await page.locator(".stage-mode button").allInnerTexts()) === JSON.stringify(["Scene", "Edit"]));
+  check("The Scene view is a 16 by 9 screen", await page.evaluate(() => { const box = document.querySelector(".monitor__screen").getBoundingClientRect(); return Math.abs(box.width / box.height - 16 / 9) < 0.03; }));
+  check("It draws the diagram", (await stage.locator("[data-node-key]").count()) === 2);
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/monitor.png` });
   check("It has no editing canvas controls", (await page.locator("[data-testid=studio-stage] .react-flow__controls").count()) === 0);
-  check("It draws the scene's text", (await monitor.innerText()).includes("Hello monitor"));
-  await monitor.locator("video").waitFor({ timeout: 20000 });
-  check("It shows the presenter's camera", (await monitor.locator("video").getAttribute("src"))?.startsWith("blob:") === true);
-  check("The camera in the monitor makes no sound of its own", await monitor.locator("video").evaluate((video) => video.muted));
-  check("The tools that edit the diagram are not offered in the preview", (await page.getByRole("button", { name: "Add a node" }).count()) === 0 && (await page.getByRole("button", { name: "Add text" }).count()) === 1);
-  await page.waitForFunction(() => document.querySelectorAll(".monitor .react-flow__node.node-dim").length === 1, null, { timeout: 15000 });
-  check("The part being discussed at the playhead is lit and the rest dims", (await monitor.locator(".react-flow__node.node-dim").innerText()).includes("Clean"));
+  check("It draws the scene's text", (await stage.innerText()).includes("Hello monitor"));
+  await stage.locator("[data-face] video").waitFor({ timeout: 20000 });
+  check("It shows the presenter's camera inside the video's frame", (await stage.locator("[data-face] video").getAttribute("src"))?.startsWith("blob:") === true);
+  check("The camera makes no sound of its own", await stage.locator("[data-face] video").evaluate((video) => video.muted));
+  check("The camera can be selected and moved on the stage", (await page.getByTestId("so-face-camera").count()) === 1);
+  check("The camera's panel (size, shape, place, look, lighting) is offered", (await page.locator("summary", { hasText: "Camera" }).count()) >= 1 && (await page.getByLabel("Lighting look").count()) === 1);
   const playButton = page.getByTestId("monitor-play");
-  check("Play and Play all sit on the monitor", (await playButton.isVisible()) && (await page.getByTestId("monitor-play-all").isVisible()));
+  check("Play and Play all sit under the stage", (await playButton.isVisible()) && (await page.getByTestId("monitor-play-all").isVisible()));
   const timeBefore = await page.getByTestId("timeline-time").innerText();
   await playButton.click();
   await page.waitForTimeout(1300);
-  check("Play on the monitor plays the selected scene and the button turns into Pause", /Pause/.test(await playButton.innerText()) && (await page.getByTestId("timeline-time").innerText()) !== timeBefore);
+  check("Play plays the selected scene and the button turns into Pause", /Pause/.test(await playButton.innerText()) && (await page.getByTestId("timeline-time").innerText()) !== timeBefore);
   await playButton.click();
   await page.waitForTimeout(300);
   check("Pause stops it", /Play/.test(await playButton.innerText()) && !/Pause/.test(await playButton.innerText()));
   await page.getByTestId("monitor-play-all").click();
   await page.getByTestId("play-all").waitFor({ timeout: 10000 });
+  await page.getByTestId("play-all").locator('[data-testid="video-preview"]').waitFor({ timeout: 60000 }).catch(() => {});
+  check("Play all opens the whole video (Remotion) in a window over the studio", (await page.getByTestId("play-all").locator('[data-testid="video-preview"]').count()) === 1);
+  await page.getByTestId("play-all").getByRole("button", { name: "Player", exact: true }).click();
   await page.getByTestId("play-all").locator('[data-testid="player"]').waitFor({ timeout: 10000 }).catch(() => {});
-  check("Play all opens the whole video in a window over the studio", (await page.getByTestId("play-all").locator('[data-testid="player"]').count()) === 1);
+  check("The interactive player is one button away", (await page.getByTestId("play-all").locator('[data-testid="player"]').count()) === 1);
   await page.waitForTimeout(1500);
   check("It starts playing by itself", (await page.getByTestId("play-all").getByRole("button", { name: /^Pause/ }).count()) >= 1);
   await page.keyboard.press("Escape");
-
   // The editing canvas comes back, and the choice sticks ---------------------------------------------------------------------------------
   await page.getByRole("button", { name: "Edit", exact: true }).click();
   await page.locator("[data-testid=studio-stage] .react-flow__controls").waitFor();
-  check("Edit brings back the canvas and its tools", (await page.getByRole("button", { name: "Add a node" }).count()) === 1 && (await monitor.count()) === 0);
+  check("Edit brings back the canvas and its tools", (await page.getByRole("button", { name: "Add a node" }).count()) === 1 && (await stage.count()) === 0);
   await page.reload();
   await page.locator("[data-testid=studio-stage] .react-flow__controls").waitFor();
   check("The choice is remembered after a reload", (await page.getByRole("button", { name: "Edit", exact: true }).getAttribute("aria-pressed")) === "true");
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  await monitor.waitFor();
-  check("Preview switches back", (await monitor.count()) === 1);
-
+  await page.getByRole("button", { name: "Scene", exact: true }).click();
+  await stage.waitFor();
+  check("Scene switches back", (await stage.count()) === 1);
   // With no choice made, any scene opens on the Scene view, recorded or not -----------------------------------------------------------------
   await page.evaluate(() => window.localStorage.removeItem("snow.studio.monitor"));
   await page.reload();
@@ -161,18 +160,27 @@ try {
   await page.getByTestId("remotion-stage").waitFor({ timeout: 30000 });
   check("A scene with no recording opens on the Scene view too", (await page.getByRole("button", { name: "Scene", exact: true }).getAttribute("aria-pressed")) === "true");
 
+  // The Preview page opens on the same video (Remotion), with the camera in it ------------------------------------------------------------------
+  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.getByTestId("video-preview").waitFor({ timeout: 60000 });
+  await page.locator("[data-testid=video-preview] [data-face] video").first().waitFor({ timeout: 30000 });
+  check("The Preview page opens on the video the export draws, with the presenter's camera in it", (await page.getByTestId("player").count()) === 0 && (await page.locator("[data-testid=video-preview] [data-face]").count()) >= 1);
+  check("Its video has no sound of its own in the camera picture (the narration plays once)", await page.locator("[data-testid=video-preview] [data-face] video").first().evaluate((video) => video.muted));
+  await page.getByTestId("open-interactive").click();
+  await page.getByTestId("player").waitFor({ timeout: 20000 });
+  check("The interactive player is one link away", /player=1/.test(page.url()));
   // Phone ----------------------------------------------------------------------------------------------------------------------------------
   const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });
   const mobile = await phone.newPage();
   await signIn(mobile, user);
   await mobile.goto(`${APP}/tours/${tour.id}`);
-  await mobile.getByRole("button", { name: "Preview", exact: true }).waitFor();
+  await mobile.getByRole("button", { name: "Scene", exact: true }).waitFor();
   const small = [];
-  for (const name of ["Preview", "Edit"]) {
+  for (const name of ["Scene", "Edit"]) {
     const box = await mobile.getByRole("button", { name, exact: true }).boundingBox();
     if (!box || box.height < 43.5) small.push(`${name} ${box?.height}`);
   }
-  check("On a phone the Preview and Edit buttons are at least 44 px tall", small.length === 0, small.join(", "));
+  check("On a phone the Scene and Edit buttons are at least 44 px tall", small.length === 0, small.join(", "));
   check("On a phone nothing scrolls sideways", (await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);
   await phone.close();
   check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | "));

@@ -151,8 +151,10 @@ try {
   const first = (await sceneInDb("scene-1")).recording;
   check("Saving puts the recording on the scene", Boolean(first?.id) && first.kind === "video" && first.duration_ms > 1500, JSON.stringify(first));
   check("The diagram counts as confirmed", Number.isInteger((await sceneInDb("scene-1")).confirmed_revision));
-  check("The stage then shows the result in the preview monitor", (await page.getByTestId("monitor").count()) === 1);
-  check("The monitor shows the camera with the same look", /brightness\(114%\)/.test((await page.getByTestId("monitor").locator(".stage__face").getAttribute("style")) ?? ""));
+  await page.getByTestId("remotion-stage").waitFor({ timeout: 30000 });
+  check("The stage then shows the result on the Scene view, drawn by the video's own components", (await page.getByTestId("remotion-stage").count()) === 1);
+  await page.locator("[data-testid=remotion-stage] [data-face]").waitFor({ timeout: 30000 });
+  check("The stage shows the camera with the same look", /brightness\(114%\)/.test((await page.locator("[data-testid=remotion-stage] [data-face]").evaluate((element) => element.firstElementChild.style.filter)) ?? ""));
   const jobs = must(await service.from("jobs").select("type,input").eq("owner_id", user.id).eq("type", "transcribe_scene"), "jobs");
   check("The transcript is started for the saved take", jobs.length === 1 && jobs[0].input.recording_id === first.id);
   check("The recording file is stored and ready", (await recordingRows()).filter((row) => row.id === first.id && row.status === "ready").length === 1);

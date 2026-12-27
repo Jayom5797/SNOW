@@ -31,7 +31,13 @@ const run = (client, extra = {}) => processExport({ client, storage: { putFile: 
 
 describe("exportInput", () => {
   it("accepts a tour id and a 12 character link name", () => {
-    expect(exportInput({ tour_id: "t1", slug: "0123456789ab", version: 3 })).toEqual({ tourId: "t1", slug: "0123456789ab", version: 3 });
+    expect(exportInput({ tour_id: "t1", slug: "0123456789ab", version: 3 })).toEqual({ tourId: "t1", slug: "0123456789ab", version: 3, publish: false });
+  });
+  it("keeps the video for the share link only when it is asked for and the version is known", () => {
+    expect(exportInput({ tour_id: "t1", slug: "0123456789ab", version: 3, publish: true })).toEqual({ tourId: "t1", slug: "0123456789ab", version: 3, publish: true });
+    expect(exportInput({ tour_id: "t1", slug: "0123456789ab", publish: true }).publish).toBe(false);
+    expect(exportInput({ tour_id: "t1", slug: "0123456789ab", version: 0, publish: true }).publish).toBe(false);
+    expect(exportInput({ tour_id: "t1", slug: "0123456789ab", version: 3, publish: "yes" }).publish).toBe(false);
   });
   it("keeps the version only when it is a whole number", () => {
     expect(exportInput({ tour_id: "t1", slug: "0123456789ab", version: "3" }).version).toBeNull();

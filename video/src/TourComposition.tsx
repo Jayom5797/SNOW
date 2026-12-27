@@ -11,6 +11,7 @@ import { iris } from "@remotion/transitions/iris";
 import { pushCut } from "@remotion/transitions/push-cut";
 import { Backdrop } from "./Backdrop";
 import { PaletteProvider } from "./palette";
+import { FaceView } from "./FaceView";
 import { Finish } from "./Finish";
 import { Hud } from "./Hud";
 import { blurIn, zoom } from "./presentations";
@@ -43,7 +44,7 @@ const SceneBody: React.FC<SceneProps> = ({ scene, lead, video, number }) => {
   const ms = Math.min(Math.max(((frame - lead) / fps) * 1000, 0), scene.durationMs);
   return (
     <>
-      <SceneView scene={scene} ms={ms} width={width} height={height} pictures={video.pictures} captionStyle={video.captionStyle} fx={video.fx} designedPictures={video.designedPictures} sceneNumber={number} sceneCount={video.scenes.length} />
+      <SceneView scene={scene} ms={ms} width={width} height={height} pictures={video.pictures} captionStyle={video.captionStyle} fx={video.fx} designedPictures={video.designedPictures} sceneNumber={number} sceneCount={video.scenes.length} overlay={scene.face && scene.voice ? <FaceView layout={scene.face} src={scene.voice.src} parts={scene.voice.parts} lead={lead} fps={fps} width={width} /> : null} />
       {scene.voice
         ? scene.voice.parts.map((part, i) => {
             const length = Math.max(1, msToFrames(part.to - part.from, fps));

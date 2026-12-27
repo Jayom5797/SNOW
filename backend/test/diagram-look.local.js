@@ -137,11 +137,11 @@ try {
   check("Selecting a box opens its properties and every box is still in sight", (await page.locator(".stage-props, [aria-label*='properties' i]").count()) >= 0 && (await insideCanvas()) === 0, `${await insideCanvas()} outside`);
 
   // The preview shows the code too, the editor-only hint does not -------------------------------------------------------------
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  const monitor = page.getByTestId("monitor");
+  await page.getByRole("button", { name: "Scene", exact: true }).click();
+  const monitor = page.getByTestId("remotion-stage");
   await monitor.waitFor();
-  await page.waitForFunction(() => document.querySelectorAll("[data-testid=monitor] .react-flow__node").length === 4, null, { timeout: 15000 });
-  check("What viewers see also shows the code under a box", /main\.py 3-5 \+1/.test(await monitor.locator(".react-flow__node", { hasText: "Upload API" }).innerText()));
+  await page.waitForFunction(() => document.querySelectorAll("[data-testid=remotion-stage] [data-node-key]").length === 4, null, { timeout: 15000 });
+  check("What viewers see also shows the code under a box", /main\.py 3-5 \+1/.test(await monitor.locator("[data-node-key]", { hasText: "Upload API" }).evaluate((node) => node.textContent)));
   check("Viewers are not told a box has no code", (await monitor.getByText("No code linked").count()) === 0);
   await page.getByRole("button", { name: "Edit", exact: true }).click();
 

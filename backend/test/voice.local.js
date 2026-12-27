@@ -116,7 +116,7 @@ try {
   check("The button offers to make it again", (await panel.getByRole("button", { name: "Make the voice again" }).count()) === 1);
 
   // It plays, and viewers are told ------------------------------------------------------------------------------------------------
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?player=1`);
   await page.getByTestId("player").waitFor();
   await page.getByTestId("voice-label").waitFor({ timeout: 15000 });
   check("The preview tells the viewer the voice is made by AI, with its name", /made by AI \(Kajal\)/.test(await page.getByTestId("voice-label").innerText()));

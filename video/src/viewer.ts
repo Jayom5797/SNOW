@@ -8,3 +8,6 @@ export { activeHighlight } from "../../frontend/src/lib/playback.js";
 export { wordsOfSegment, activeWordIndex, captionWindow } from "../../frontend/src/lib/captions.js";
 export { SHAPE_STYLE } from "../../frontend/src/lib/layers.js";
 export { arrowBetween, focalKeys, edgeSlots } from "../../frontend/src/lib/diagram.js";
+export { annotationsAt } from "../../frontend/src/lib/annotations.js";
+export { isFree, faceWidth, faceAspect } from "../../frontend/src/lib/face.js";
+export { faceFilterFor, lightLayers } from "../../frontend/src/lib/light.js";

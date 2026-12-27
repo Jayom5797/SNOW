@@ -1,5 +1,7 @@
 import { decodeCode } from "../../shared/code-text.js";
-import type { CaptionStyle, DesignedScene, Diagram, InputScene, Layer, TourFx, TourInput, TranscriptSegment, VideoTransition } from "./types";
+import { presenterFor } from "../../shared/tour-schema.js";
+import { sanitizeAnnotations } from "../../frontend/src/lib/annotations.js";
+import type { AnnotationEvent, CaptionStyle, DesignedScene, FaceLayout, Diagram, InputScene, Layer, TourFx, TourInput, TranscriptSegment, VideoTransition } from "./types";
 
 // A published version (what get_published_tour returns, `content`) -> the TourInput the video is made from. Pure: the addresses of
 // the narration and of the pictures are looked up by the caller (the app signs them one way, the exporter another).
@@ -16,12 +18,15 @@ type PublishedScene = {
   recording?: { id: string; duration_ms?: number } | null;
   code?: InputScene["code"];
   composition?: DesignedScene;
+  presenter?: FaceLayout;
 };
 export type PublishedContent = {
-  tour: { scenes: PublishedScene[]; transition?: { type?: string; ms?: number }; caption_style?: string; fx?: Record<string, unknown> };
+  tour: { scenes: PublishedScene[]; presenter?: FaceLayout; transition?: { type?: string; ms?: number }; caption_style?: string; fx?: Record<string, unknown> };
   diagrams: Record<string, { content: Diagram; snapshot_id?: string }>;
   transcripts: Record<string, TranscriptSegment[]>;
   recordings: Record<string, { duration_ms?: number; kind?: string; mime?: string }>;
+  /** The presenter's pointer and pen, by recording id (copied into the version when it was published). */
+  annotations?: Record<string, unknown>;
 };
 export type MediaUrls = { voice: Record<string, string>; pictures: Record<string, string> };
 
@@ -89,6 +94,9 @@ export function publishedToInput(published: { title: string; content: PublishedC
       recordingMs: recording ? (recording.duration_ms ?? content.recordings[recording.id]?.duration_ms ?? null) : null,
       voiceUrl: recording ? (urls.voice[recording.id] ?? null) : null,
       segments: recording ? (content.transcripts[recording.id] ?? []) : [],
+      // A camera recording: its picture is drawn too, in the layout the creator chose (the scene's own, else the tour's, else the default).
+      face: recording && content.recordings[recording.id]?.kind === "video" && urls.voice[recording.id] ? (presenterFor(content.tour, scene) as FaceLayout) : null,
+      annotations: recording ? (sanitizeAnnotations(content.annotations?.[recording.id]) as AnnotationEvent[]) : [],
       code: scene.code ?? null,
       composition: options.designed ? designedOf(scene.composition) : null,
     };

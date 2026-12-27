@@ -175,8 +175,12 @@ try {
   await page.goto(`${APP}/tours/${tour.id}`);
   await page.getByRole("link", { name: "Preview the tour" }).click();
   await page.waitForURL((address) => /^\/tours\/[^/]+\/preview$/.test(address.pathname));
+  // The preview opens on the video as the export draws it (Remotion); the interactive player is one link away.
+  await page.getByTestId("video-preview").waitFor({ timeout: 60000 });
+  check("The tour page links to a preview, and it opens on the video", (await page.getByTestId("player").count()) === 0);
+  await page.getByTestId("open-interactive").click();
   await page.getByTestId("player").waitFor();
-  check("The tour page links to a preview", true);
+  check("The interactive player is one link away", /player=1/.test(page.url()));
 
   // The preview plays the tour as ONE video: no chapters, one progress bar, a way back to the editor ----------------------------
   check("The preview shows no scene list and no Previous or Next scene", (await page.locator(".player__scenes").count()) === 0 && (await page.getByRole("button", { name: "Previous scene" }).count()) === 0 && (await page.getByRole("button", { name: "Next scene" }).count()) === 0);

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { boxFromRects, isFree, placeFace, resizeFace } from "../../lib/face.js";
 import { diagramDelta, parseFit, pxToTenthsX, pxToTenthsY, relativeRect, toDiagramPoint, toStagePoint } from "../../lib/stageGeometry.js";
 
 // What makes the Remotion stage editable. The video marks every layer (data-layer-key) and every diagram box (data-node-key) while the
@@ -14,6 +15,7 @@ const round = (rect) => ({ left: Math.round(rect.left * 10) / 10, top: Math.roun
 const same = (a, b) => a.length === b.length && a.every((box, i) => box.kind === b[i].kind && box.key === b[i].key && box.left === b[i].left && box.top === b[i].top && box.width === b[i].width && box.height === b[i].height);
 
 function describe(box, scene, diagram) {
+  if (box.kind === "face") return "Your camera";
   if (box.kind === "node") return `Box: ${diagram?.nodes.find((node) => node.key === box.key)?.label ?? box.key}`;
   const layer = scene.layers?.find((item) => item.key === box.key);
   if (!layer) return "Layer";
@@ -25,7 +27,7 @@ function describe(box, scene, diagram) {
   return `Text: ${layer.text}`;
 }
 
-export default function StageOverlay({ rootRef, version, scene, diagram, selected, onSelect, onMoveLayer, onResizeLayer, onMoveNode, onAddNode, disabled }) {
+export default function StageOverlay({ rootRef, version, scene, diagram, faceLayout = null, onFace = null, selected, onSelect, onMoveLayer, onResizeLayer, onMoveNode, onAddNode, disabled }) {
   const [boxes, setBoxes] = useState([]);
   const stageRect = useRef({ width: 1, height: 1, left: 0, top: 0 });
   const fit = useRef(null);
@@ -38,11 +40,12 @@ export default function StageOverlay({ rootRef, version, scene, diagram, selecte
     stageRect.current = stage;
     fit.current = parseFit(root.querySelector("[data-diagram-fit]")?.getAttribute("data-diagram-fit"));
     const next = [];
-    root.querySelectorAll("[data-layer-key], [data-node-key]").forEach((element) => {
+    root.querySelectorAll("[data-layer-key], [data-node-key], [data-face-key]").forEach((element) => {
       const rect = element.getBoundingClientRect();
       if (rect.width < 2 || rect.height < 2) return;
       const place = round(relativeRect(rect, stage));
       if (element.dataset.layerKey) next.push({ kind: "layer", key: element.dataset.layerKey, ...place });
+      else if (element.dataset.faceKey) next.push({ kind: "face", key: element.dataset.faceKey, ...place });
       else next.push({ kind: "node", key: element.dataset.nodeKey, ...place });
     });
     setBoxes((previous) => (same(previous, next) ? previous : next));
@@ -81,14 +84,19 @@ export default function StageOverlay({ rootRef, version, scene, diagram, selecte
   const layerOf = (key) => scene.layers?.find((item) => item.key === key);
   const nodeOf = (key) => diagram?.nodes.find((item) => item.key === key);
 
+  // Where the camera is, in the numbers that are stored: a frame placed by hand already has them, and one in a corner is measured on screen.
+  const faceNow = (box, ratio) => (isFree(faceLayout) ? faceLayout : placeFace(faceLayout, boxFromRects({ left: box.left, top: box.top, width: box.width }, { left: 0, top: 0, width: stageRect.current.width, height: stageRect.current.height }), ratio));
   function begin(event, box, mode = "move") {
     event.stopPropagation();
     onSelect({ kind: box.kind, key: box.key });
     if (disabled) return;
-    const start = box.kind === "layer" ? layerOf(box.key) : nodeOf(box.key);
+    // A camera in a corner becomes a free frame exactly where it is on screen, so nothing jumps when it is first touched.
+    const ratio = stageRect.current.width / Math.max(stageRect.current.height, 1);
+    const faceStart = box.kind === "face" && faceLayout && onFace ? faceNow(box, ratio) : null;
+    const start = box.kind === "layer" ? layerOf(box.key) : box.kind === "face" ? faceStart : nodeOf(box.key);
     if (!start) return;
     event.currentTarget.setPointerCapture?.(event.pointerId);
-    drag.current = { kind: box.kind, key: box.key, mode, x0: event.clientX, y0: event.clientY, ox: start.x, oy: start.y, ow: start.w, moved: false };
+    drag.current = { kind: box.kind, key: box.key, mode, x0: event.clientX, y0: event.clientY, ox: start.x, oy: start.y, ow: start.w, moved: false, ratio };
   }
   function move(event) {
     const d = drag.current;
@@ -98,7 +106,10 @@ export default function StageOverlay({ rootRef, version, scene, diagram, selecte
     if (!d.moved && Math.hypot(dx, dy) < 3) return;
     d.moved = true;
     const stage = stageRect.current;
-    if (d.kind === "layer") {
+    if (d.kind === "face") {
+      const next = d.mode === "resize" ? resizeFace({ ...faceLayout, x: d.ox, y: d.oy, w: d.ow }, d.ow + pxToTenthsX(dx, stage.width), d.ratio) : placeFace(faceLayout, { x: d.ox + pxToTenthsX(dx, stage.width), y: d.oy + pxToTenthsY(dy, stage.height), w: d.ow }, d.ratio);
+      onFace({ x: next.x, y: next.y, w: next.w });
+    } else if (d.kind === "layer") {
       if (d.mode === "resize") onResizeLayer(d.key, d.ow + pxToTenthsX(dx, stage.width));
       else onMoveLayer(d.key, d.ox + pxToTenthsX(dx, stage.width), d.oy + pxToTenthsY(dy, stage.height));
     } else if (fit.current) {
@@ -109,10 +120,22 @@ export default function StageOverlay({ rootRef, version, scene, diagram, selecte
     drag.current = null;
   }
   function keys(event, box) {
+    if (!disabled && box.kind === "face" && event.key === "Home" && onFace) {
+      event.preventDefault();
+      onFace(null);
+      return;
+    }
     if (disabled || !["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
     event.preventDefault();
     const sign = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key];
-    if (box.kind === "layer") {
+    if (box.kind === "face") {
+      if (!faceLayout || !onFace) return;
+      const ratio = stageRect.current.width / Math.max(stageRect.current.height, 1);
+      const here = faceNow(box, ratio);
+      const step = event.shiftKey ? MOVE_BIG : MOVE;
+      const next = event.altKey ? resizeFace(here, here.w + (sign[0] + sign[1]) * step, ratio) : placeFace(here, { x: here.x + sign[0] * step, y: here.y + sign[1] * step, w: here.w }, ratio);
+      onFace({ x: next.x, y: next.y, w: next.w });
+    } else if (box.kind === "layer") {
       const layer = layerOf(box.key);
       if (!layer) return;
       const step = event.shiftKey ? MOVE_BIG : MOVE;
@@ -133,7 +156,7 @@ export default function StageOverlay({ rootRef, version, scene, diagram, selecte
   }
 
   // Back to front: layers behind the diagram, the diagram's boxes, then the layers in front, so a click lands on what is on top.
-  const rank = (box) => (box.kind === "node" ? 1 : layerOf(box.key)?.behind ? 0 : 2);
+  const rank = (box) => (box.kind === "face" ? 3 : box.kind === "node" ? 1 : layerOf(box.key)?.behind ? 0 : 2);
   const ordered = [...boxes].sort((a, b) => rank(a) - rank(b));
   const chosen = selected && boxes.find((box) => box.kind === selected.kind && box.key === selected.key);
   return (
@@ -158,7 +181,7 @@ export default function StageOverlay({ rootRef, version, scene, diagram, selecte
             onKeyDown={(event) => keys(event, box)}
             onFocus={() => !isSelected && onSelect({ kind: box.kind, key: box.key })}
           >
-            {isSelected && box.kind === "layer" && !disabled ? <span className="so-handle" data-testid="so-handle" onPointerDown={(event) => begin(event, box, "resize")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} aria-hidden="true" /> : null}
+            {isSelected && (box.kind === "layer" || box.kind === "face") && !disabled ? <span className="so-handle" data-testid="so-handle" onPointerDown={(event) => begin(event, box, "resize")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} aria-hidden="true" /> : null}
           </div>
         );
       })}

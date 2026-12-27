@@ -28,6 +28,18 @@ describe("the public routes ask for no sign-in, and check what they are given", 
   });
 });
 
+describe("the video a share link plays", () => {
+  it.each(["nope", "0123456789AB", "0123456789abc", "../../etc"])("answers 404 for the slug %s", async (slug) => {
+    await request(app).get(`/api/public/tours/${encodeURIComponent(slug)}/video`).expect(404);
+  });
+  it.each([["0", 404], ["abc", 404], ["-1", 404], ["1000000", 404], [undefined, 404]])("serves the local file only for a plain version number (%s)", async (version, status) => {
+    const response = await request(app).get(`/api/public/tours/${SLUG}/video/media`).query(version === undefined ? {} : { v: version });
+    expect(response.status).toBe(status);
+  });
+  it("answers 404 for a version that has no file (local storage, nothing there)", async () => {
+    await request(app).get(`/api/public/tours/${SLUG}/video/media`).query({ v: 1 }).expect(404);
+  });
+});
 describe("the public routes are rate limited", () => {
   it("answers 429 after too many requests from one address", async () => {
     let last = 200;

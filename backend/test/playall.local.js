@@ -77,11 +77,10 @@ try {
 
   // A paused scene is not blank --------------------------------------------------------------------------------------------------------------
   await page.goto(`${APP}/tours/${tour.id}`);
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
-  const monitor = page.getByTestId("monitor");
-  await monitor.waitFor({ timeout: 10000 });
+  const monitor = page.getByTestId("remotion-stage");
+  await monitor.waitFor({ timeout: 30000 });
   await page.waitForTimeout(800);
-  const opacity = await monitor.getByTestId("layer-l1").evaluate((node) => Number(getComputedStyle(node).opacity));
+  const opacity = await monitor.locator('[data-layer-key="l1"]').evaluate((node) => Number(getComputedStyle(node).opacity));
   check("A paused scene shows its text, even though the text fades in when it plays", opacity === 1, `${opacity}`);
   check("Play and Play all are on the monitor", (await page.getByTestId("monitor-play").isVisible()) && (await page.getByTestId("monitor-play-all").isVisible()));
   check("Play is off for a scene with no recording, and says why", (await page.getByTestId("monitor-play").isDisabled()) && /no recording/i.test((await page.getByTestId("monitor-play").getAttribute("title")) ?? ""));
@@ -114,10 +113,12 @@ try {
   check("They are spread over the scene's 2 seconds, in time order, and not all at once", times.every((time, i) => i === 0 || time > times[i - 1]) && times.at(-1) < 2000, JSON.stringify(times));
 
   // Play all ---------------------------------------------------------------------------------------------------------------------------------
-  await page.getByRole("button", { name: "Preview", exact: true }).click();
+  await page.getByRole("button", { name: "Scene", exact: true }).click();
   await page.getByTestId("monitor-play-all").click();
+  await page.getByTestId("play-all").locator('[data-testid="video-preview"]').waitFor({ timeout: 60000 });
+  check("Play all opens the whole video (Remotion) in a window over the studio", (await page.getByTestId("play-all").count()) === 1);
+  await page.getByTestId("play-all").getByRole("button", { name: "Player", exact: true }).click();
   await page.getByTestId("play-all").locator('[data-testid="player"]').waitFor({ timeout: 10000 });
-  check("Play all opens the whole video in a window over the studio", (await page.getByTestId("play-all").count()) === 1);
   await page.waitForTimeout(1200);
   check("It starts playing by itself", (await page.getByTestId("play-all").getByRole("button", { name: /^Pause/ }).count()) >= 1);
   const label = async () => (await page.getByTestId("play-all").locator('[data-testid="time"]').innerText()).trim();

@@ -2,11 +2,12 @@ import React from "react";
 import { AbsoluteFill, useVideoConfig } from "remotion";
 import { Backdrop } from "./Backdrop";
 import { EditContext } from "./editing";
+import { FaceFrame } from "./FaceView";
 import { Finish } from "./Finish";
 import { Hud } from "./Hud";
 import { PaletteProvider } from "./palette";
 import { SceneView } from "./SceneView";
-import type { CaptionStyle, TourFx, VideoScene } from "./types";
+import type { CaptionStyle, FaceLayout, TourFx, VideoScene } from "./types";
 
 // One scene, drawn by the same components as the export, for the editor. The editor owns the clock: it passes the time in the scene
 // (`ms`) as a prop and the Player only ever shows one frame. Nothing here is a second renderer; it is the export's scene with the
@@ -24,13 +25,15 @@ export type StageInput = {
   title: string;
   sceneNumber: number;
   sceneCount: number;
+  /** The presenter's camera: its layout and the live picture (a <video> the editor keeps on the playhead). Not part of the exported scene file. */
+  face?: { layout: FaceLayout; node: React.ReactNode } | null;
 };
 
 export const SceneStage: React.FC<{ stage: StageInput }> = ({ stage }) => {
   const { width, height, fps } = useVideoConfig();
   const { scene, fx } = stage;
   const frame = Math.round((stage.ms / 1000) * fps);
-  const view = <SceneView scene={scene} ms={stage.ms} width={width} height={height} pictures={stage.pictures} captionStyle={stage.captionStyle} fx={fx} />;
+  const view = <SceneView scene={scene} ms={stage.ms} width={width} height={height} pictures={stage.pictures} captionStyle={stage.captionStyle} fx={fx} overlay={stage.face ? <FaceFrame layout={stage.face.layout} width={width} editable={stage.editing}>{stage.face.node}</FaceFrame> : null} />;
   return (
     <PaletteProvider accent={fx.accent}>
       <AbsoluteFill>

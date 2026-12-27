@@ -164,7 +164,7 @@ try {
   await recorder.getByRole("button", { name: "Stop recording" }).click();
   await recorder.getByRole("button", { name: "Save this recording" }).waitFor({ timeout: 20000 });
   await recorder.getByRole("button", { name: "Save this recording" }).click();
-  await page.getByTestId("monitor").waitFor({ timeout: 30000 });
+  await page.getByTestId("remotion-stage").waitFor({ timeout: 30000 });
   let saved = null;
   for (let i = 0; i < 40 && !saved; i += 1) {
     const row = must(await service.from("recordings").select("kind,status,duration_ms,size_bytes").eq("tour_id", tourId), "recordings")[0];
@@ -172,8 +172,8 @@ try {
     else await sleep(500);
   }
   check("The blurred take is saved as a ready video recording", saved?.kind === "video" && saved.duration_ms > 1500 && saved.size_bytes > 5000, JSON.stringify(saved));
-  const monitorFace = await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="monitor"] video, [data-testid="monitor"] .stage__face')), null, { timeout: 30000 }).then(() => true, () => false);
-  check("The saved scene shows the presenter in the preview", monitorFace);
+  const monitorFace = await page.waitForFunction(() => Boolean(document.querySelector('[data-testid="remotion-stage"] [data-face] video')), null, { timeout: 30000 }).then(() => true, () => false);
+  check("The saved scene shows the presenter on the stage", monitorFace);
 
   // Off again --------------------------------------------------------------------------------------------------------------------------------------------
   await page.getByRole("button", { name: "Record this scene" }).click();

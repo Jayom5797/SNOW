@@ -1,6 +1,6 @@
 import { Router } from "express";
 import { createClient } from "@aws-amplifygen3/backend-client-js";
-import { getObject, localPathFor, presignGet, usesS3 } from "../lib/storage.js";
+import { getObject, localPathFor, objectSize, presignGet, usesS3 } from "../lib/storage.js";
 
 // Routes for people who are not signed in. They read the published copy of a tour and nothing
 // else. Everything they may touch is decided by the database functions get_published_tour,
@@ -80,6 +80,51 @@ publicRouter.get("/public/tours/:slug/recordings/:id/media", async (request, res
   });
 });
 
+// The video file of the newest published version, when it has been made. The share link plays it; until it exists the page draws the
+// tour live instead. It is made by the exporter when the creator publishes (jobs.routes.js, startExport with publish: true).
+const videoKey = (slug, version) => `published/${slug}/${version}.mp4`;
+publicRouter.get("/public/tours/:slug/video", async (request, response) => {
+  const { slug } = request.params;
+  if (!SLUG.test(slug)) {
+    response.status(404).json({ error: "That video wasn't found." });
+    return;
+  }
+  if (!process.env.AMPLIFY_BACKEND_URL || !process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY) {
+    response.status(503).json({ error: "The account service isn't connected to this copy of the site." });
+    return;
+  }
+  const answer = await anon().rpc("get_published_tour", { p_slug: slug });
+  if (answer.error) {
+    console.error("Public video lookup failed:", answer.error.message);
+    response.status(502).json({ error: "The database didn't answer. Try again in a moment." });
+    return;
+  }
+  const version = answer.data?.version;
+  if (!Number.isInteger(version)) {
+    response.status(404).json({ error: "That video wasn't found." });
+    return;
+  }
+  const size = await objectSize(videoKey(slug, version));
+  if (!size) {
+    response.status(404).json({ error: "The video file isn't ready yet." });
+    return;
+  }
+  response.set("Cache-Control", "private, max-age=30");
+  if (usesS3()) response.json({ version, size_bytes: size, url: await presignGet(videoKey(slug, version), { contentType: "video/mp4" }), direct: true });
+  else response.json({ version, size_bytes: size, url: `/api/public/tours/${slug}/video/media?v=${version}`, direct: false });
+});
+// Local development only: serves the stored video, with byte ranges so seeking works.
+publicRouter.get("/public/tours/:slug/video/media", (request, response) => {
+  const version = Number(request.query.v);
+  if (usesS3() || !SLUG.test(request.params.slug) || !Number.isInteger(version) || version < 1 || version > 999999) {
+    response.status(404).json({ error: "Not found." });
+    return;
+  }
+  response.set({ "Content-Type": "video/mp4", "X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=30" });
+  response.sendFile(localPathFor(videoKey(request.params.slug, version)), { dotfiles: "allow", headers: { "Content-Type": "video/mp4" } }, (error) => {
+    if (error && !response.headersSent) response.status(404).json({ error: "That video wasn't found." });
+  });
+});
 // One code file a published tour points at. A path no diagram of the version points at is not found.
 publicRouter.get("/public/tours/:slug/file", async (request, response) => {
   const { slug } = request.params;

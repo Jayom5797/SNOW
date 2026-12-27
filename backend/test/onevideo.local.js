@@ -93,7 +93,7 @@ try {
   await signIn(page, user);
   await page.evaluate(() => window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true })));
 
-  await page.goto(`${APP}/tours/${tour.id}/preview`);
+  await page.goto(`${APP}/tours/${tour.id}/preview?player=1`);
   await page.getByTestId("player").waitFor({ timeout: 10000 });
   await page.waitForTimeout(2500);
   check("Every scene's narration is looked up as soon as the preview opens, before anything plays", lookups.length >= 3, `${lookups.length} lookups`);

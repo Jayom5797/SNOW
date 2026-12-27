@@ -1,5 +1,6 @@
 import React from "react";
 import { AbsoluteFill } from "remotion";
+import { AnnotationsView } from "./AnnotationsView";
 import { Captions } from "./Captions";
 import { CodeView } from "./CodeView";
 import { DesignedSceneFrame } from "./DesignedSceneFrame";
@@ -14,9 +15,9 @@ import { cameraLook, cameraStyle } from "./viewer";
 // One scene at one moment, `ms` into the scene as it is heard. Order, back to front: the background, pictures and text set behind
 // the diagram, the diagram or the code, pictures and text in front, then the captions. A camera move carries everything but the
 // captions. A scene with code steps shows the code; otherwise it shows its diagram (a scene is one or the other).
-type Props = { scene: VideoScene; ms: number; width: number; height: number; pictures: Record<string, string>; captionStyle: CaptionStyle; fx?: TourFx; designedPictures?: Record<string, string>; sceneNumber?: number; sceneCount?: number };
+type Props = { scene: VideoScene; ms: number; width: number; height: number; pictures: Record<string, string>; captionStyle: CaptionStyle; fx?: TourFx; designedPictures?: Record<string, string>; sceneNumber?: number; sceneCount?: number; overlay?: React.ReactNode };
 
-export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures, captionStyle, fx = {}, designedPictures = {}, sceneNumber = 1, sceneCount = 1 }) => {
+export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures, captionStyle, fx = {}, designedPictures = {}, sceneNumber = 1, sceneCount = 1, overlay = null }) => {
   // A scene with no camera move of its own can breathe: a very slow push-in, so nothing on screen is ever fully still.
   // A caption laid along the bottom of the stage (a pill, a line) must not sit on the diagram: the diagram is fitted into the part above it.
   const captionBelow = Boolean(scene.diagram) && scene.layers.some((layer) => layer.kind === "text" && !layer.behind && layer.y >= 7500);
@@ -43,6 +44,8 @@ export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures,
           </>
         )}
       </Moving>
+      {overlay}
+      <AnnotationsView events={scene.annotations} ms={ms} width={width} />
       <Captions segments={scene.segments} ms={ms} look={captionStyle} />
     </AbsoluteFill>
   );

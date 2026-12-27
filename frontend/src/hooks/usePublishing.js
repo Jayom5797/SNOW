@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { checkBeforePublishing } from "../../../shared/publish-checks.js";
-import { apiFetch } from "../lib/api.js";
+import { apiFetch, publicFetch } from "../lib/api.js";
 import { backend } from "../lib/backend.js";
 
 const MAX_FILES_READ = 25;
@@ -24,6 +24,10 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
   const [state, setState] = useState({ status: "loading", tour: null, versions: [], revision: null, external: null });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState({ kind: "info", text: "" });
+  // The video file the share link plays (made by the exporter when a version is published). idle, working, ready or failed.
+  const [video, setVideo] = useState({ phase: "idle", progress: 0, message: "" });
+  const poll = useRef(null);
+  useEffect(() => () => clearInterval(poll.current), []);
 
   const scenes = content?.scenes ?? [];
   const diagramIds = useMemo(() => [...new Set(scenes.map((scene) => scene.diagram_id).filter(Boolean))].sort(), [scenes]);
@@ -80,6 +84,13 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
         }),
       );
     }
+    // Is there already a video for the newest version? (A visitor asks the same question, so this is exactly what the link will do.)
+    const newest = versions.data?.[0]?.version ?? null;
+    if (newest && tour.data.visibility !== "private") {
+      const made = await publicFetch(`/api/public/tours/${tour.data.slug}/video`);
+      if (made.ok && made.data?.version === newest) setVideo((current) => (current.phase === "working" ? current : { phase: "ready", progress: 100, message: "" }));
+      else setVideo((current) => (current.phase === "working" || current.phase === "failed" ? current : { phase: "idle", progress: 0, message: "" }));
+    }
     setState({
       status: "ready",
       tour: tour.data,
@@ -105,6 +116,34 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
     return checkBeforePublishing({ content, pinnedSnapshotId, ...state.external });
   }, [content, pinnedSnapshotId, state.external]);
 
+  // Follows the job that draws the video, until it ends.
+  const watchJob = useCallback(
+    (jobId) => {
+      clearInterval(poll.current);
+      poll.current = setInterval(async () => {
+        const row = await backend.from("jobs").select("status,progress,message,error").eq("id", jobId).maybeSingle();
+        if (row.error || !row.data) return;
+        if (row.data.status === "succeeded") {
+          clearInterval(poll.current);
+          setVideo({ phase: "ready", progress: 100, message: "" });
+        } else if (row.data.status === "failed" || row.data.status === "cancelled") {
+          clearInterval(poll.current);
+          setVideo({ phase: "failed", progress: 0, message: row.data.error ?? "The video wasn't made." });
+        } else setVideo({ phase: "working", progress: row.data.progress ?? 0, message: row.data.message ?? "" });
+      }, 3000);
+    },
+    [],
+  );
+  // Asks the exporter for the video the share link plays. The link works without it (viewers get the live player), so a refusal is only reported.
+  const makeVideo = useCallback(async () => {
+    setVideo({ phase: "working", progress: 0, message: "Waiting to start" });
+    const answer = await apiFetch("/api/jobs", { method: "POST", body: { type: "export_video", tourId, publish: true } });
+    if (!answer.ok) {
+      setVideo({ phase: "failed", progress: 0, message: answer.data?.error ?? "The video couldn't be started. Try again in a moment." });
+      return;
+    }
+    watchJob(answer.data.id);
+  }, [tourId, watchJob]);
   const publish = useCallback(
     async (visibility) => {
       setBusy(true);
@@ -118,9 +157,11 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
       }
       setMessage({ kind: "info", text: `Published version ${data.version}.` });
       await load();
+      // The end-to-end tests switch this off: they publish for a user they delete a moment later.
+      if (window.localStorage.getItem("snow.noLinkVideo") !== "1") makeVideo();
       return { ok: true, version: data.version };
     },
-    [tourId, load],
+    [tourId, load, makeVideo],
   );
 
   const makePrivate = useCallback(async () => {
@@ -135,5 +176,5 @@ export default function usePublishing(tourId, content, pinnedSnapshotId) {
     await load();
   }, [tourId, load]);
 
-  return { ...state, checks, busy, message, publish, makePrivate, reload: load };
+  return { ...state, checks, busy, message, video, makeVideo, publish, makePrivate, reload: load };
 }

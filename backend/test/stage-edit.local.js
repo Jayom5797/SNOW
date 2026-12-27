@@ -169,7 +169,8 @@ try {
   check("Connect to joins two nodes from the bar", (await diagramRow()).content.edges.length === 3);
 
   await page.locator("[data-testid=studio-stage] .react-flow__edge-textwrapper, [data-testid=studio-stage] .react-flow__edge label").first().click({ force: true }).catch(() => {});
-  await page.locator("[data-testid=studio-stage] .react-flow__edge").first().click({ force: true });
+  // The connector bends at right angles, so the middle of its box is not on the line: the click is sent to the connection itself.
+  await page.locator("[data-testid=studio-stage] .react-flow__edge").first().dispatchEvent("click");
   const edgeBar = page.getByRole("region", { name: "Connection" });
   await edgeBar.waitFor();
   check("Selecting a connection opens a different bar: its label and delete", (await edgeBar.getByLabel("Connection label").count()) === 1 && (await edgeBar.getByRole("button", { name: "Delete connection" }).count()) === 1);

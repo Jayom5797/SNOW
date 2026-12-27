@@ -1,6 +1,6 @@
 import { randomBytes } from "node:crypto";
 // Browser test of the editable camera frame, LOCAL app only (Chrome's fake camera): the frame can be dragged and resized
-// right on the preview monitor, moved and sized with the keyboard, set with the Camera panel, undone in one step,
+// right on the Scene view's stage (Remotion), moved and sized with the keyboard, set with the Camera panel, undone in one step,
 // and the tour's player shows it where it was put. Run with the local stack up:  node test/camera-frame.local.js
 import { existsSync, readFileSync } from "node:fs";
 import { chromium } from "playwright-core";
@@ -64,7 +64,6 @@ try {
   const presenterInDb = async () => must(await service.from("tour_drafts").select("content").eq("id", draft.id).single(), "draft").content.scenes[0].presenter;
 
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, permissions: ["microphone", "camera"] });
-  await context.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "preview"));
   const page = await context.newPage();
   globalThis.__page = page;
   page.on("pageerror", (error) => consoleErrors.push(error.message));
@@ -96,13 +95,14 @@ try {
   await waitSaved(page);
 
   await page.goto(`${APP}/tours/${tour.id}`);
-  const monitor = page.getByTestId("monitor");
-  await monitor.waitFor({ timeout: 20000 });
-  const face = monitor.locator(".stage__face");
-  await face.waitFor();
+  const monitor = page.getByTestId("remotion-stage");
+  await monitor.waitFor({ timeout: 30000 });
+  // The camera on the stage: the video's own frame, and the editor's box over it that takes the dragging.
+  const face = page.getByTestId("so-face-camera");
+  await face.waitFor({ timeout: 30000 });
   const stageBox = () => monitor.locator(".monitor__screen").boundingBox();
 
-  check("The camera frame on the monitor can be edited: it has a handle and a name for screen readers", (await face.getAttribute("role")) === "group" && /^Your camera\./.test((await face.getAttribute("aria-label")) ?? "") && (await face.getByTestId("face-handle").count()) === 1);
+  check("The camera frame on the stage can be edited: it is a control with a name for screen readers", (await face.getAttribute("role")) === "button" && /^Your camera\./.test((await face.getAttribute("aria-label")) ?? "") && (await face.getAttribute("tabindex")) === "0");
   check("It starts in its corner and nothing is stored yet", (await presenterInDb()) === undefined);
 
   // Drag it
@@ -121,7 +121,7 @@ try {
   check("The stored place matches what is on screen", Math.abs(placed.x / 10000 - (moved.x - stage.x) / stage.width) < 0.01);
 
   // Resize it with the corner
-  const handle = await face.getByTestId("face-handle").boundingBox();
+  const handle = await page.getByTestId("so-handle").boundingBox();
   await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
   await page.mouse.down();
   await page.mouse.move(handle.x + handle.width / 2 + 70, handle.y + handle.height / 2 + 70, { steps: 8 });
@@ -131,7 +131,7 @@ try {
   check("Dragging the corner makes the frame bigger", grown.width > moved.width + 40, `${Math.round(moved.width)} to ${Math.round(grown.width)}`);
   check("Its top left corner stayed", Math.abs(grown.x - moved.x) < 3 && Math.abs(grown.y - moved.y) < 3);
   const wide = (await presenterInDb()).w;
-  const handle2 = await face.getByTestId("face-handle").boundingBox();
+  const handle2 = await page.getByTestId("so-handle").boundingBox();
   await page.mouse.move(handle2.x + handle2.width / 2, handle2.y + handle2.height / 2);
   await page.mouse.down();
   await page.mouse.move(handle2.x + handle2.width / 2 - 140, handle2.y + handle2.height / 2 - 140, { steps: 8 });
@@ -170,7 +170,8 @@ try {
   await page.getByLabel("Mirror my picture").uncheck();
   await waitSaved(page);
   check("Mirror can be turned off", (await presenterInDb()).mirror === false);
-  check("The monitor shows the picture as chosen", (await face.getAttribute("data-mirror")) === "false" && /rectangle/.test((await face.getAttribute("class")) ?? ""));
+  const drawn = await page.locator("[data-testid=remotion-stage] [data-face]").evaluate((element) => ({ radius: getComputedStyle(element).borderRadius, aspect: getComputedStyle(element).aspectRatio, flip: element.firstElementChild.style.transform }));
+  check("The stage shows the picture as chosen: a rectangle, not mirrored", drawn.radius !== "50%" && /16 \/ 9|1.77/.test(drawn.aspect) && drawn.flip === "", JSON.stringify(drawn));
 
   // One undo takes back a whole drag
   const quiet = await presenterInDb();
@@ -195,11 +196,10 @@ try {
 
   // Phone
   const phone = await browser.newContext({ viewport: { width: 360, height: 780 }, hasTouch: true });
-  await phone.addInitScript(() => window.localStorage.setItem("snow.studio.monitor", "preview"));
   const mobile = await phone.newPage();
   await signIn(mobile, user);
   await mobile.goto(`${APP}/tours/${tour.id}`);
-  await mobile.getByTestId("monitor").waitFor({ timeout: 20000 });
+  await mobile.getByTestId("remotion-stage").waitFor({ timeout: 30000 });
   const summary = await mobile.locator("details.rec-look > summary").boundingBox();
   check("On a phone the Camera panel button is at least 44 px tall", summary.height >= 43.5, `${summary.height}px`);
   check("On a phone nothing scrolls sideways", (await mobile.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)) <= 1);

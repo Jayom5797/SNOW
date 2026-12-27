@@ -318,8 +318,11 @@ try {
   check("The ready popup does not come back every time in the same visit", (await page.getByTestId("ready-dialog").count()) === 0);
   check("Coming back does not make a second tour or new voices", must(await service.from("tours").select("id").eq("owner_id", user.id), "tours").length === toursBefore);
   await page.getByTestId("make-ready").getByRole("link", { name: "Watch it" }).click();
-  await page.getByTestId("player").waitFor();
-  check("Watching it plays the video as one piece, labelled as AI", (await page.getByTestId("player-edit").count()) === 1 && (await page.getByTestId("voice-label").count()) === 1);
+  await page.getByTestId("video-preview").waitFor({ timeout: 60000 });
+  check("Watching it plays the video as one piece, labelled as AI", (await page.getByTestId("voice-label").count()) === 1 && /made by AI/.test(await page.getByTestId("voice-label").innerText()));
+  await page.getByTestId("open-interactive").click();
+  await page.getByTestId("player").waitFor({ timeout: 30000 });
+  check("The interactive player offers to edit a part", (await page.getByTestId("player-edit").count()) === 1);
   // A helper that gave up says why ---------------------------------------------------------------------------------------------------------
   const gaveUp = await seedRun({ goal: "A brief the helper could not satisfy", withPlan: false });
   must(await service.from("agent_runs").update({ status: "stopped", stop_reason: "stuck", error: "The agent kept sending answers that failed the checks, so the run was stopped early." }).eq("id", gaveUp.agentRun.id), "stop the run");

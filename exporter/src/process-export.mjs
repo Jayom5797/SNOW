@@ -16,7 +16,9 @@ export function exportInput(input) {
   const slug = input?.slug;
   const tourId = input?.tour_id;
   if (typeof slug !== "string" || !SLUG.test(slug) || typeof tourId !== "string") return null;
-  return { slug, tourId, version: Number.isInteger(input.version) ? input.version : null };
+  // `publish`: the video is kept for the share link (published/<slug>/<version>.mp4), which needs the version it was made from.
+  const version = Number.isInteger(input.version) && input.version > 0 && input.version <= 999999 ? input.version : null;
+  return { slug, tourId, version, publish: input.publish === true && version !== null };
 }
 
 /**
@@ -117,7 +119,7 @@ export async function processExport({ client, storage, jobId, siteUrl, chrome, f
         summary = await withBrowser();
       }
     } else summary = await withRemotion();    if (cancelled) return { status: "cancelled" };
-    const key = `exports/${job.owner_id}/${jobId}.mp4`;
+    const key = input.publish ? `published/${input.slug}/${input.version}.mp4` : `exports/${job.owner_id}/${jobId}.mp4`;
     report(96, "Saving the video");
     const size = await storage.putFile(key, out);
     must(await finish({ status: "succeeded", progress: 100, message: "Done", result: { key, size_bytes: size, duration_ms: summary.totalMs, width: summary.width, height: summary.height, frames: summary.frames, scenes: summary.scenes, transition: summary.transition, tour_id: input.tourId, version: input.version, render_seconds: summary.seconds } }), "finish job");

@@ -7,22 +7,24 @@ import VideoPreview from "./VideoPreview.jsx";
  * "Play all" in the studio: the whole video from the first scene to the last, in a window over the studio, the way a viewer
  * sees it (one progress bar, transitions, captions). It reads the saved draft, so a change made a second ago is already in it.
  * Escape or the Close button goes back to the studio exactly where it was. Saving the video as a file is the Export button.
- * Two views: the player (what a viewer gets, with the camera, pointer and code inspector) and the video (what the export draws).
+ * Two views: the video (what the export draws, with the camera, pointer and captions) and the player (the interactive one, with the
+ * code inspector).
  */
 export default function PlayAllModal({ tourId, onClose }) {
   const playback = useTourPlayback(tourId);
-  const [view, setView] = useState("player");
+  // The whole video as the export draws it (Remotion) opens first; the interactive player is one button away.
+  const [view, setView] = useState("video");
   return (
     <ModalPanel label="Play the whole video" onClose={onClose} wide>
       <div className="play-all" data-testid="play-all">
         <div className="play-all__bar">
           <h2>Play all</h2>
           <div role="group" aria-label="View" className="play-all__views">
-            <button type="button" className="studio-btn studio-btn--small" aria-pressed={view === "player"} onClick={() => setView("player")}>
-              Player
-            </button>
             <button type="button" className="studio-btn studio-btn--small" aria-pressed={view === "video"} onClick={() => setView("video")} title="The video as the export draws it">
-              Video (as exported)
+              Video
+            </button>
+            <button type="button" className="studio-btn studio-btn--small" aria-pressed={view === "player"} onClick={() => setView("player")} title="The interactive player, with the code behind the diagram">
+              Player
             </button>
           </div>
           <button type="button" className="studio-btn studio-btn--small" onClick={onClose}>
@@ -35,7 +37,7 @@ export default function PlayAllModal({ tourId, onClose }) {
         ) : null}
         {playback.status === "ready" && playback.scenes.length === 0 ? <p>This tour has no scenes yet. Add one first.</p> : null}
         {playback.status === "ready" && playback.scenes.length > 0 && view === "video" ? (
-          <VideoPreview title={playback.title} scenes={playback.scenes} transition={playback.transition} captionStyle={playback.captionStyle} />
+          <VideoPreview title={playback.title} scenes={playback.scenes} transition={playback.transition} captionStyle={playback.captionStyle} autoPlay />
         ) : null}
         {playback.status === "ready" && playback.scenes.length > 0 && view === "player" ? (
           <TourPlayer

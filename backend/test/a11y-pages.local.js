@@ -30,6 +30,7 @@ const PAGES = [
   ["Tour preview", "/tours/11111111-1111-4111-8111-111111111111/preview"],
   // What a visitor sees at a shared link (signed out): a tour with a designed scene run in a sandbox, and one whose designed scene fails.
   ["Shared tour, designed scene", "/t/aaaaaaaaaaaa", "visitor"],
+  ["Shared tour with a video file", "/t/cccccccccccc", "visitor"],
   ["Shared tour, designed scene fails", "/t/bbbbbbbbbbbb", "visitor"],
 ];
 const SIZES = [["desktop", 1400, 850], ["phone", 360, 780]];

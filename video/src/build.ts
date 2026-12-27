@@ -1,4 +1,4 @@
-import type { Cut, Highlight, InputScene, Layer, TourInput, TourVideo, TranscriptSegment, VideoScene, VoicePart } from "./types";
+import type { AnnotationEvent, Cut, Highlight, InputScene, Layer, TourInput, TourVideo, TranscriptSegment, VideoScene, VoicePart } from "./types";
 import { FPS, HEIGHT, WIDTH } from "./theme";
 
 // A scene with no voice and no length of its own stays this long, as in the viewer (frontend/src/lib/singleVideo.js).
@@ -41,7 +41,7 @@ export function resolveScene(scene: InputScene): VideoScene {
   };
   if (scene.recordingMs == null) {
     // A card: it lasts its own length, and times in it are already scene time.
-    return { ...base, durationMs: scene.durationMs ?? DEFAULT_CARD_MS, highlights: scene.highlights, layers: scene.layers, voice: null, segments: scene.segments };
+    return { ...base, durationMs: scene.durationMs ?? DEFAULT_CARD_MS, highlights: scene.highlights, layers: scene.layers, voice: null, segments: scene.segments, face: null, annotations: [] };
   }
   const from = scene.trim?.start_ms ?? 0;
   const to = Math.min(scene.trim?.end_ms ?? scene.recordingMs, scene.recordingMs);
@@ -67,7 +67,12 @@ export function resolveScene(scene: InputScene): VideoScene {
   const segments: TranscriptSegment[] = scene.segments
     .filter((segment) => segment.end_ms > from && segment.start_ms < to)
     .map((segment) => ({ ...segment, start_ms: heard(segment.start_ms), end_ms: heard(segment.end_ms) }));
-  return { ...base, durationMs, highlights, layers, voice: hasVoice ? { src: scene.voiceUrl as string, parts } : null, segments };
+  // The pointer and pen were recorded in recording time. What happened before the trim, after its end, or inside a cut is not heard, so it goes.
+  const inCut = (ms: number) => cuts.some((cut) => ms >= cut.start_ms && ms < cut.end_ms);
+  const annotations: AnnotationEvent[] = (scene.annotations ?? [])
+    .filter((event) => event[1] >= from && event[1] < to && !inCut(event[1]))
+    .map((event) => [event[0], heard(event[1]), ...event.slice(2)] as AnnotationEvent);
+  return { ...base, durationMs, highlights, layers, voice: hasVoice ? { src: scene.voiceUrl as string, parts } : null, segments, face: hasVoice && scene.face ? scene.face : null, annotations };
 }
 
 /** The whole tour, worked out for a video. */

@@ -26,7 +26,8 @@ import { highlightAllInScene } from "../../lib/highlightAll.js";
 import { SAMPLE_DIAGRAM_NAME, sampleDiagram } from "../../lib/sampleDiagram.js";
 import { LAYER_FILLS, LAYER_SHAPES } from "../../../../shared/tour-schema.js";
 import StageLayers from "./StageLayers.jsx";
-import StageMonitor from "./StageMonitor.jsx";
+import MonitorControls from "./MonitorControls.jsx";
+import useMonitorFace from "./useMonitorFace.jsx";
 // The scene drawn by Remotion, as the video draws it. Loaded on its own: the Remotion player is large and only this view needs it.
 const RemotionStage = lazy(() => import("./RemotionStage.jsx"));
 // A designed scene (written as code by a model) runs only in a sandboxed iframe, never in this page (lib/sceneSandbox.js).
@@ -58,14 +59,14 @@ function useSnapshotFiles(snapshotId, enabled) {
   return state;
 }
 
-// The stage shows one of three views. "scene" is the scene as the exported video draws it (Remotion), editable in place, and it is
-// what opens first. "preview" is the monitor with the presenter's camera, which the export does not draw. "edit" is the diagram canvas,
-// for wiring boxes together. The last choice is remembered.
+// The stage shows one of two views. "scene" is the scene as the exported video draws it (Remotion), with the presenter's camera, editable
+// in place, and it is what opens first. "edit" is the diagram canvas, for wiring boxes together. The last choice is remembered.
 const MONITOR_KEY = "snow.studio.monitor";
 const storedView = () => {
   try {
     const value = window.localStorage.getItem(MONITOR_KEY);
-    return value === "edit" || value === "preview" || value === "scene" ? value : null;
+    // "preview" was the older monitor, which the Scene view replaced: a browser that remembers it opens the Scene view.
+    return value === "edit" || value === "scene" ? value : null;
   } catch {
     return null;
   }
@@ -88,6 +89,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   // The camera frame is styling kept with the scene (the scene's own layout, or the tour's). Dragging it merges into one undo step.
   const setLayout = (next, group = `face:${scene?.key}`) => onScene((current) => ({ ...current, presenter: next }), group);
   const hasFace = scene?.recording?.kind === "video";
+  const faceNode = useMonitorFace(scene, ms, playing, sceneView && hasFace);
   const onFace = (patch) => setLayout(patch === null ? { ...presetFace(layout), size: nearestSize(faceWidth(layout)) } : { ...layout, ...patch });
   const flow = useReactFlow();
   const viewport = useRef(null);
@@ -109,7 +111,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const diagramId = scene?.diagram_id ?? null;
   const diagram = useDiagram(diagramId ?? NONE);
   const content = diagram.status === "ready" ? diagram.content : null;
-  const [selected, setSelected] = useState(null); // { kind: "node" | "edge", key }
+  const [selected, setSelected] = useState(null); // { kind: "node" | "edge" | "layer" | "face", key }
   const [picking, setPicking] = useState(false);
   const [justAdded, setJustAdded] = useState(null);
   const [target, setTarget] = useState("");
@@ -143,10 +145,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   }, [autoRecord, scene?.key]);
   // A removed node can't stay selected.
   useEffect(() => {
-    if (selected?.kind === "layer") {
+    if (selected?.kind === "face") {
+      // The camera stays selected while the scene has one.
+      if (!hasFace) setSelected(null);
+    } else if (selected?.kind === "layer") {
       if (!(scene.layers ?? []).some((item) => item.key === selected.key)) setSelected(null);
     } else if (selected && content && !(selected.kind === "node" ? content.nodes : content.edges).some((item) => item.key === selected.key)) setSelected(null);
-  }, [content, selected, scene.layers]);
+  }, [content, selected, scene.layers, hasFace]);
   useEffect(() => {
     setTarget("");
   }, [selected?.key]);
@@ -408,9 +413,6 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <button type="button" aria-pressed={sceneView} onClick={() => chooseView("scene")} title="The scene exactly as the video draws it. Click anything to change it, drag to move it.">
             Scene
           </button>
-          <button type="button" aria-pressed={view === "preview"} onClick={() => chooseView("preview")} title="What a viewer sees at the playhead, with the presenter's camera">
-            Preview
-          </button>
           <button type="button" aria-pressed={editing} onClick={() => chooseView("edit")} title="The diagram canvas: connect boxes and arrange them">
             Edit
           </button>
@@ -419,7 +421,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="6" fill="currentColor" stroke="none" /></svg>
           Record
         </button>
-        {view === "preview" && hasFace ? <CameraControls layout={layout} onChange={(next) => setLayout(next, `camera:${scene.key}`)} disabled={conflict} opens="down" /> : null}
+        {sceneView && hasFace ? <CameraControls layout={layout} onChange={(next) => setLayout(next, `camera:${scene.key}`)} disabled={conflict} opens="down" /> : null}
         {content && (editing || sceneView) ? (
           <>
           <button type="button" className="studio-btn studio-btn--primary studio-btn--small" onClick={addInMiddle} disabled={full || conflict} aria-label="Add a node" title="Add a node. You can also double-click the canvas.">
@@ -771,6 +773,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
                 <SandboxedScene composition={scene.composition} pictureUrls={urls} durationMs={scene.duration_ms ?? scene.recording?.duration_ms ?? 3000} ms={ms} poster={!playing} index={index + 1} count={look.sceneCount ?? 1} />
               </div>
             </div>
+            <MonitorControls recorded={Boolean(scene.recording)} playing={Boolean(playing)} onTogglePlay={onTogglePlay} onPlayAll={onPlayAll} />
           </Suspense>
         ) : sceneView && showScene ? (
           <Suspense fallback={<p className="stage__empty" role="status">Loading the scene…</p>}>
@@ -790,11 +793,13 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
               onResizeLayer={(key, w) => onScene((current) => resizeLayer(current, key, w), `layer-size:${key}`)}
               onMoveNode={(key, x, y) => change((current) => moveNode(current, key, x, y), `node-move:${key}`)}
               onAddNode={(spot) => addAt(spot.x - 60, spot.y - 20)}
+              face={hasFace ? faceNode : null}
+              faceLayout={hasFace && faceNode ? layout : null}
+              onFace={hasFace && !conflict ? onFace : null}
               disabled={conflict}
             />
+            <MonitorControls recorded={Boolean(scene.recording)} playing={Boolean(playing)} onTogglePlay={onTogglePlay} onPlayAll={onPlayAll} />
           </Suspense>
-        ) : view === "preview" ? (
-          <StageMonitor scene={scene} diagram={content} layout={layout} lit={lit} ms={ms} playing={Boolean(playing)} urls={urls} onFace={hasFace && !conflict ? onFace : null} onTogglePlay={onTogglePlay} onPlayAll={onPlayAll} />
         ) : editing && content ? (
           <>
           <ReactFlow
@@ -962,7 +967,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           onClose={() => setRecordingOpen(false)}
           onSaved={(recording) => {
             onScene(({ trim: _trim, cuts: _cuts, voice: _voice, ...rest }) => ({ ...rest, recording, ...(diagram.diagram?.revision ? { confirmed_revision: diagram.diagram.revision } : {}) }));
-            chooseView("preview");
+            chooseView("scene");
           }}
         />
       ) : null}
