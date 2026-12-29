@@ -1,7 +1,7 @@
 // Builds the Lambda package into worker/dist: one bundled file, the tree-sitter runtime,
 // and every grammar (parser .wasm plus its tags query .scm) under dist/grammars.
 // Run from anywhere: node worker/scripts/build.mjs
-import { copyFileSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -32,6 +32,11 @@ await build({
 
 // The design kit's description, which the scene designer shows the model (src/write-scene-code.js reads it from the package root).
 copyFileSync(join(root, "..", "video", "src", "kit", "API.md"), join(dist, "kit-api.md"));
+// The direction skills (resources/ is not in git; a machine without them builds a package with none, and the director then chooses without skills).
+const resources = join(root, "..", "resources");
+for (const [from, to] of [[join(resources, "SNOW-Skills", "SNOW"), "snow-skills"], [join(resources, "Snow-Styles", "Snow"), "snow-styles"]]) {
+  if (existsSync(from)) cpSync(from, join(dist, "skills", to), { recursive: true, filter: (path) => !/\.(md|mjs)$/.test(path) || /SKILL\.md$/.test(path) });
+}
 copyFileSync(require.resolve("web-tree-sitter/web-tree-sitter.wasm"), join(dist, "web-tree-sitter.wasm"));
 for (const [key, source] of Object.entries(GRAMMAR_SOURCES)) {
   copyFileSync(require.resolve(source.wasm), join(dist, "grammars", `${key}.wasm`));

@@ -1,13 +1,15 @@
 import React from "react";
-import { AbsoluteFill } from "remotion";
+import { AbsoluteFill, useVideoConfig } from "remotion";
 import { AnnotationsView } from "./AnnotationsView";
 import { Captions } from "./Captions";
 import { CodeView } from "./CodeView";
 import { DesignedSceneFrame } from "./DesignedSceneFrame";
 import { DiagramView } from "./DiagramView";
 import { LayersView } from "./LayersView";
-import { COLORS, FONT, alpha } from "./theme";
-import { useColors } from "./palette";
+import { alpha } from "./theme";
+import { useColors, useFonts, useStyleTokens } from "./palette";
+import { StyleBackdrop } from "./StyleBackdrop";
+import { StyleFrame } from "./StyleFrame";
 import { CameraMotionBlur } from "@remotion/motion-blur";
 import type { CaptionStyle, TourFx, VideoScene } from "./types";
 import { cameraLook, cameraStyle } from "./viewer";
@@ -23,11 +25,15 @@ export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures,
   const captionBelow = Boolean(scene.diagram) && scene.layers.some((layer) => layer.kind === "text" && !layer.behind && layer.y >= 7500);
   const camera = scene.camera ?? (fx.breathe && (scene.diagram || scene.code) ? { move: "push-in", amount: 4 } : null);
   const c = useColors();
+  const f = useFonts();
+  const tokens = useStyleTokens();
+  const { fps } = useVideoConfig();
+  const classicBackdrop = tokens.backdrop.kind === "gradient";
   const look = cameraLook(camera, ms, 0, scene.durationMs);
   const move = cameraStyle(look) as React.CSSProperties | null;
   return (
-    <AbsoluteFill style={{ background: fx.backdrop ? "transparent" : COLORS.ink, containerType: "inline-size", overflow: "hidden", fontFamily: FONT }}>
-      {fx.backdrop ? null : <AbsoluteFill style={{ background: `radial-gradient(60% 55% at 50% 38%, ${alpha(c.ember, 0.12)}, transparent 70%), radial-gradient(40% 40% at 85% 90%, ${alpha(c.flame, 0.08)}, transparent 70%)` }} />}
+    <AbsoluteFill style={{ background: fx.backdrop ? "transparent" : c.ink, containerType: "inline-size", overflow: "hidden", fontFamily: f.body }}>
+      {fx.backdrop ? null : !classicBackdrop ? <StyleBackdrop frame={Math.round((ms / 1000) * fps)} fps={fps} width={width} height={height} /> : <AbsoluteFill style={{ background: `radial-gradient(60% 55% at 50% 38%, ${alpha(c.ember, 0.12)}, transparent 70%), radial-gradient(40% 40% at 85% 90%, ${alpha(c.flame, 0.08)}, transparent 70%)` }} />}
       <Moving blur={fx.motion_blur} style={move ?? undefined}>
         {scene.composition ? (
           // A designed scene replaces the diagram, the code and the layers (they stay in the tour as its simple version).
@@ -44,6 +50,7 @@ export const SceneView: React.FC<Props> = ({ scene, ms, width, height, pictures,
           </>
         )}
       </Moving>
+      {!scene.composition && !fx.hud && tokens.frame !== "hud" && tokens.frame !== "none" ? <StyleFrame left={scene.title} right={`${String(sceneNumber).padStart(2, "0")} / ${String(sceneCount).padStart(2, "0")}`} progress={ms / Math.max(scene.durationMs, 1)} width={width} height={height} /> : null}
       {overlay}
       <AnnotationsView events={scene.annotations} ms={ms} width={width} />
       <Captions segments={scene.segments} ms={ms} look={captionStyle} />

@@ -26,7 +26,7 @@ export function outlineFromProposal(proposal) {
   if (checked.ok) return checked.outline;
   // A proposal the checker rejects is still shown, so the creator can repair it: keep what is there.
   const scenes = Array.isArray(proposal?.scenes) ? proposal.scenes.filter((scene) => LAYOUTS.includes(scene?.layout)).map((scene) => ({ layout: scene.layout, seconds: Number(scene.seconds) || 4, purpose: String(scene.purpose ?? "") })) : [];
-  return { title: String(proposal?.title ?? ""), look: proposal?.look ?? "lively", scenes };
+  return { title: String(proposal?.title ?? ""), look: proposal?.look ?? "lively", scenes, ...(proposal?.style ? { style: proposal.style } : {}) };
 }
 
 export const setTitle = (outline, title) => ({ ...outline, title: String(title).slice(0, STORYBOARD_LIMITS.titleLength) });
@@ -91,7 +91,7 @@ export function placeholderScenes(outline) {
 }
 
 /** The tour's content before any scene is built: the placeholders and the look of the video. */
-export const placeholderContent = (outline) => ({ schema: 2, scenes: placeholderScenes(outline), ...tourSettingsFor(outline.look) });
+export const placeholderContent = (outline) => ({ schema: 2, scenes: placeholderScenes(outline), ...tourSettingsFor(outline.look, outline.style?.id), ...(outline.style ? { style: outline.style } : {}) });
 
 // ---- When a scene has been built ---------------------------------------------------------------------------------------------------------
 /**
@@ -99,8 +99,8 @@ export const placeholderContent = (outline) => ({ schema: 2, scenes: placeholder
  * (diagram scenes), `assetIds` the pictures copied into the tour by repository path. The scene is numbered by where it sits in the
  * video, so it can be built and put in place on its own. `highlight` lights a diagram box by box.
  */
-export function builtToTourScene({ built, index, look, diagramId = null, assetIds = {}, highlight = null }) {
-  const [scene] = storyboardToScenes({ look, scenes: [built] }, [diagramId], assetIds, { offset: index });
+export function builtToTourScene({ built, index, look, style = null, diagramId = null, assetIds = {}, highlight = null }) {
+  const [scene] = storyboardToScenes({ look, ...(style ? { style } : {}), scenes: [built] }, [diagramId], assetIds, { offset: index });
   return highlight && diagramId ? highlight(scene) : scene;
 }
 

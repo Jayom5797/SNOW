@@ -13,6 +13,10 @@ export function loadVideoFonts() {
     loadFont({ family: "Roboto Mono", url: staticFile("fonts/RobotoMono-400.woff2"), weight: "400" }),
     loadFont({ family: "Roboto Mono", url: staticFile("fonts/RobotoMono-700.woff2"), weight: "700" }),
     loadFont({ family: "Cinzel", url: staticFile("fonts/Cinzel.woff2"), weight: "400 900" }),
+    // The faces the other visual styles are set in (shared/styles.js).
+    loadFont({ family: "Fraunces", url: staticFile("fonts/Fraunces.woff2"), weight: "100 900" }),
+    loadFont({ family: "Orbitron", url: staticFile("fonts/Orbitron.woff2"), weight: "400 900" }),
+    loadFont({ family: "Bricolage Grotesque", url: staticFile("fonts/BricolageGrotesque.woff2"), weight: "200 800" }),
   ])
     .then(() => continueRender(wait))
     .catch((error) => {

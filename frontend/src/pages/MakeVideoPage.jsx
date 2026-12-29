@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { withoutWorkspace } from "../lib/workspace.js";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { AI_VOICES, DEFAULT_VOICE } from "../../../shared/voices.js";
 import AccountLayout from "../components/account/AccountLayout.jsx";
@@ -79,7 +80,7 @@ function StartForm() {
     setRepositories({ status: "loading", list: [] });
     const result = await backend.from("repositories").select("id,github_owner,github_name,snapshots(status)").order("created_at", { ascending: false }).limit(200);
     if (result.error) return setRepositories({ status: "error", list: [] });
-    const ready = result.data.filter((repository) => repository.snapshots?.some((snapshot) => snapshot.status === "ready"));
+    const ready = withoutWorkspace(result.data).filter((repository) => repository.snapshots?.some((snapshot) => snapshot.status === "ready"));
     setRepositories({ status: "ready", list: ready });
     setRepositoryId((current) => (ready.some((item) => item.id === current) ? current : (ready[0]?.id ?? "")));
     return undefined;

@@ -40,7 +40,7 @@ describe("designedCount and whyNotDesignable", () => {
     expect(whyNotDesignable(tour([]), null)).toMatch(/Choose a scene/);
     expect(whyNotDesignable(tour([emptyScene("a", "A")]), emptyScene("a", "A"))).toMatch(/no text or picture/);
     const scenes = Array.from({ length: TOUR_LIMITS.maxCompositions }, (_, i) => sceneOf(`d${i}`, { composition }));
-    expect(whyNotDesignable(tour([...scenes, sceneOf("x")]), sceneOf("x"))).toMatch(/at most 8 designed scenes/);
+    expect(whyNotDesignable(tour([...scenes, sceneOf("x")]), sceneOf("x"))).toMatch(/at most 10 designed scenes/);
   });
   it("lets a scene that is already designed be designed again, when the tour is full", () => {
     const scenes = Array.from({ length: TOUR_LIMITS.maxCompositions }, (_, i) => sceneOf(`d${i}`, { composition }));
@@ -75,5 +75,13 @@ describe("whyNotChangeable", () => {
     expect(whyNotChangeable(designed, "")).toMatch(/Write what should change/);
     expect(whyNotChangeable(designed, "   ")).toMatch(/Write what should change/);
     expect(whyNotChangeable(designed, "x".repeat(MAX_CHANGE_CHARS + 1))).toMatch(/Keep the change to 300 characters/);
+  });
+});
+
+describe("whyNotDesignable for a scene made from a written idea", () => {
+  it("accepts a scene with a plan and no layers", () => {
+    const scene = { key: "scene-1", title: "x", notes: "", recording: null, diagram_id: null, highlights: [], layers: [], plan: { idea: "Five stops along one route.", skills: [], facts: { title: "x" } } };
+    expect(whyNotDesignable({ scenes: [scene] }, scene)).toBeNull();
+    expect(whyNotDesignable({ scenes: [{ ...scene, plan: undefined }] }, { ...scene, plan: undefined })).toMatch(/no text or picture/);
   });
 });

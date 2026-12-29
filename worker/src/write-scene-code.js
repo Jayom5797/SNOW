@@ -13,6 +13,9 @@ import { cleanChangeRequest } from "../../shared/scene-code.js";
 import { aspectOf } from "../../shared/image-size.js";
 import { factsOfScene, hasSomethingToShow } from "../../shared/scene-facts.js";
 import { TOUR_LIMITS, validateTour } from "../../shared/tour-schema.js";
+import { styleBrief } from "../../shared/styles.js";
+import { skillsBrief } from "./skills.js";
+import { cuesBrief, cuesFromWords, heardMs } from "../../shared/narration-cues.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SCENE_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
@@ -37,8 +40,17 @@ export function kitApiText() {
 
 /** How long the scene lasts, in seconds: its own length, its recording's, or ten, kept between 3 and 30. */
 export function secondsOf(scene) {
-  const ms = scene.duration_ms ?? scene.recording?.duration_ms ?? DEFAULT_SECONDS * 1000;
+  // What the viewer hears: the recording after its trim and cuts, so the animation is timed to the narration that plays.
+  const ms = scene.duration_ms ?? heardMs(scene) ?? scene.recording?.duration_ms ?? DEFAULT_SECONDS * 1000;
   return Math.min(Math.max(Math.round(ms / 1000), 3), 30);
+}
+
+/** The phrases of a scene's narration with their times. Nothing when the scene has no recording or no transcript yet: it is timed by its length alone. */
+export async function narrationCues(client, ownerId, scene) {
+  const id = scene.recording?.id;
+  if (typeof id !== "string" || !UUID.test(id)) return [];
+  const row = must(await client.from("transcripts").select("words").eq("recording_id", id).eq("owner_id", ownerId).maybeSingle(), "load transcript");
+  return cuesFromWords(row?.words, scene);
 }
 
 export async function writeSceneCodeJob({ client, storage, job, report, bedrock, sceneChecker, kitApi = null }) {
@@ -73,6 +85,10 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
     }
     facts = structuredClone(scene.composition.facts ?? {});
     pictures = Object.entries(scene.composition.pictures ?? {}).map(([key, item]) => ({ key, asset: item.asset }));
+  } else if (scene.plan) {
+    // A scene made from a written idea: its plan (idea, skills, facts) is all there is. Nothing in it comes from a repository.
+    facts = structuredClone(scene.plan.facts ?? {});
+    pictures = [];
   } else {
     ({ facts, pictures } = factsOfScene(scene));
     if (!hasSomethingToShow(facts)) throw new UserError("This scene has no text to design yet. Add a headline or a line first.");
@@ -92,6 +108,8 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
   if (facts.picture && !images[facts.picture.key]) delete facts.picture;
 
   const seconds = secondsOf(scene);
+  // When the narrator says what (Amazon Transcribe for a recording, Amazon Polly for an AI voice), so things arrive as they are named.
+  const cues = cuesBrief(await narrationCues(client, job.owner_id, scene));
   const index = scenes.findIndex((item) => item.key === sceneKey) + 1;
   await report(10, change ? "Changing the scene" : "Designing the scene");
   const result = await writeSceneCode({
@@ -102,7 +120,10 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
     },
     modelId,
     kitApi: kitApi ?? kitApiText(),
-    purpose: `Design this scene of a video about a code repository: "${facts.title}". ${scene.notes ? `What the narrator says over it: ${String(scene.notes).slice(0, 500)}` : ""}`.trim(),
+    purpose: scene.plan ? `Scene ${index} of ${scenes.length} of a film: "${scene.title}". ${scene.notes ? `What the narrator says over it: ${String(scene.notes).slice(0, 500)}` : ""}`.trim() : `Design this scene of a video about a code repository: "${facts.title}". ${scene.notes ? `What the narrator says over it: ${String(scene.notes).slice(0, 500)}` : ""}`.trim(),
+    // A written-idea scene is a cinema scene: placed and moving pieces, the idea it was given, and the direction skills the director chose.
+    cinema: Boolean(scene.plan),
+    direction: scene.plan ? [`The idea for this scene: ${scene.plan.idea}`, skillsBrief(scene.plan.skills, { scope: "scene" })].filter(Boolean).join("\n\n") : "",
     facts,
     images,
     seconds,
@@ -111,6 +132,9 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
     sampling: /kimi/.test(modelId) ? {} : { temperature: 0.2 },
     current,
     change,
+    // The look of the whole video, so every designed scene belongs to it. The kit draws the colours and type; the writer composes.
+    style: styleBrief(draft.content?.style),
+    cues,
   });
   if (!result.ok) {
     throw Object.assign(new UserError(`${change ? "The change" : "The designed version"} didn't pass the layout checks after ${result.attempts} tries (${String(result.problems[0] ?? "").slice(0, 160)}). Your scene is unchanged.`), { retryable: true });

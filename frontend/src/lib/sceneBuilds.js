@@ -76,7 +76,7 @@ export async function applyBuiltScene({ tourId, index, built, outline, run }, { 
     if (copied.ok) assetIds[built.picture.path] = copied.data.id;
     else warning = `${built.picture.path.split("/").pop()}: ${copied.data?.error ?? "it could not be copied"}. The scene keeps its words.`;
   }
-  const scene = builtToTourScene({ built, index, look: outline.look, diagramId, assetIds, highlight: diagramContent ? (item) => highlightAllInScene(item, diagramContent) : null });
+  const scene = builtToTourScene({ built, index, look: outline.look, style: outline.style ?? null, diagramId, assetIds, highlight: diagramContent ? (item) => highlightAllInScene(item, diagramContent) : null });
   // 3. The scene into the draft, read again and checked for a change in between: the creator may be editing other scenes meanwhile.
   for (let attempt = 0; attempt < SAVE_TRIES; attempt += 1) {
     const draft = await backend.from("tour_drafts").select("id,revision,content").eq("tour_id", tourId).maybeSingle();

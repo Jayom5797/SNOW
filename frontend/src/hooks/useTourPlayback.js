@@ -116,5 +116,5 @@ export default function useTourPlayback(tourId) {
   }, [state, media]);
 
   const transition = useMemo(() => transitionOf(state.content), [state.content]);
-  return { status: state.status, title: state.title, scenes, files: state.files, transition, captionStyle: state.content?.caption_style ?? "plain", loadMedia };
+  return { status: state.status, title: state.title, scenes, files: state.files, transition, captionStyle: state.content?.caption_style ?? "plain", style: state.content?.style, loadMedia };
 }

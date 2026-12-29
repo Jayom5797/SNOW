@@ -1,6 +1,7 @@
 import React from "react";
-import { COLORS, FONT, MONO, alpha } from "./theme";
-import type { Palette } from "./palette";
+import { alpha } from "./theme";
+import { useFonts, useStyleTokens } from "./palette";
+import type { Palette, StyleTokens } from "./palette";
 import type { Layer } from "./types";
 
 // The designed blocks of a scene: a result card with bars, numbered step cards, and a row of big figures. Plain JSON in (the layer),
@@ -34,23 +35,33 @@ export function fitSize(text: string, room: number, max: number, min = 1.6): num
 
 type Common = { layer: Layer; ms: number; c: Palette };
 
-const panel = (c: Palette): React.CSSProperties => ({
-  background: `linear-gradient(160deg, ${alpha(c.raise, 0.92)}, ${alpha(c.ink, 0.9)})`,
-  border: `1px solid ${alpha(c.flame, 0.26)}`,
-  borderRadius: "0.8cqw",
-  boxShadow: `0 1.6cqw 4cqw #000a, 0 0 3cqw ${alpha(c.flame, 0.08)}, inset 0 0 0 1px #ffffff0d`,
-});
+const panel = (c: Palette, tokens: StyleTokens): React.CSSProperties => {
+  // The product's own dark card, or this style's card: its corner, outline and shadow.
+  if (tokens.frame === "hud") {
+    return {
+      background: `linear-gradient(160deg, ${alpha(c.raise, 0.92)}, ${alpha(c.ink, 0.9)})`,
+      border: `1px solid ${alpha(c.flame, 0.26)}`,
+      borderRadius: "0.8cqw",
+      boxShadow: `0 1.6cqw 4cqw #000a, 0 0 3cqw ${alpha(c.flame, 0.08)}, inset 0 0 0 1px #ffffff0d`,
+    };
+  }
+  const edge = Math.max(tokens.shape.border, 1) * 2;
+  const shadow = tokens.shape.shadow === "glow" ? `0 0 3cqw ${alpha(c.flame, 0.2)}` : tokens.shape.shadow === "soft" ? `0 1cqw 3cqw ${alpha(c.text, 0.14)}` : tokens.shape.shadow === "hard" ? `${edge / 19.2}cqw ${edge / 19.2}cqw 0 ${c.text}` : "none";
+  return { background: c.panel, border: `${tokens.shape.border}px solid ${c.line}`, borderRadius: `${(tokens.shape.radius / 19.2).toFixed(2)}cqw`, boxShadow: shadow };
+};
 
 /** A result card: a heading and a badge, then rows with a figure and a bar that fills. */
 export const ResultCard: React.FC<Common> = ({ layer, ms, c }) => {
+  const f = useFonts();
+  const tokens = useStyleTokens();
   const rows = layer.rows ?? [];
   const head = progress(ms, 0, 450);
   return (
-    <div style={{ ...panel(c), padding: "2cqw 2.2cqw", fontFamily: FONT, color: c.text, boxSizing: "border-box" }}>
+    <div style={{ ...panel(c, tokens), padding: "2cqw 2.2cqw", fontFamily: f.body, color: c.text, boxSizing: "border-box" }}>
       <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", gap: "1.2cqw", opacity: head, transform: `translateY(${(1 - head) * 0.8}cqw)` }}>
         <div style={{ minWidth: 0, overflowWrap: "anywhere", fontSize: `${fitSize(layer.heading ?? "", Math.max((layer.w ?? 5000) / 100 - 4.4 - (layer.badge ? layer.badge.length * 0.9 + 3 : 0), 8), 3.8, 2.2)}cqw`, fontWeight: 700, letterSpacing: "-0.02em", lineHeight: 1.05 }}>{layer.heading}</div>
         {layer.badge ? (
-          <div style={{ fontFamily: MONO, fontSize: "1cqw", letterSpacing: "0.14em", textTransform: "uppercase", color: c.flame, border: `1px solid ${alpha(c.flame, 0.5)}`, borderRadius: 99, padding: "0.4cqw 1.1cqw", whiteSpace: "nowrap", background: alpha(c.flame, 0.08) }}>{layer.badge}</div>
+          <div style={{ fontFamily: f.mono, fontSize: "1cqw", letterSpacing: "0.14em", textTransform: "uppercase", color: c.flame, border: `1px solid ${alpha(c.flame, 0.5)}`, borderRadius: 99, padding: "0.4cqw 1.1cqw", whiteSpace: "nowrap", background: alpha(c.flame, 0.08) }}>{layer.badge}</div>
         ) : null}
       </div>
       <div style={{ marginTop: "1.8cqw", display: "grid", gap: rows.length === 1 ? "1cqw" : "1.3cqw" }}>
@@ -63,11 +74,11 @@ export const ResultCard: React.FC<Common> = ({ layer, ms, c }) => {
             <div key={i} style={{ opacity: appear, transform: `translateX(${(1 - appear) * -1.2}cqw)` }}>
               {big ? (
                 <>
-                  <div style={{ fontFamily: MONO, fontSize: "1.15cqw", letterSpacing: "0.12em", textTransform: "uppercase", color: c.muted }}>{row.label}</div>
+                  <div style={{ fontFamily: f.mono, fontSize: "1.15cqw", letterSpacing: "0.12em", textTransform: "uppercase", color: c.muted }}>{row.label}</div>
                   <div style={{ margin: "0.3cqw 0 0.9cqw", fontSize: `${fitSize(row.text, Math.max((layer.w ?? 5000) / 100 - 4.4, 8), 7)}cqw`, whiteSpace: "nowrap", fontWeight: 700, letterSpacing: "-0.035em", lineHeight: 1, color: c.flame, textShadow: `0 0 2.6cqw ${alpha(c.flame, 0.45)}`, fontVariantNumeric: "tabular-nums" }}>{countUp(row.text, fill)}</div>
                 </>
               ) : (
-                <div style={{ display: "flex", justifyContent: "space-between", fontFamily: MONO, fontSize: "1.3cqw", letterSpacing: "0.02em", marginBottom: "0.5cqw" }}>
+                <div style={{ display: "flex", justifyContent: "space-between", fontFamily: f.mono, fontSize: "1.3cqw", letterSpacing: "0.02em", marginBottom: "0.5cqw" }}>
                   <span style={{ color: c.muted, minWidth: 0, overflowWrap: "anywhere" }}>{row.label}</span>
                   <span style={{ color: c.flame, whiteSpace: "nowrap", paddingLeft: "1cqw" }}>{countUp(row.text, fill)}</span>
                 </div>
@@ -86,17 +97,19 @@ export const ResultCard: React.FC<Common> = ({ layer, ms, c }) => {
 
 /** Numbered step cards in a grid. Each card slides in, then its edge lights once. */
 export const StepCards: React.FC<Common> = ({ layer, ms, c }) => {
+  const f = useFonts();
+  const tokens = useStyleTokens();
   const items = layer.items ?? [];
   const columns = Math.min(Math.max(layer.columns ?? Math.min(items.length, 4), 2), 4);
   return (
-    <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: "1.1cqw", fontFamily: FONT, color: c.text }}>
+    <div style={{ display: "grid", gridTemplateColumns: `repeat(${columns}, minmax(0, 1fr))`, gap: "1.1cqw", fontFamily: f.body, color: c.text }}>
       {items.map((item, i) => {
         const start = i * 170;
         const appear = progress(ms, start, 450);
         const pulse = 1 - progress(ms, start + 350, 700);
         return (
-          <div key={i} style={{ ...panel(c), padding: "1.4cqw 1.5cqw", minHeight: "9cqw", boxSizing: "border-box", opacity: appear, transform: `translateY(${(1 - appear) * 1.8}cqw)`, borderColor: alpha(c.flame, 0.26 + pulse * 0.6), boxShadow: `0 1.6cqw 4cqw #000a, 0 0 ${1 + pulse * 3}cqw ${alpha(c.flame, 0.1 + pulse * 0.35)}, inset 0 0 0 1px #ffffff0d` }}>
-            <div style={{ fontFamily: MONO, fontSize: "0.95cqw", letterSpacing: "0.18em", color: c.flame, opacity: 0.85 }}>STEP {String(i + 1).padStart(2, "0")}</div>
+          <div key={i} style={{ ...panel(c, tokens), padding: "1.4cqw 1.5cqw", minHeight: "9cqw", boxSizing: "border-box", opacity: appear, transform: `translateY(${(1 - appear) * 1.8}cqw)`, borderColor: alpha(c.flame, 0.26 + pulse * 0.6), boxShadow: `0 1.6cqw 4cqw #000a, 0 0 ${1 + pulse * 3}cqw ${alpha(c.flame, 0.1 + pulse * 0.35)}, inset 0 0 0 1px #ffffff0d` }}>
+            <div style={{ fontFamily: f.mono, fontSize: "0.95cqw", letterSpacing: "0.18em", color: c.flame, opacity: 0.85 }}>STEP {String(i + 1).padStart(2, "0")}</div>
             <div style={{ marginTop: "0.5cqw", fontSize: "1.9cqw", fontWeight: 650, lineHeight: 1.15, overflowWrap: "anywhere" }}>{item.label}</div>
             {item.detail ? <div style={{ marginTop: "0.45cqw", fontSize: "1.3cqw", lineHeight: 1.3, color: c.muted, overflowWrap: "anywhere" }}>{item.detail}</div> : null}
           </div>
@@ -108,6 +121,8 @@ export const StepCards: React.FC<Common> = ({ layer, ms, c }) => {
 
 /** A row of big figures that count up, each with a label under it. */
 export const StatsRow: React.FC<Common> = ({ layer, ms, c }) => {
+  const f = useFonts();
+  const tokens = useStyleTokens();
   const items = layer.items ?? [];
   // Every figure in the row gets the same size, the largest at which the longest of them fits its box (the row is `w` cqw wide, with a
   // gap between boxes and padding inside them), so the numbers line up and none of them runs out of its box.
@@ -115,15 +130,15 @@ export const StatsRow: React.FC<Common> = ({ layer, ms, c }) => {
   const inner = Math.max(((layer.w ?? 8800) / 100 - gap * (items.length - 1)) / Math.max(items.length, 1) - 2.8, 4);
   const size = Math.min(...items.map((item) => fitSize(item.value ?? "", inner, 6)), 6);
   return (
-    <div style={{ display: "flex", justifyContent: "center", gap: "2.2cqw", fontFamily: FONT }}>
+    <div style={{ display: "flex", justifyContent: "center", gap: "2.2cqw", fontFamily: f.body }}>
       {items.map((item, i) => {
         const start = i * 200;
         const appear = progress(ms, start, 450);
         const count = progress(ms, start + 100, 1100);
         return (
-          <div key={i} style={{ ...panel(c), flex: "1 1 0", minWidth: 0, padding: "1.6cqw 1.4cqw", textAlign: "center", boxSizing: "border-box", opacity: appear, transform: `translateY(${(1 - appear) * 1.8}cqw)` }}>
+          <div key={i} style={{ ...panel(c, tokens), flex: "1 1 0", minWidth: 0, padding: "1.6cqw 1.4cqw", textAlign: "center", boxSizing: "border-box", opacity: appear, transform: `translateY(${(1 - appear) * 1.8}cqw)` }}>
             <div style={{ fontSize: `${size}cqw`, whiteSpace: "nowrap", fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1, color: c.flame, textShadow: `0 0 2.4cqw ${alpha(c.flame, 0.45)}`, fontVariantNumeric: "tabular-nums" }}>{countUp(item.value ?? "", count)}</div>
-            <div style={{ marginTop: "0.7cqw", fontFamily: MONO, fontSize: "1.2cqw", letterSpacing: "0.12em", textTransform: "uppercase", color: c.muted, overflowWrap: "anywhere" }}>{item.label}</div>
+            <div style={{ marginTop: "0.7cqw", fontFamily: f.mono, fontSize: "1.2cqw", letterSpacing: "0.12em", textTransform: "uppercase", color: c.muted, overflowWrap: "anywhere" }}>{item.label}</div>
           </div>
         );
       })}
@@ -136,6 +151,8 @@ export const StatsRow: React.FC<Common> = ({ layer, ms, c }) => {
  * says so. `heat` is the spot (percent of the picture), `ms` the time since the picture's layer began.
  */
 export const HeatOverlay: React.FC<{ heat: NonNullable<Layer["heat"]>; ms: number }> = ({ heat, ms }) => {
+  const f = useFonts();
+  const tokens = useStyleTokens();
   const p = progress(ms, heat.at_ms ?? 900, 1100);
   const size = heat.r * 2;
   return (
@@ -155,7 +172,7 @@ export const HeatOverlay: React.FC<{ heat: NonNullable<Layer["heat"]>; ms: numbe
           pointerEvents: "none",
         }}
       />
-      <div style={{ position: "absolute", left: "3%", bottom: "3%", fontFamily: MONO, fontSize: "0.9cqw", letterSpacing: "0.14em", textTransform: "uppercase", color: COLORS.text, background: "#000000b8", border: "1px solid #ffffff2e", borderRadius: 99, padding: "0.25cqw 0.7cqw", opacity: p }}>Illustrative overlay</div>
+      <div style={{ position: "absolute", left: "3%", bottom: "3%", fontFamily: f.mono, fontSize: "0.9cqw", letterSpacing: "0.14em", textTransform: "uppercase", color: "#efe9de", background: "#000000b8", border: "1px solid #ffffff2e", borderRadius: 99, padding: "0.25cqw 0.7cqw", opacity: p }}>Illustrative overlay</div>
     </>
   );
 };

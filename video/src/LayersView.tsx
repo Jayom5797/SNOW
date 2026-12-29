@@ -1,10 +1,11 @@
 import React from "react";
 import { AbsoluteFill, Img } from "remotion";
-import { COLORS, MONO, alpha } from "./theme";
+import { alpha } from "./theme";
 import { HeatOverlay, ResultCard, StatsRow, StepCards } from "./Cards";
 import { useAspect } from "./useAspect";
 import { useEditing } from "./editing";
-import { useColors } from "./palette";
+import { useColors, useFonts, useStyleTokens } from "./palette";
+import type { Palette, StyleTokens } from "./palette";
 import type { Layer } from "./types";
 import { SHAPE_STYLE, driftStyle, isBehind, layerMotion, layerVisible, motionStyle, revealedText } from "./viewer";
 
@@ -13,24 +14,37 @@ import { SHAPE_STYLE, driftStyle, isBehind, layerMotion, layerVisible, motionSty
 const TEXT_SIZE: Record<string, string> = { small: "2.2cqw", medium: "3.2cqw", large: "5cqw" };
 const fillsFor = (c: ReturnType<typeof useColors>): Record<string, string> => ({ flame: c.flame, ember: c.ember, cream: c.core, ink: c.ink, panel: c.panel });
 
-function textStyle(layer: Layer, flame: string): React.CSSProperties {
+function textStyle(layer: Layer, c: Palette, tokens: StyleTokens, f: { display: string; body: string; mono: string }): React.CSSProperties {
+  const flame = c.flame;
+  // The product's own text looks (white type, a spaced serif title, dark glass) or this style's.
+  const classic = tokens.frame === "hud";
   const base: React.CSSProperties = {
     display: layer.style === "pill" ? "inline-block" : "block",
-    color: "#fff",
-    fontWeight: 650,
+    color: classic ? "#fff" : c.text,
+    fontWeight: classic ? 650 : Math.max(tokens.type.weight - 150, 400),
     lineHeight: 1.25,
     overflowWrap: "anywhere",
     fontSize: TEXT_SIZE[layer.size ?? "medium"] ?? TEXT_SIZE.medium,
     whiteSpace: "pre-wrap",
   };
+  if (!classic) {
+    const size = TEXT_SIZE[layer.size ?? "medium"] ?? TEXT_SIZE.medium;
+    if (layer.style === "display") return { ...base, fontFamily: f.display, fontWeight: tokens.type.weight, letterSpacing: `${tokens.type.tracking}em`, textTransform: tokens.type.upper ? "uppercase" : "none", lineHeight: 1.05, fontSize: `calc(${size} * ${tokens.type.scale})`, color: c.text };
+    if (layer.style === "glass") return { ...base, display: "inline-block", padding: "0.5em 1.3em", borderRadius: Math.min(tokens.shape.radius * 2, 99), background: alpha(c.panel, 0.92), border: `${Math.max(tokens.shape.border, 1)}px solid ${c.line}` };
+    if (layer.style === "hud") return { ...base, fontFamily: f.mono, fontWeight: 500, letterSpacing: "0.16em", textTransform: "uppercase", color: flame, lineHeight: 1.3, fontSize: layer.size === "large" ? "1.5cqw" : layer.size === "medium" ? "1.2cqw" : "1cqw" };
+    if (layer.style === "numeral") return { ...base, fontFamily: f.display, fontWeight: 800, fontSize: "26cqw", lineHeight: 0.85, letterSpacing: "-0.04em", color: "transparent", WebkitTextStroke: `0.18cqw ${alpha(flame, 0.35)}` };
+    if (layer.style === "card") return { ...base, padding: "0.8em 1em", borderRadius: tokens.shape.radius, background: c.panel, border: `${tokens.shape.border}px solid ${c.line}`, boxShadow: tokens.shape.shadow === "hard" ? `${tokens.shape.border * 2}px ${tokens.shape.border * 2}px 0 ${c.text}` : tokens.shape.shadow === "soft" ? `0 8px 24px ${alpha(c.text, 0.12)}` : "none" };
+    if (layer.style === "pill") return { ...base, padding: "0.4em 1em", borderRadius: 99, background: c.text, color: c.ink };
+    return { ...base, fontFamily: f.body };
+  }
   // The display look for titles: a serif, spaced out, in capitals, with a glow in the accent colour.
   if (layer.style === "display") return { ...base, fontFamily: '"Cinzel", Georgia, serif', fontWeight: 800, letterSpacing: "0.14em", textTransform: "uppercase", color: "#fff6da", textShadow: `0 6px 28px #000c, 0 0 36px ${alpha(flame, 0.4)}`, lineHeight: 1.08 };
   // Dark glass: for text over a picture or a moody backdrop, where a white pill would shout.
   if (layer.style === "glass") return { ...base, display: "inline-block", fontWeight: 600, padding: "0.5em 1.3em", borderRadius: 99, background: "#050d14b3", border: `1px solid ${alpha(flame, 0.45)}`, boxShadow: `0 10px 30px #0008, 0 0 24px ${alpha(flame, 0.14)}`, backdropFilter: "blur(8px)" };
   // A small mono label in the accent colour, spaced out in capitals: the kind of tag on a monitor screen (MODULE: BRAIN_MRI).
-  if (layer.style === "hud") return { ...base, fontFamily: MONO, fontWeight: 500, letterSpacing: "0.16em", textTransform: "uppercase", color: flame, lineHeight: 1.3, fontSize: layer.size === "large" ? "1.5cqw" : layer.size === "medium" ? "1.15cqw" : "0.9cqw" };
+  if (layer.style === "hud") return { ...base, fontFamily: f.mono, fontWeight: 500, letterSpacing: "0.16em", textTransform: "uppercase", color: flame, lineHeight: 1.3, fontSize: layer.size === "large" ? "1.5cqw" : layer.size === "medium" ? "1.15cqw" : "0.9cqw" };
   // A giant outlined number, very faint, for behind a scene's words (03): it gives a text scene something to stand in front of.
-  if (layer.style === "numeral") return { ...base, fontFamily: MONO, fontWeight: 700, fontSize: "26cqw", lineHeight: 0.85, letterSpacing: "-0.04em", color: "transparent", WebkitTextStroke: `0.18cqw ${alpha(flame, 0.2)}`, textShadow: "none" };
+  if (layer.style === "numeral") return { ...base, fontFamily: f.mono, fontWeight: 700, fontSize: "26cqw", lineHeight: 0.85, letterSpacing: "-0.04em", color: "transparent", WebkitTextStroke: `0.18cqw ${alpha(flame, 0.2)}`, textShadow: "none" };
   if (layer.style === "card") return { ...base, padding: "0.8em 1em", borderRadius: "0.6em", background: "#1b1a18f0", border: "1px solid #ffffff2b", boxShadow: "0 8px 24px #0006" };
   if (layer.style === "pill") return { ...base, padding: "0.4em 1em", borderRadius: 99, background: "#fffffff2", color: "#141413" };
   return base;
@@ -64,6 +78,8 @@ const FittedPicture: React.FC<{ layer: Layer; box: React.CSSProperties; src?: st
 };
 export const LayersView: React.FC<Props> = ({ layers, where, ms, durationMs, pictures }) => {
   const c = useColors();
+  const tokens = useStyleTokens();
+  const f = useFonts();
   const FILL = fillsFor(c);
   // In the editor every layer is drawn (one that is not on screen at the playhead is dimmed), and while the scene is settled each is in
   // its finished state, so there is something to point at. Outside the editor this is exactly what the export draws.
@@ -115,7 +131,7 @@ export const LayersView: React.FC<Props> = ({ layers, where, ms, durationMs, pic
         const reveal = look && (layer.animate as { text?: string } | undefined)?.text ? revealedText(text, look.reveal, (layer.animate as { text: string }).text) : null;
         return (
           <div key={layer.key} style={box} {...mark}>
-            <span style={{ ...textStyle(layer, c.flame), ...driftStyle(look) }}>
+            <span style={{ ...textStyle(layer, c, tokens, f), ...driftStyle(look) }}>
               {reveal !== null ? (
                 <>
                   {reveal}

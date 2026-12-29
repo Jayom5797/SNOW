@@ -52,6 +52,9 @@ const html = `<!doctype html>
 ${fontFace("Inter Tight", "InterTight.woff2", "100 900")}
 ${fontFace("Roboto Mono", "RobotoMono-400.woff2", "400")}
 ${fontFace("Roboto Mono", "RobotoMono-700.woff2", "700")}
+${fontFace("Fraunces", "Fraunces.woff2", "100 900")}
+${fontFace("Orbitron", "Orbitron.woff2", "400 900")}
+${fontFace("Bricolage Grotesque", "BricolageGrotesque.woff2", "200 800")}
 ${fontFace("Cinzel", "Cinzel.woff2", "400 900")}
 html, body, #root { margin: 0; width: 100%; height: 100%; background: #070b11; overflow: hidden; }
 </style>

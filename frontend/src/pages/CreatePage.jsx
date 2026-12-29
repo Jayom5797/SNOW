@@ -18,6 +18,9 @@ import { backend } from "../lib/backend.js";
 import { BRIEF_IDEAS, LENGTHS } from "../lib/make.js";
 import { outlineFromProposal, placeholderContent } from "../lib/outline.js";
 import { startOutline } from "../lib/sceneBuildRunner.js";
+import StylePicker, { styleReady } from "../components/styles/StylePicker.jsx";
+import { withoutWorkspace } from "../lib/workspace.js";
+import { STYLES } from "../../../shared/styles.js";
 
 const BRIEF_MAX = 800;
 
@@ -50,6 +53,7 @@ function BriefStep() {
   const [repositoryId, setRepositoryId] = useState("");
   const [brief, setBrief] = useState("");
   const [seconds, setSeconds] = useState(null);
+  const [style, setStyle] = useState({ id: "auto" });
   const [typing, setTyping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -57,7 +61,7 @@ function BriefStep() {
     setRepositories({ status: "loading", list: [] });
     const result = await backend.from("repositories").select("id,github_owner,github_name,snapshots(status)").order("created_at", { ascending: false }).limit(200);
     if (result.error) return setRepositories({ status: "error", list: [] });
-    const ready = result.data.filter((repository) => repository.snapshots?.some((snapshot) => snapshot.status === "ready"));
+    const ready = withoutWorkspace(result.data).filter((repository) => repository.snapshots?.some((snapshot) => snapshot.status === "ready"));
     setRepositories({ status: "ready", list: ready });
     setRepositoryId((current) => (ready.some((item) => item.id === current) ? current : (ready[0]?.id ?? "")));
     return undefined;
@@ -67,10 +71,10 @@ function BriefStep() {
   }, [load]);
   async function submit(event) {
     event.preventDefault();
-    if (!brief.trim() || !repositoryId || busy) return;
+    if (!brief.trim() || !repositoryId || busy || !styleReady(style)) return;
     setBusy(true);
     setError("");
-    const started = await startOutline(apiFetch, { repositoryId, brief: brief.trim(), seconds });
+    const started = await startOutline(apiFetch, { repositoryId, brief: brief.trim(), seconds, style });
     setBusy(false);
     if (!started.ok) return setError(started.message);
     navigate(`/create/${started.id}`);
@@ -140,13 +144,14 @@ function BriefStep() {
             ))}
           </select>
         </div>
+        <StylePicker value={style} onChange={setStyle} disabled={busy} />
         <p className="acct-note">The helper reads your code and proposes the scenes: what each one is for, not yet its words. You read them and change anything you like. Only then is each scene built, on its own, and put in the editor.</p>
         {error ? (
           <p className="auth-message auth-message--error" role="alert">
             {error}
           </p>
         ) : null}
-        <button type="submit" className="auth-button auth-button--primary" disabled={busy || !brief.trim() || !repositoryId} data-testid="create-start">
+        <button type="submit" className="auth-button auth-button--primary" disabled={busy || !brief.trim() || !repositoryId || !styleReady(style)} data-testid="create-start">
           {busy ? "Starting..." : "Plan the scenes"}
         </button>
       </form>
@@ -253,6 +258,12 @@ function RunStep({ jobId }) {
           <Link to="/create" className="auth-button auth-button--primary" data-testid="create-again">
             Start again
           </Link>
+        </p>
+      ) : null}
+      {outline?.style ? (
+        <p className="style-reason" data-testid="outline-style">
+          <strong>Style: {outline.style.id === "custom" ? outline.style.name : STYLES[outline.style.id]?.name}.</strong>{" "}
+          {outline.style.chosen_by === "auto" ? `Chosen by the helper. ${outline.style.why ?? ""}` : "Chosen by you."} You can change it in the editor.
         </p>
       ) : null}
       {outline && typeof suggestion?.proposal?.left_out === "string" && suggestion.proposal.left_out ? (

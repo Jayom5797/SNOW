@@ -51,7 +51,7 @@ export async function acceptStoryboard(run, proposal) {
   // 2. The scenes, checked against the tour format before anything is saved (with stand-in ids for the pictures not made yet).
   const paths = [...new Set(storyboard.scenes.filter((scene) => scene.picture).map((scene) => scene.picture.path))];
   const standIns = Object.fromEntries(paths.map((path, i) => [path, `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`]));
-  const valid = validateTour({ schema: 2, scenes: withHighlights(storyboardToScenes(storyboard, diagramIds, standIns)), ...tourSettingsFor(storyboard.look) });
+  const valid = validateTour({ schema: 2, scenes: withHighlights(storyboardToScenes(storyboard, diagramIds, standIns)), ...tourSettingsFor(storyboard.look, storyboard.style?.id) });
   if (!valid.ok) {
     await undo();
     return { ok: false, message: `This storyboard can't be turned into a tour: ${valid.errors[0].message}` };
@@ -75,7 +75,7 @@ export async function acceptStoryboard(run, proposal) {
     if (copied.ok) assetIds[path] = copied.data.id;
     else skipped.push(`${path.split("/").pop()}: ${copied.data?.error ?? "it could not be copied"}`);
   }
-  const content = { schema: 2, scenes: withHighlights(storyboardToScenes(storyboard, diagramIds, assetIds)), ...tourSettingsFor(storyboard.look) };
+  const content = { schema: 2, scenes: withHighlights(storyboardToScenes(storyboard, diagramIds, assetIds)), ...tourSettingsFor(storyboard.look, storyboard.style?.id) };
   const draft = await backend.from("tour_drafts").select("id,revision").eq("tour_id", tourId).maybeSingle();
   const saved = draft.data ? await backend.from("tour_drafts").update({ content }).eq("id", draft.data.id).eq("revision", draft.data.revision).select("revision").maybeSingle() : null;
   if (!saved?.data) return { ok: false, tourId, message: "The tour was created, but its scenes couldn't be saved. Open it and add them again, or reject this suggestion and ask for a new one." };

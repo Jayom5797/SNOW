@@ -13,6 +13,7 @@
 // The model never chooses positions or sizes. It picks one of five layouts and writes the lines, and
 // `storyboardToScenes` puts them where a title, a statement, a caption or an end card belongs.
 import { HEAT_LIMITS, LAYER_CARD_LIMITS, TOUR_LIMITS } from "./tour-schema.js";
+import { LEFT_ALIGNED, checkStyle } from "./styles.js";
 
 // result: a picture with a result card beside it (bars and figures). steps: numbered step cards. stats: a row of big figures.
 export const LAYOUTS = ["title", "statement", "diagram", "picture", "code", "end", "result", "steps", "stats"];
@@ -333,7 +334,14 @@ export function cameraFor(scene, look) {
   return null;
 }
 /** What the whole tour gets from the look: how scenes give way to each other and how the captions are drawn. */
-export function tourSettingsFor(look) {
+export function tourSettingsFor(look, styleId = "cinematic") {
+  // The monitor frame, the depth backdrop, glow and light leaks belong to Cinematic Tech. The other styles draw their own backdrop and frame,
+  // so the finishing effects that would paint over them are not switched on.
+  if (styleId !== "cinematic") {
+    const calm = look === "calm";
+    const punchy = look === "punchy";
+    return { ...(calm ? { transition: { type: "fade", ms: 700 } } : punchy ? { transition: { type: "slide", ms: 350 }, caption_style: "pop" } : {}), fx: { breathe: true, clean_boxes: true } };
+  }
   // The finishing effects chosen here are the ones that cost almost nothing to export (see exporter/src/remotion.mjs, renderLimit): the
   // monitor frame and the "depth" backdrop are plain shapes. The other moving backdrops, grain and motion blur make a video slower to
   // draw, so those are the creator's choice in the studio.
@@ -439,18 +447,25 @@ function plainLayersFor(scene, assetFor, index = 0) {
     ...(link ? [come(text(link, "small", "pill", 3000, 7300, 4000, { align: "center" }), "slide-up", 1500)] : []),
   ];
 }
+/** A layer set centred by the layouts, moved to the left margin for a style that sets its type flush left. Pictures, cards and the scene number stay where they are. */
+function flushLeftLayer(layer) {
+  if (layer.kind === "text" && layer.align === "center") return { ...layer, align: "left", x: 800, w: Math.min(layer.w, 8400) };
+  if (layer.kind === "shape" && Math.abs(layer.x + layer.w / 2 - 5000) < 400) return { ...layer, x: 800 };
+  return layer;
+}
 /**
  * Turns a checked storyboard into tour scenes. `diagramIds[i]` is the library diagram made for scene i (or null), and
  * `assetIds[path]` the picture made from the repository image at `path`.
  * Every scene gets a length of its own, so the tour plays by itself until the creator records over it.
  */
 export function storyboardToScenes(storyboard, diagramIds = [], assetIds = {}, { offset = 0 } = {}) {
+  const flushLeft = LEFT_ALIGNED.includes(storyboard.style?.id);
   // `offset` is how many scenes come before these ones in the finished video, so scene 4 built on its own is still called scene 4 and
   // gets the number 04 behind its words.
   return storyboard.scenes.map((scene, position) => {
     const index = position;
     const number = position + 1 + offset;
-    const layers = layersFor(scene, (path) => assetIds[path] ?? null, storyboard.look ?? DEFAULT_LOOK, number).map((layer, i) => ({ key: `layer-${i + 1}`, ...layer }));
+    const layers = layersFor(scene, (path) => assetIds[path] ?? null, storyboard.look ?? DEFAULT_LOOK, number).map((layer, i) => ({ key: `layer-${i + 1}`, ...(flushLeft ? flushLeftLayer(layer) : layer) }));
     const camera = cameraFor(scene, storyboard.look ?? DEFAULT_LOOK);
     const label = scene.layout === "diagram" ? scene.diagram?.name || scene.lines[0] : scene.lines[0];
     return {
@@ -532,8 +547,10 @@ export function checkOutline(input, { maxSeconds = null } = {}) {
   if (count.block > L.maxBlocks) problems.push(`Use at most ${L.maxBlocks} result, steps or stats scenes (there are ${count.block}).`);
   const limit = Math.min(L.maxTotalSeconds, maxSeconds ?? L.maxTotalSeconds);
   if (total > limit) problems.push(`The scenes add up to ${total} seconds. Keep the whole video to ${limit} seconds or less.`);
+  // The visual style the video was given (chosen by the creator, or by the helper with a reason). Optional: no style is the default look.
+  if (input?.style !== undefined) for (const problem of checkStyle(input.style, "style")) problems.push(`${problem.path}: ${problem.message}`);
   if (problems.length > 0) return { ok: false, problems };
-  return { ok: true, outline: { title, look, scenes } };
+  return { ok: true, outline: { title, look, scenes, ...(input?.style !== undefined ? { style: input.style } : {}) } };
 }
 
 /** Words in a scene's purpose that say it shows a picture. "image" and "MRI" are left out: a repository about medical image models says them in every sentence. */

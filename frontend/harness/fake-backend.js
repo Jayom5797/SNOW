@@ -12,7 +12,14 @@ const DESIGNED = {
   facts: { title: "Upload", headline: "Upload" },
   model: "audit",
 };const scenes = (n, recorded) => ({ content: { schema: 2, scenes: Array.from({ length: n }, (_, i) => ({ key: `scene-${i + 1}`, title: `Scene ${i + 1}`, notes: "", ...(i < recorded ? { recording: `rec-${i}` } : {}) })) } });
+// A plan from the director (the "From an idea" page), found by its job id: /describe/dddddddd-dddd-4ddd-8ddd-dddddddddddd
+const DESCRIBE_JOB = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const treatmentScene = (title) => ({ seconds: 8, idea: "Five stops along one route with an order token travelling between them, lighting each stop in turn.", narration: "An order leaves the app and reaches your door in about thirty minutes.", facts: { title, stops: ["Customer", "App", "Restaurant"] }, skills: ["snow-assembly-line-diagram", "snow-dataviz"] });
 const DATA = {
+  jobs: [{ id: DESCRIBE_JOB, status: "succeeded", progress: 100, message: "", error: null, created_at: iso(0) }],
+  agent_runs: [{ id: "run-d", job_id: DESCRIBE_JOB, agent: "tour_builder", goal: "Explain how an order travels from the app to the door.", model: "x", status: "succeeded", stop_reason: "finished", step_count: 1, summary: "How it works", error: null, repository_id: "r-work", snapshot_id: "s-work", created_at: iso(0), finished_at: iso(0), repository: { github_owner: "snow", github_name: "prompt-videos" } }],
+  agent_steps: [],
+  agent_suggestions: [{ id: "sug-d", run_id: "run-d", target: "scene", title: "How it works", status: "pending", created_at: iso(0), proposal: { kind: "treatment", title: "How it works", style: { id: "swiss", chosen_by: "auto", why: "It is about structure." }, scenes: [treatmentScene("From tap to doorstep"), treatmentScene("On time"), treatmentScene("One thing to remember")] } }],
   repositories: [R("r-api", "billing-api"), R("r-web", "web-app")],
   tours: [
     { id: "11111111-1111-4111-8111-111111111111", title: "How an upload is billed", visibility: "public", slug: "abc123def456", updated_at: iso(0.01), repository_id: "r-api", repository: repo("billing-api"), draft: [scenes(5, 3)] },

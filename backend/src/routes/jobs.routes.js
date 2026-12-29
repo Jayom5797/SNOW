@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { parseRepositoryUrl } from "../lib/github-url.js";
 import { MAX_SCRIPT_CHARS, isVoice } from "../lib/voices.js";
+import { checkStyleRequest } from "../lib/style-request.js";
 import { runExportLocally } from "../lib/local-export.js";
 import { runJobLocally } from "../lib/local-worker.js";
 import { localPathFor, presignGet, putObject, usesS3 } from "../lib/storage.js";
@@ -140,7 +141,9 @@ const MAX_AGENT_RUNS_PER_DAY = 30;
 // A video made scene by scene starts one small run for each scene, several at a time, so those are counted on their own.
 const MAX_ACTIVE_SCENE_RUNS = 6;
 const MAX_SCENE_RUNS_PER_DAY = 80;
-const AGENT_MODES = ["storyboard", "chat", "outline", "scene"];
+const AGENT_MODES = ["storyboard", "chat", "outline", "scene", "direct"];
+// A film planned from the creator's own words (no repository is read) may be described at more length than a brief about code.
+const DIRECT_PROMPT_MAX = 4000;
 const OUTLINE_BYTES = 24 * 1024;
 const AGENT_GOAL_MAX = 500;
 const STORYBOARD_GOAL_MAX = 800;
@@ -149,16 +152,16 @@ const AGENTS = ["tour_builder"];
 // Starts one agent run over one imported repository. The agent can only read the code and
 // propose; the worker takes the repository and goal from the job row.
 async function startAgent(request, response) {
-  const { agent, repositoryId, goal: rawGoal, mode, seconds, outline, index } = request.body ?? {};
+  const { agent, repositoryId, goal: rawGoal, mode, seconds, outline, index, style } = request.body ?? {};
   const goal = typeof rawGoal === "string" ? rawGoal.trim() : "";
   if (mode !== undefined && !AGENT_MODES.includes(mode)) {
     response.status(400).json({ error: "That kind of agent run isn't supported." });
     return;
   }
   const video = mode === "storyboard" || mode === "outline" || mode === "scene";
-  const goalMax = video ? STORYBOARD_GOAL_MAX : AGENT_GOAL_MAX;
+  const goalMax = mode === "direct" ? DIRECT_PROMPT_MAX : video ? STORYBOARD_GOAL_MAX : AGENT_GOAL_MAX;
   // A storyboard may ask for a short video (the first-video walk asks for 10 seconds).
-  if (seconds !== undefined && ((mode !== "storyboard" && mode !== "outline") || !Number.isInteger(seconds) || seconds < 6 || seconds > 180)) {
+  if (seconds !== undefined && ((mode !== "storyboard" && mode !== "outline" && mode !== "direct") || !Number.isInteger(seconds) || seconds < 6 || seconds > 180)) {
     response.status(400).json({ error: "The length of a video is a whole number of seconds from 6 to 180." });
     return;
   }
@@ -187,6 +190,12 @@ async function startAgent(request, response) {
     }
   } else if (outline !== undefined || index !== undefined) {
     response.status(400).json({ error: "An outline is only sent to build a scene." });
+    return;
+  }
+  // The look of the video is asked for with the outline only (a scene is built in the look its outline carries).
+  const styleRequest = checkStyleRequest(style);
+  if (!styleRequest.ok || (styleRequest.request && mode !== "outline" && mode !== "direct")) {
+    response.status(400).json({ error: styleRequest.ok ? "A style is only chosen when the outline is started." : styleRequest.message });
     return;
   }
   const db = request.db;
@@ -224,7 +233,7 @@ async function startAgent(request, response) {
     response.status(429).json({ error: `You've started ${dayLimit} ${isScene ? "scene builds" : "agent runs"} today, which is the daily limit. Try again tomorrow.` });
     return;
   }
-  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(AGENT_MODES.includes(mode) ? { mode } : {}), ...(seconds !== undefined ? { seconds } : {}), ...(mode === "scene" ? { outline, index } : {}) } }).select("id").single();
+  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(AGENT_MODES.includes(mode) ? { mode } : {}), ...(seconds !== undefined ? { seconds } : {}), ...(styleRequest.request ? { style: styleRequest.request } : {}), ...(mode === "scene" ? { outline, index } : {}) } }).select("id").single();
   if (created.error) return sendDataError(response, created.error);
   const jobId = created.data.id;
   try {
@@ -243,7 +252,7 @@ const MAX_ACTIVE_VOICES = 2;
 const MAX_VOICES_PER_DAY = 60;
 const SCENE_KEY = /^[a-z0-9][a-z0-9_-]{0,39}$/;
 // The most designed scenes a tour may hold (shared/tour-schema.js, TOUR_LIMITS.maxCompositions: the deployed API is built from backend/ alone).
-const MAX_DESIGNED_SCENES = 8;
+const MAX_DESIGNED_SCENES = 10;
 // The longest "change this scene" request (shared/scene-code.js, MAX_CHANGE_CHARS: the deployed API is built from backend/ alone).
 const MAX_CHANGE_CHARS = 300;
 
@@ -322,8 +331,8 @@ async function startVoice(request, response) {
 // A model writes one built scene as a Remotion scene from the scene's own facts and a checker measures it (worker/src/write-scene-code.js).
 // Each run costs a few cents of Bedrock (open models the account's credits cover) and some checker time, so it is limited like the voices:
 // one at a time, and a number a day. Only the tour and the scene travel in the job; the worker reads the scene from the creator's draft.
-const MAX_ACTIVE_DESIGNS = 1;
-const MAX_DESIGNS_PER_DAY = 40;
+const MAX_ACTIVE_DESIGNS = 3;
+const MAX_DESIGNS_PER_DAY = 80;
 async function startDesign(request, response) {
   const { tourId, sceneKey, change: sentChange } = request.body ?? {};
   if (typeof tourId !== "string" || !UUID.test(tourId) || typeof sceneKey !== "string" || !SCENE_KEY.test(sceneKey)) {
@@ -361,7 +370,8 @@ async function startDesign(request, response) {
     response.status(409).json({ error: "This scene has no designed version to change. Design it first." });
     return;
   }
-  if (!Array.isArray(scene.layers) || scene.layers.length === 0) {
+  // A scene made from a written idea has a plan (its idea and facts) instead of layers.
+  if ((!Array.isArray(scene.layers) || scene.layers.length === 0) && !scene.plan) {
     response.status(409).json({ error: "This scene has no text or picture to design yet. Build it first, then design it." });
     return;
   }

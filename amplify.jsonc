@@ -52,6 +52,8 @@
     "/agent-runs/:jobId": { "to": "/index.html" },
     "/create": { "to": "/index.html" },
     "/create/:jobId": { "to": "/index.html" },
+    "/describe": { "to": "/index.html" },
+    "/describe/:jobId": { "to": "/index.html" },
     "/make": { "to": "/index.html" },
     "/make/:jobId": { "to": "/index.html" },
     "/library": { "to": "/index.html" },

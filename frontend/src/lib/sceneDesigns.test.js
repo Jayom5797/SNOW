@@ -17,8 +17,8 @@ describe("designableIndexes", () => {
   });
   it("stops at the number of designed scenes a tour may hold", () => {
     const many = { scenes: Array.from({ length: 12 }, () => ({ layout: "result" })) };
-    expect(designableIndexes(many, many.scenes.map(() => ({ status: "ready" })), new Set()).length).toBe(8);
-    expect(designableIndexes(many, many.scenes.map(() => ({ status: "ready" })), new Set(["a", "b", "c", "d", "e", "f", "g"])).length).toBe(1);
+    expect(designableIndexes(many, many.scenes.map(() => ({ status: "ready" })), new Set()).length).toBe(10);
+    expect(designableIndexes(many, many.scenes.map(() => ({ status: "ready" })), new Set(["a", "b", "c", "d", "e", "f", "g", "h", "i"])).length).toBe(1);
   });
   it("names scenes the way an outline becomes a tour", () => {
     expect(sceneKeyOf(0)).toBe("scene-1");

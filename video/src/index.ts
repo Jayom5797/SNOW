@@ -12,7 +12,7 @@ export { tokenizeLines } from "./tokenize";
 export { SAMPLE_TOUR } from "./sample";
 export { COLORS, FPS, WIDTH, HEIGHT } from "./theme";
 export type * from "./types";
-export { publishedToInput, mediaNeeds, transitionOf } from "./published";
+export { publishedToInput, mediaNeeds, transitionOf, designedOf as decodeDesigned } from "./published";
 export type { PublishedContent, MediaUrls } from "./published";
 
 export { CodeView } from "./CodeView";

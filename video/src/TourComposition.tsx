@@ -87,14 +87,14 @@ export const TourComposition: React.FC<{ video: TourVideo }> = ({ video }) => {
     at += item.total - (plan.overlaps[i] ?? 0);
   });
   return (
-    <PaletteProvider accent={video.fx.accent}>
+    <PaletteProvider accent={video.fx.accent} style={video.style?.tokens}>
     <AbsoluteFill>
       {video.fx.backdrop ? <Backdrop kind={video.fx.backdrop} frame={frame} fps={video.fps} width={video.width} height={video.height} /> : null}
       <TransitionSeries>{children}</TransitionSeries>
       <Finish fx={video.fx} frame={frame} width={video.width} height={video.height} overlaps={overlaps} />
       {video.fx.hud ? <Hud title={video.title} frame={frame} totalFrames={plan.frames} scene={current} scenes={video.scenes.length} width={video.width} height={video.height} /> : null}
       {/* every video opens out of black and closes into it, as the pirate intro does */}
-      <AbsoluteFill style={{ background: "#02050a", opacity: Math.max(1 - frame / (0.7 * video.fps), (frame - (plan.frames - 0.8 * video.fps)) / (0.8 * video.fps), 0), pointerEvents: "none" }} />
+      <AbsoluteFill style={{ background: video.style?.tokens.mode === "light" ? video.style.tokens.palette.ink : "#02050a", opacity: Math.max(1 - frame / (0.7 * video.fps), (frame - (plan.frames - 0.8 * video.fps)) / (0.8 * video.fps), 0), pointerEvents: "none" }} />
     </AbsoluteFill>
     </PaletteProvider>
   );

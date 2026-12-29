@@ -33,7 +33,7 @@ export function shownFrame({ ms, durationMs, poster = false }) {
 /** What the page sends the frame so it can draw the scene: the compiled code, the facts, the pictures and the length. */
 /** A transparent one pixel picture: stands in for a picture that is not there, so the code that draws it has something to read. */
 export const BLANK_PICTURE = "data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7";
-export function sceneMessage({ composition, pictures, durationMs, index = 1, count = 1 }) {
+export function sceneMessage({ composition, pictures, durationMs, index = 1, count = 1, style = null }) {
   const images = {};
   for (const [name, item] of Object.entries(composition.pictures ?? {})) {
     const url = pictures?.[item.asset];
@@ -41,7 +41,7 @@ export function sceneMessage({ composition, pictures, durationMs, index = 1, cou
     // reads images[name].url, and a missing entry would stop it with an error.
     images[name] = { url: typeof url === "string" && url.startsWith("data:image/") ? url : BLANK_PICTURE, aspect: item.aspect };
   }
-  return { type: "scene", scene: { js: decodeCode(composition.js), images, data: composition.facts ?? {}, frames: Math.max(Math.round((durationMs / 1000) * FRAME_FPS), 2), index, count } };
+  return { type: "scene", scene: { js: decodeCode(composition.js), images, data: composition.facts ?? {}, frames: Math.max(Math.round((durationMs / 1000) * FRAME_FPS), 2), index, count, ...(style ? { style } : {}) } };
 }
 
 /** True for a message that came from the sandbox frame we made, in a shape we know. Anything else is ignored. */

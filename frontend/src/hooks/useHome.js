@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { backend } from "../lib/backend.js";
 import { describeTours } from "../lib/home.js";
+import { withoutWorkspace } from "../lib/workspace.js";
 
 const TOUR_LIMIT = 8;
 
@@ -34,7 +35,7 @@ export default function useHome(version) {
         return;
       }
     }
-    setState({ status: "ready", repositories: repositories.data ?? [], tours: describeTours(tours.data, versions.data) });
+    setState({ status: "ready", repositories: withoutWorkspace(repositories.data), tours: describeTours(tours.data, versions.data) });
   }, []);
 
   useEffect(() => {

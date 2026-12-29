@@ -15,6 +15,7 @@ import useLayerImages from "../../hooks/useLayerImages.js";
 import { imageAssets } from "../../lib/layers.js";
 import { playableRecording } from "../../lib/recordings.js";
 import SilentMedia from "../../lib/silentMedia.js";
+import { resolveStyle } from "../../../../shared/styles.js";
 import AnnotationLayer from "./AnnotationLayer.jsx";
 import CodeInspector from "./CodeInspector.jsx";
 import DiagramPreview from "./DiagramPreview.jsx";
@@ -58,7 +59,7 @@ function Heading({ level = "h2", ...props }) {
   const Tag = level === "h1" ? "h1" : level === "h3" ? "h3" : "h2";
   return <Tag {...props} />;
 }
-export default function TourPlayer({ title, headingLevel = "h2", tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, autoPlay = false, playSignal = 0, onFinished = null, transition = null, captionStyle = "plain", feedback = null, pins = [], chapters = true, backHref = null, editHref = null, onWatch = null }) {
+export default function TourPlayer({ title, headingLevel = "h2", tourKey = "tour", scenes, files = new Map(), publicFilesUrl = null, initialIndex = 0, onSceneShown, resolveImage = playableRecording, renderMode = false, autoPlay = false, playSignal = 0, onFinished = null, transition = null, captionStyle = "plain", style = null, feedback = null, pins = [], chapters = true, backHref = null, editHref = null, onWatch = null }) {
   const single = !chapters && !renderMode;
   // The sections inside the player sit one level under its title, so the page's headings never skip a level.
   const sectionLevel = headingLevel === "h1" ? "h2" : "h3";
@@ -387,7 +388,7 @@ export default function TourPlayer({ title, headingLevel = "h2", tourKey = "tour
             <PresenterFrame layout={scene.layout} face={face} camera={scene.camera ? cameraStyle(cameraLook(scene.camera, hasMedia ? clock.ms : 0, from, to)) : null}>
               {designedHere ? (
                 <Suspense fallback={null}>
-                  <SandboxedScene composition={scene.composition} pictureUrls={pictures} durationMs={Math.max(total, 1000)} ms={hasMedia ? heard : 0} poster={poster} index={index + 1} count={scenes.length} onStatus={setDesignedStatus} />
+                  <SandboxedScene composition={scene.composition} pictureUrls={pictures} durationMs={Math.max(total, 1000)} ms={hasMedia ? heard : 0} poster={poster} index={index + 1} count={scenes.length} style={resolveStyle(style)?.tokens ?? null} onStatus={setDesignedStatus} />
                 </Suspense>
               ) : null}
               {designedHere ? null : <StageLayers layers={scene.layers ?? []} where="behind" settled={poster} urls={pictures} ms={hasMedia ? clock.ms : 0} from={from} to={to} />}

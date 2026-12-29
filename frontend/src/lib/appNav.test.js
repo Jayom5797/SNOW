@@ -9,7 +9,7 @@ describe("the app's navigation lists", () => {
     expect(all.every((link) => link.to.startsWith("/") && link.label.length > 0)).toBe(true);
   });
   it("names the places a signed-in person goes", () => {
-    expect(APP_LINKS.map((link) => link.label)).toEqual(["Dashboard", "Library", "Make a video", "Tours", "Diagrams"]);
+    expect(APP_LINKS.map((link) => link.label)).toEqual(["Dashboard", "Library", "Make a video", "From an idea", "Tours", "Diagrams"]);
     expect(ACCOUNT_LINKS.map((link) => link.label)).toEqual(["Profile", "Settings", "Help"]);
   });
 });
@@ -19,6 +19,10 @@ describe("which page a path belongs to", () => {
     expect(pageKey("/tours/abc")).toBe("/tours/:id");
     expect(pageKey("/tours/abc/scenes/scene-2")).toBe("/tours/:id");
     expect(pageKey("/tours/abc/scenes/scene-9")).toBe("/tours/:id");
+  });
+  it("keeps the plan and the film of From an idea on one page", () => {
+    expect(pageKey("/describe")).toBe("/describe");
+    expect(pageKey("/describe/11111111-1111-4111-8111-111111111111")).toBe("/describe");
   });
   it("keeps the steps and runs of Make a video and Create on one page", () => {
     expect(pageKey("/make")).toBe("/make");

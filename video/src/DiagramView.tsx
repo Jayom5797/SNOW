@@ -1,6 +1,5 @@
 import React, { useMemo } from "react";
-import { COLORS, FONT, MONO } from "./theme";
-import { useColors } from "./palette";
+import { useColors, useFonts, useStyleTokens } from "./palette";
 import type { Diagram, DiagramNode, Highlight } from "./types";
 import { activeHighlight, arrowBetween, focalKeys, edgeSlots } from "./viewer";
 import { useEditing } from "./editing";
@@ -90,6 +89,9 @@ type Props = { diagram: Diagram; highlights: Highlight[]; ms: number; width: num
 
 export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, width, height, zoom = 1, intro: wantsIntro = true, glow = false, clean = false }) => {
   const c = useColors();
+  const f = useFonts();
+  const tokens = useStyleTokens();
+  const corner = Math.min(Math.round(tokens.shape.radius * 0.6), 14);
   // In the editor, a settled scene shows the whole diagram at once with nothing dimmed, so every box can be pointed at.
   const editor = useEditing();
   const settled = Boolean(editor?.settled);
@@ -107,13 +109,13 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, w
   const tx = (width - bounds.w * scale) / 2 - bounds.x * scale;
   const ty = (height - bounds.h * scale) / 2 - bounds.y * scale;
   return (
-    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} {...(editor ? { "data-diagram-fit": `${scale} ${tx} ${ty}` } : {})} style={{ position: "absolute", inset: 0, fontFamily: FONT }} role="img" aria-label={`Diagram: ${diagram.nodes.map((n) => n.label).join(", ")}`}>
+    <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`} {...(editor ? { "data-diagram-fit": `${scale} ${tx} ${ty}` } : {})} style={{ position: "absolute", inset: 0, fontFamily: f.body }} role="img" aria-label={`Diagram: ${diagram.nodes.map((n) => n.label).join(", ")}`}>
       <defs>
         <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
           <feGaussianBlur stdDeviation="7" />
         </filter>
         <marker id="arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
-          <path d="M 0 0 L 10 5 L 0 10 z" fill={COLORS.muted} />
+          <path d="M 0 0 L 10 5 L 0 10 z" fill={c.muted} />
         </marker>
         <marker id="arrow-lit" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
           <path d="M 0 0 L 10 5 L 0 10 z" fill={c.flame} />
@@ -131,9 +133,9 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, w
           const hot = lit > 0.95 && highlights.length > 0 && !!activeHighlight(highlights, ms) && (activeHighlight(highlights, ms) as Highlight).edges.includes(edge.key);
           return (
             <g key={edge.key} opacity={lit * (born > 0 ? 1 : 0)}>
-              <path d={arrow.d} fill="none" pathLength={1} strokeDasharray={born < 1 ? "1 1" : undefined} strokeDashoffset={born < 1 ? 1 - drawn : undefined} stroke={hot ? c.flame : COLORS.muted} strokeWidth={hot ? 2 : 1.4} markerEnd={born >= 1 ? (hot ? "url(#arrow-lit)" : "url(#arrow)") : undefined} />
+              <path d={arrow.d} fill="none" pathLength={1} strokeDasharray={born < 1 ? "1 1" : undefined} strokeDashoffset={born < 1 ? 1 - drawn : undefined} stroke={hot ? c.flame : c.muted} strokeWidth={hot ? 2 : 1.4} markerEnd={born >= 1 ? (hot ? "url(#arrow-lit)" : "url(#arrow)") : undefined} />
               {edge.label && born >= 1 ? (
-                <text x={arrow.mid.x} y={arrow.mid.y - 6} fill={COLORS.muted} fontSize={11} textAnchor="middle" style={{ paintOrder: "stroke", stroke: COLORS.ink, strokeWidth: 4 }}>
+                <text x={arrow.mid.x} y={arrow.mid.y - 6} fill={c.muted} fontSize={11} textAnchor="middle" style={{ paintOrder: "stroke", stroke: c.ink, strokeWidth: 4 }}>
                   {edge.label}
                 </text>
               ) : null}
@@ -150,17 +152,17 @@ export const DiagramView: React.FC<Props> = ({ diagram, highlights: given, ms, w
           const cy = box.y + box.h / 2;
           return (
             <g key={box.node.key} {...(editor ? { "data-node-key": box.node.key } : {})} opacity={lit * clamp01(age * 1.8)} transform={age < 1 ? `translate(${cx} ${cy + (1 - age) * 18}) scale(${0.86 + 0.14 * pop}) translate(${-cx} ${-cy})` : undefined}>
-              {glow && on ? <rect x={box.x - 2} y={box.y - 2} width={box.w + 4} height={box.h + 4} rx={10} fill="none" stroke={c.flame} strokeWidth={5} opacity={0.85} filter="url(#glow)" /> : null}
-              {on ? <rect x={box.x - 4} y={box.y - 4} width={box.w + 8} height={box.h + 8} rx={11} fill="none" stroke={c.flame} strokeOpacity={0.35} strokeWidth={6} /> : null}
-              <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={8} fill="#1b1a18" stroke={on ? c.flame : "#ece4d440"} strokeWidth={on ? 2 : 1} />
-              {focal.has(box.node.key) && !on ? <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={8} fill={c.flame} fillOpacity={0.1} stroke={c.flame} strokeOpacity={0.8} strokeWidth={1.4} /> : null}
+              {glow && on ? <rect x={box.x - 2} y={box.y - 2} width={box.w + 4} height={box.h + 4} rx={corner + 2} fill="none" stroke={c.flame} strokeWidth={5} opacity={0.85} filter="url(#glow)" /> : null}
+              {on ? <rect x={box.x - 4} y={box.y - 4} width={box.w + 8} height={box.h + 8} rx={corner + 3} fill="none" stroke={c.flame} strokeOpacity={0.35} strokeWidth={6} /> : null}
+              <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={corner} fill={c.panel} stroke={on ? c.flame : c.line} strokeWidth={on ? 2 : 1} />
+              {focal.has(box.node.key) && !on ? <rect x={box.x} y={box.y} width={box.w} height={box.h} rx={corner} fill={c.flame} fillOpacity={0.1} stroke={c.flame} strokeOpacity={0.8} strokeWidth={1.4} /> : null}
               {box.lines.map((line, i) => (
-                <text key={i} x={box.x + 14} y={box.y + 9 + (i + 0.8) * LINE_H} fill={COLORS.text} fontSize={LABEL_FONT} fontWeight={600}>
+                <text key={i} x={box.x + 14} y={box.y + 9 + (i + 0.8) * LINE_H} fill={c.text} fontSize={LABEL_FONT} fontWeight={600}>
                   {line}
                 </text>
               ))}
               {box.code ? (
-                <text x={box.x + 14} y={box.y + 9 + box.lines.length * LINE_H + 11} fill={COLORS.muted} fontSize={CODE_FONT} fontFamily={MONO}>
+                <text x={box.x + 14} y={box.y + 9 + box.lines.length * LINE_H + 11} fill={c.muted} fontSize={CODE_FONT} fontFamily={f.mono}>
                   {box.code}
                 </text>
               ) : null}

@@ -29,6 +29,7 @@
 // Highlight keys name nodes and edges of the scene's diagram. Format 1 held the diagram
 // inside the scene; the migration 20261209100000 moved those into the library.
 import { isEncodedCode } from "./code-text.js";
+import { checkStyle } from "./styles.js";
 export const TOUR_SCHEMA_VERSION = 2;
 
 export const TOUR_LIMITS = {
@@ -60,10 +61,14 @@ export const TOUR_LIMITS = {
   // A designed scene (task 50): the TSX a model wrote, the JavaScript it compiles to, and the facts it may show. The whole draft is limited
   // to 512 KB by the database, so these are sized so that the most a tour may hold (8 scenes) stays near 400 KB. The two pieces of code are
   // stored as base64 (shared/code-text.js), so the limits count ENCODED characters: 16,000 is about 12,000 characters of code, 28,000 about 20,000.
-  maxCompositions: 8,
-  compositionSourceLength: 16000,
-  compositionJsLength: 28000,
-  compositionFactsLength: 6000,
+  maxCompositions: 10,
+  planIdeaLength: 400,
+  planFactsLength: 4000,
+  maxPlanSkills: 3,
+  compositionSourceLength: 40000, // base64 of a 30,000 character file, the longest the checks allow
+  compositionTotalLength: 330000, // the code of all designed scenes of one tour together (the database keeps a draft under 450 KB)
+  compositionJsLength: 60000,
+  compositionFactsLength: 4000,
   maxCompositionPictures: 12,
 };
 
@@ -477,6 +482,19 @@ function checkComposition(value, path, errors) {
     }
   }
 }
+/**
+ * What a scene made from a written idea (no repository) is to show: the idea, the direction skills chosen for it and the facts it may show. The
+ * scene writer reads this from the creator's draft, so only the tour and the scene travel in the job. Facts are plain data (text, numbers, lists).
+ */
+const SKILL_ID = /^snow-[a-z0-9-]{1,60}$/;
+function checkPlan(value, path, errors) {
+  if (!isObject(value)) return errors.push({ path, message: "A scene plan must be an object like { idea, skills, facts }." });
+  checkKeys(value, ["idea", "skills", "facts"], path, errors);
+  if (typeof value.idea !== "string" || value.idea.trim().length < 8 || value.idea.length > TOUR_LIMITS.planIdeaLength) errors.push({ path: `${path}.idea`, message: `The idea must be 8 to ${TOUR_LIMITS.planIdeaLength} characters.` });
+  if (value.skills !== undefined && (!Array.isArray(value.skills) || value.skills.length > TOUR_LIMITS.maxPlanSkills || value.skills.some((id) => typeof id !== "string" || !SKILL_ID.test(id)))) errors.push({ path: `${path}.skills`, message: `The skills must be a list of at most ${TOUR_LIMITS.maxPlanSkills} skill names.` });
+  if (!isObject(value.facts)) errors.push({ path: `${path}.facts`, message: "The facts of a scene plan must be an object." });
+  else if (JSON.stringify(value.facts).length > TOUR_LIMITS.planFactsLength) errors.push({ path: `${path}.facts`, message: `The facts of a scene plan must be at most ${TOUR_LIMITS.planFactsLength} characters.` });
+}
 function checkCamera(value, path, errors) {
   if (!isObject(value)) return errors.push({ path, message: "The camera move must be an object like { move: \"push-in\", amount: 12 }." });
   checkKeys(value, ["move", "amount"], path, errors);
@@ -489,7 +507,8 @@ function checkScene(scene, index, sceneKeys, errors, options) {
     errors.push({ path, message: "A scene must be an object." });
     return;
   }
-  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice", "camera", "code", "composition"], path, errors);
+  checkKeys(scene, ["key", "title", "notes", "recording", "diagram_id", "confirmed_revision", "presenter", "trim", "cuts", "layers", "duration_ms", "highlights", "voice", "camera", "code", "composition", "plan"], path, errors);
+  if (scene.plan !== undefined) checkPlan(scene.plan, `${path}.plan`, errors);
   if (scene.camera !== undefined) checkCamera(scene.camera, `${path}.camera`, errors);
   if (scene.code !== undefined) checkCode(scene.code, `${path}.code`, errors);
   if (scene.composition !== undefined) checkComposition(scene.composition, `${path}.composition`, errors);
@@ -603,7 +622,8 @@ function checkScene(scene, index, sceneKeys, errors, options) {
 export function validateTour(content, options = {}) {
   const errors = [];
   if (!isObject(content)) return { ok: false, errors: [{ path: "", message: "A tour must be an object." }] };
-  checkKeys(content, ["schema", "scenes", "presenter", "transition", "caption_style", "fx"], "", errors);
+  checkKeys(content, ["schema", "scenes", "presenter", "transition", "caption_style", "fx", "style"], "", errors);
+  if (content.style !== undefined) errors.push(...checkStyle(content.style, "style"));
   if (content.fx !== undefined) checkFx(content.fx, "fx", errors);
   if (content.caption_style !== undefined && !CAPTION_STYLES.includes(content.caption_style)) errors.push({ path: "caption_style", message: "The caption style must be one of: " + CAPTION_STYLES.join(", ") + "." });
   if (content.transition !== undefined) checkTransition(content.transition, "transition", errors);
@@ -618,6 +638,8 @@ export function validateTour(content, options = {}) {
   content.scenes.forEach((scene, index) => checkScene(scene, index, sceneKeys, errors, options));
   const designed = content.scenes.filter((scene) => isObject(scene) && scene.composition !== undefined).length;
   if (designed > TOUR_LIMITS.maxCompositions) errors.push({ path: "scenes", message: `A tour can have at most ${TOUR_LIMITS.maxCompositions} designed scenes.` });
+  const codeLength = content.scenes.reduce((sum, scene) => sum + (isObject(scene) && isObject(scene.composition) ? String(scene.composition.source ?? "").length + String(scene.composition.js ?? "").length : 0), 0);
+  if (codeLength > TOUR_LIMITS.compositionTotalLength) errors.push({ path: "scenes", message: `The designed scenes of a tour can hold ${TOUR_LIMITS.compositionTotalLength.toLocaleString("en-US")} characters of code together. This tour has ${codeLength.toLocaleString("en-US")}. Design the simpler scenes with fewer pieces, or switch one back to the simple version.` });
   return { ok: errors.length === 0, errors };
 }
 

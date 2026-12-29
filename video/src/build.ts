@@ -1,5 +1,6 @@
 import type { AnnotationEvent, Cut, Highlight, InputScene, Layer, TourInput, TourVideo, TranscriptSegment, VideoScene, VoicePart } from "./types";
 import { FPS, HEIGHT, WIDTH } from "./theme";
+import { resolveStyle } from "../../shared/styles.js";
 
 // A scene with no voice and no length of its own stays this long, as in the viewer (frontend/src/lib/singleVideo.js).
 export const DEFAULT_CARD_MS = 3000;
@@ -84,8 +85,10 @@ export function resolveVideo(input: TourInput, options: { fps?: number; width?: 
     total += scene.durationMs;
     return total <= VIDEO_LIMIT_MS;
   });
+  const style = resolveStyle(input.style as never) as { id: string; name: string; tokens: never } | null;
   return {
     title: input.title,
+    ...(style ? { style: { id: style.id, name: style.name, tokens: style.tokens } } : {}),
     fps: options.fps ?? FPS,
     width: options.width ?? WIDTH,
     height: options.height ?? HEIGHT,

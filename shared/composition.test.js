@@ -53,13 +53,17 @@ describe("a designed scene (composition)", () => {
   });
   it("limits how many scenes of a tour are designed", () => {
     const scenes = Array.from({ length: TOUR_LIMITS.maxCompositions + 1 }, (_, i) => ({ ...emptyScene(`s${i + 1}`, `Scene ${i + 1}`), composition: composition() }));
-    expect(messages({ schema: 2, scenes }).join()).toMatch(/at most 8 designed scenes/);
+    expect(messages({ schema: 2, scenes }).join()).toMatch(/at most 10 designed scenes/);
     expect(messages({ schema: 2, scenes: scenes.slice(0, TOUR_LIMITS.maxCompositions) })).toEqual([]);
   });
-  it("stays within the database's size limit at the most a tour may hold", () => {
+  it("stays within the database's size limit: the code of all designed scenes together is capped", () => {
     const biggest = composition({ source: "A".repeat(TOUR_LIMITS.compositionSourceLength), js: "A".repeat(TOUR_LIMITS.compositionJsLength), facts: { t: "x".repeat(TOUR_LIMITS.compositionFactsLength - 20) } });
     const scenes = Array.from({ length: TOUR_LIMITS.maxCompositions }, (_, i) => ({ ...emptyScene(`s${i + 1}`, `Scene ${i + 1}`), composition: biggest }));
-    expect(JSON.stringify({ schema: 2, scenes }).length).toBeLessThan(450 * 1024);
+    // Ten scenes of the largest size are refused for their code together; any tour that is accepted fits under the database's limit.
+    expect(messages({ schema: 2, scenes }).join()).toMatch(/characters of code together/);
+    const accepted = Array.from({ length: TOUR_LIMITS.maxCompositions }, (_, i) => ({ ...emptyScene(`s${i + 1}`, `Scene ${i + 1}`), composition: composition({ source: "A".repeat(14000), js: "A".repeat(19000), facts: { t: "x".repeat(TOUR_LIMITS.compositionFactsLength - 20) } }) }));
+    expect(messages({ schema: 2, scenes: accepted })).toEqual([]);
+    expect(JSON.stringify({ schema: 2, scenes: accepted }).length).toBeLessThan(450 * 1024);
   });
   it("keeps the ordinary layers next to the designed scene, as its fallback", () => {
     const content = tourWith(composition());

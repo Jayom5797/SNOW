@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 const INDEX = [
   { id: "docs-tours", label: "What a tour is" },
   { id: "docs-languages", label: "Language support" },
-  { id: "docs-agents", label: "The three agents" },
+  { id: "docs-agents", label: "The AI helper" },
   { id: "docs-status", label: "What works today" },
 ];
 
@@ -72,17 +72,17 @@ export default function DocsSection() {
           </article>
 
           <article id="docs-agents">
-            <h3>The three agents</h3>
+            <h3>The AI helper</h3>
             <p>
-              The Tour Builder drafts scenes, diagram nodes and code references from your repository and a goal you
-              give it. The Maintenance agent compares a tour with a newer commit and proposes fixes for references that
-              moved or changed. The Improvement agent reads viewer confusion markers and comprehension results and
-              suggests changes, each labeled as a hypothesis to test.
+              One helper, the Tour Builder, reads your imported repository and works in four ways. It proposes diagrams whose boxes
+              cite exact lines of code. It plans a whole short video from a brief (Make a video). It writes an outline you can change
+              and then builds each scene from what the files say (Create). And it answers a question about the code with a diagram and
+              a script, in the studio's Chat. A figure on screen has to appear in a file it read, and a picture is chosen by looking at it.
             </p>
             <p>
-              Agents get read-only tools over the imported code plus tools to write drafts. They cannot publish, they
-              run within step, token and time limits, and every run is recorded. You accept, edit or reject each
-              change.
+              The helper gets read-only tools over the imported code plus tools to write drafts. It cannot publish, it runs within
+              step, token and time limits, and every run is recorded. You accept, edit or reject each change. Two agents from the first
+              plan were not built: one that checks a tour against newer commits, and one that reads viewer feedback.
             </p>
           </article>
 
@@ -93,6 +93,10 @@ export default function DocsSection() {
                 <h4>Built</h4>
                 <ul>
                   <li>Sign-up with email confirmation, sign-in with email or GitHub, password reset</li>
+                  <li>
+                    Making a video from a repository: the helper plans it, an AI voice (Amazon Polly, always labelled as AI) or your own
+                    voice reads it, and the result is a link and an MP4 file
+                  </li>
                   <li>
                     Account pages: <Link to="/dashboard">dashboard</Link>, <Link to="/profile">profile</Link>,{" "}
                     <Link to="/settings">settings</Link> and <Link to="/help">help</Link>
@@ -151,8 +155,8 @@ export default function DocsSection() {
                 <ul>
                   <li>Import links and exact call links for languages other than Python</li>
                   <li>A public list of tours to browse. A tour set to Public works like an unlisted one for now</li>
-                  <li>The three agents, and narration written by an AI voice</li>
-                  <li>Viewer confusion markers and questions</li>
+                  <li>An agent that checks a tour against newer commits, and one that suggests changes from viewer feedback</li>
+                  <li>Viewer confusion markers and questions (viewers can leave a note at a moment instead)</li>
                 </ul>
               </div>
             </div>

@@ -156,3 +156,64 @@ describe("cleanChangeRequest", () => {
     expect(cleanChangeRequest("y".repeat(MAX_CHANGE_CHARS))).toHaveLength(MAX_CHANGE_CHARS);
   });
 });
+
+describe("layoutProblems on a cinema stage", () => {
+  const text = (extra) => ({ text: "Gateway", x: 400, y: 500, w: 200, h: 40, font: 28, opacity: 1, block: null, ...extra });
+  const node = (id, x, y) => ({ id, kind: "node", x, y, w: 190, h: 200, opacity: 1 });
+  const story = { mode: "cinema", items: [text({ text: "From prompt to film", x: 160, y: 120, w: 900, h: 110, font: 96 })], blocks: [node(1, 200, 420), node(2, 700, 420), node(3, 1200, 420), node(4, 1600, 420)] };
+  it("accepts nodes spread across the stage with a big headline", () => {
+    expect(layoutProblems(story)).toEqual([]);
+  });
+  it("lets text sit 60 px from the edge, which a page scene may not", () => {
+    const near = { ...story, items: [...story.items, text({ text: "Edge", x: 64, y: 980, w: 120, h: 30 })] };
+    expect(layoutProblems(near)).toEqual([]);
+    expect(layoutProblems({ ...near, mode: "page" }).join(" ")).toMatch(/past the left edge|below the bottom/);
+  });
+  it("still refuses text past the edge of the stage", () => {
+    const off = { ...story, items: [...story.items, text({ text: "Off", x: 1800, y: 500, w: 200 })] };
+    expect(layoutProblems(off).join(" ")).toMatch(/past the right edge of the 1800 x 968 area/);
+  });
+  it("flags two nodes on top of each other and text over a node it does not belong to", () => {
+    const stacked = { ...story, blocks: [node(1, 700, 420), node(2, 720, 430), node(3, 1200, 420), node(4, 1600, 420)] };
+    expect(layoutProblems(stacked).join(" ")).toMatch(/node .* overlaps a node/);
+    const over = { ...story, items: [...story.items, text({ text: "Lost", x: 720, y: 450, w: 100, h: 30 })] };
+    expect(layoutProblems(over).join(" ")).toMatch(/sits on a node/);
+  });
+  it("allows a caption over a picture", () => {
+    const photo = { mode: "cinema", items: [text({ text: "A caption", x: 700, y: 800, w: 400, h: 40, font: 72 })], blocks: [{ id: 1, kind: "picture", x: 200, y: 150, w: 1500, h: 800, opacity: 1 }] };
+    expect(layoutProblems(photo)).toEqual([]);
+  });
+  it("flags a scene bunched in one corner and one with no hero", () => {
+    const bunched = { mode: "cinema", items: [text({ text: "Title", x: 100, y: 100, w: 400, h: 100, font: 96 })], blocks: [node(1, 120, 260)] };
+    expect(layoutProblems(bunched).join(" ")).toMatch(/bunched/);
+    const plain = { mode: "cinema", items: [text({ x: 300, y: 300 }), text({ text: "Other", x: 1500, y: 800 })], blocks: [] };
+    expect(layoutProblems(plain).join(" ")).toMatch(/Nothing leads the eye/);
+  });
+});
+describe("codeProblems: code between a > and a < is not text", () => {
+  it("does not take a comparison for a figure", () => {
+    const code = `import React from "react";\nimport { Stage, Words } from "../../../src/kit";\nexport const Scene = ({ data }: any) => (<Stage>{t > 2.6 && <Words text={data.title} x={960} y={500} w={900} />}</Stage>);`;
+    expect(codeProblems(code, { allowedNumbers: new Set() }).filter((line) => /typed into the text/.test(line))).toEqual([]);
+  });
+  it("still catches a figure written as text", () => {
+    const code = `import React from "react";\nimport { Stage } from "../../../src/kit";\nexport const Scene = () => (<Stage><b>96.75%</b></Stage>);`;
+    expect(codeProblems(code, { allowedNumbers: new Set() }).join(" ")).toMatch(/96\.75/);
+  });
+});
+describe("codeProblems: the numbers of a drawing are geometry, not figures", () => {
+  const wrap = (body) => `import React from "react";\nimport { Stage } from "../../../src/kit";\nexport const Scene = () => (<Stage>${body}</Stage>);`;
+  it("lets path data, a view box and points through", () => {
+    const body = `<svg viewBox="0 0 16 16"><path d="M16 4 L12 20" /><polyline points="10,16 20,48" /></svg>`;
+    expect(codeProblems(wrap(body), { allowedNumbers: new Set() }).filter((line) => /typed into the text/.test(line))).toEqual([]);
+  });
+  it("still catches a figure typed as a label", () => {
+    expect(codeProblems(wrap(`<svg><text>Saved 16 hours</text></svg>`), { allowedNumbers: new Set() }).join(" ")).toMatch(/16/);
+  });
+});
+describe("layoutProblems on a cinema stage: the hint about where text aligns", () => {
+  it("is added to a message about text past the edge, and only there", () => {
+    const off = { mode: "cinema", items: [{ text: "Lost", x: -400, y: 500, w: 300, h: 60, font: 80, opacity: 1, block: null }], blocks: [] };
+    expect(layoutProblems(off).join(" ")).toMatch(/where the text ALIGNS/);
+    expect(layoutProblems({ ...off, mode: "page" }).join(" ")).not.toMatch(/ALIGNS/);
+  });
+});

@@ -132,8 +132,8 @@ describe("writeSceneCodeJob", () => {
   });
   it("refuses when the tour already has the most designed scenes", async () => {
     const designed = (key) => builtScene({ key, composition: { source: "s", js: "j", facts: {} } });
-    const scenes = [builtScene(), ...Array.from({ length: 8 }, (_, i) => designed(`d${i}`))];
-    await expect(run(world({ scenes }))).rejects.toThrow(/at most 8 designed scenes/);
+    const scenes = [builtScene(), ...Array.from({ length: 10 }, (_, i) => designed(`d${i}`))];
+    await expect(run(world({ scenes }))).rejects.toThrow(/at most 10 designed scenes/);
   });
   it("fails with a retryable message when the checker never accepts, and says the scene is unchanged", async () => {
     const checker = async () => ({ ok: false, problems: ["Most of the stage is empty."], js: null, stage: "render" });
@@ -219,5 +219,67 @@ describe("writeSceneCodeJob with a change request", () => {
     const others = Array.from({ length: 7 }, (_, i) => builtScene({ key: `d${i}`, composition: { source: "s", js: "j", facts: {} } }));
     const out = await run(world({ scenes: [designed(), ...others] }), job({ change: "make it bigger" }));
     expect(out.composition).toBeTruthy();
+  });
+});
+
+describe("the look and the narration timing reach the writer", () => {
+  const WORDS = [{ w: "The", s: 0, e: 200 }, { w: "result", s: 220, e: 700 }, { w: "is", s: 720, e: 800 }, { w: "glioma.", s: 820, e: 1500 }, { w: "Confidence", s: 3000, e: 3600 }, { w: "is", s: 3620, e: 3700 }, { w: "high.", s: 3720, e: 4200 }];
+  const REC = "6c2f0d6e-0000-4000-8000-0000000000bb";
+  const asked = async (draftExtra, scene, transcripts) => {
+    const w = world({ scenes: [builtScene(scene)] });
+    Object.assign(w.data.tables.tour_drafts[0].content, draftExtra);
+    if (transcripts) w.data.tables.transcripts = transcripts;
+    let sent = null;
+    await run(w, job(), { bedrock: async (request) => ((sent = request), okReply()) });
+    return sent.messages[0].content[0].text;
+  };
+  it("tells the writer the video's style", async () => {
+    const brief = await asked({ style: { id: "swiss", chosen_by: "creator" } });
+    expect(brief).toContain('"Swiss International"');
+    expect(brief).toContain("do not set your own colours");
+  });
+  it("gives the narration's phrases and times, counted from what plays", async () => {
+    const brief = await asked({}, { duration_ms: undefined, recording: { id: REC, duration_ms: 6000 }, trim: { start_ms: 0, end_ms: 6000 } }, [{ id: "t1", recording_id: REC, owner_id: OWNER, words: WORDS }]);
+    expect(brief).toContain('0.0 s: "The result is glioma."');
+    expect(brief).toContain('3.0 s: "Confidence is high."');
+    expect(brief).toMatch(/only for TIMING/);
+  });
+  it("does not use another owner's transcript and works with none", async () => {
+    const other = await asked({}, { duration_ms: undefined, recording: { id: REC, duration_ms: 6000 } }, [{ id: "t1", recording_id: REC, owner_id: OTHER, words: WORDS }]);
+    expect(other).not.toContain("Narration timing");
+    expect(await asked({})).not.toContain("Narration timing");
+  });
+  it("times a scene by what the viewer hears", () => {
+    expect(secondsOf({ recording: { duration_ms: 12000 }, trim: { start_ms: 2000, end_ms: 12000 }, cuts: [{ start_ms: 4000, end_ms: 6000 }] })).toBe(8);
+  });
+});
+describe("a scene made from a written idea (a plan, no repository)", () => {
+  const PLANNED = (extra = {}) => ({ key: "scene-1", title: "From tap to doorstep", notes: "An order travels in five steps.", recording: null, diagram_id: null, highlights: [], duration_ms: 9000, layers: [], plan: { idea: "Five stops along one route with an order token travelling between them.", skills: ["snow-assembly-line-diagram"], facts: { title: "From tap to doorstep", stops: ["Customer", "App", "Restaurant"] } }, ...extra });
+  const asked = async (scene) => {
+    const w = world({ scenes: [scene], recordings: [] });
+    let sent = null;
+    const out = await run(w, job(), { bedrock: async (request) => ((sent = request), okReply()) });
+    return { out, sent, brief: sent.messages[0].content[0].text, system: sent.system[0].text };
+  };
+  it("designs it with the cinema writer, the plan's facts and its idea, with no picture", async () => {
+    const { out, brief, system } = await asked(PLANNED());
+    expect(out.composition.facts).toEqual({ title: "From tap to doorstep", stops: ["Customer", "App", "Restaurant"] });
+    expect(out.composition.pictures).toBeUndefined();
+    expect(brief).toContain("The idea for this scene: Five stops along one route");
+    expect(brief).toContain("There is no picture for this scene.");
+    expect(system).toContain("CINEMA kit");
+  });
+  it("does not need layers or text, and a page scene still uses the page writer", async () => {
+    const { system } = await asked(builtScene());
+    expect(system).not.toContain("CINEMA kit");
+  });
+  it("keeps the cinema writer when the creator asks for a change", async () => {
+    const first = await asked(PLANNED());
+    const designedScene = PLANNED({ composition: first.out.composition });
+    const w = world({ scenes: [designedScene], recordings: [] });
+    let sent = null;
+    await run(w, job({ change: "Make the token larger" }), { bedrock: async (request) => ((sent = request), okReply()) });
+    expect(sent.system[0].text).toContain("CINEMA kit");
+    expect(sent.messages[0].content[0].text).toContain("Make the token larger");
   });
 });

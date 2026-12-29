@@ -197,3 +197,12 @@ describe("a scene that was never built", () => {
     expect(checkBeforePublishing({ ...base, content: { schema: 2, scenes: [built] } }).errors.some((e) => /placeholder/.test(e.message))).toBe(false);
   });
 });
+
+describe("a scene made from a written idea", () => {
+  const layerless = { key: "scene-1", title: "Plateful", notes: "Meet Plateful.", recording: null, diagram_id: null, highlights: [], layers: [], duration_ms: 8000 };
+  const messages = (scene) => checkBeforePublishing(base({ content: { schema: 2, scenes: [scene] } })).warnings.map((item) => item.message).join(" ");
+  it("is not told it has no diagram once it has a designed version", () => {
+    expect(messages(layerless)).toMatch(/no diagram/);
+    expect(messages({ ...layerless, composition: { source: "QQ==", js: "QQ==", facts: { title: "x" } } })).not.toMatch(/no diagram/);
+  });
+});

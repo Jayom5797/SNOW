@@ -26,6 +26,7 @@ import { highlightAllInScene } from "../../lib/highlightAll.js";
 import { SAMPLE_DIAGRAM_NAME, sampleDiagram } from "../../lib/sampleDiagram.js";
 import { LAYER_FILLS, LAYER_SHAPES } from "../../../../shared/tour-schema.js";
 import StageLayers from "./StageLayers.jsx";
+import { resolveStyle } from "../../../../shared/styles.js";
 import MonitorControls from "./MonitorControls.jsx";
 import useMonitorFace from "./useMonitorFace.jsx";
 // The scene drawn by Remotion, as the video draws it. Loaded on its own: the Remotion player is large and only this view needs it.
@@ -403,7 +404,8 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
   const spoken = activeWordIndex(words, ms ?? 0);
   const others = library.diagrams.filter((item) => item.id !== diagramId);
   // The Remotion scene needs something to draw: the diagram once it has loaded, or a scene that is only pictures, text and cards.
-  const showScene = Boolean(content) || (!diagramId && ((scene.layers ?? []).length > 0 || (scene.code ?? []).length > 0));
+  // A scene written as code (a film made from an idea has no layers at all) is drawn by its own code.
+  const showScene = Boolean(content) || Boolean(scene.composition) || (!diagramId && ((scene.layers ?? []).length > 0 || (scene.code ?? []).length > 0));
   const sceneSegments = useMemo(() => segments?.get?.(scene.recording?.id) ?? NO_SEGMENTS, [segments, scene.recording?.id]);
 
   return (
@@ -770,7 +772,7 @@ function Workspace({ tourId, scene, index, repositoryId, library, layout, lit, m
           <Suspense fallback={<p className="stage__empty" role="status">Loading the designed scene</p>}>
             <div className="monitor" data-testid="designed-stage">
               <div className="monitor__screen rstage">
-                <SandboxedScene composition={scene.composition} pictureUrls={urls} durationMs={scene.duration_ms ?? scene.recording?.duration_ms ?? 3000} ms={ms} poster={!playing} index={index + 1} count={look.sceneCount ?? 1} />
+                <SandboxedScene composition={scene.composition} pictureUrls={urls} durationMs={scene.duration_ms ?? scene.recording?.duration_ms ?? 3000} ms={ms} poster={!playing} index={index + 1} count={look.sceneCount ?? 1} style={resolveStyle(look.style)?.tokens ?? null} />
               </div>
             </div>
             <MonitorControls recorded={Boolean(scene.recording)} playing={Boolean(playing)} onTogglePlay={onTogglePlay} onPlayAll={onPlayAll} />

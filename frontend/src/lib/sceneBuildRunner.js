@@ -17,8 +17,8 @@ export async function startSceneBuild(apiFetch, { repositoryId, brief, outline, 
 }
 
 /** Starts the outline run for a brief. */
-export async function startOutline(apiFetch, { repositoryId, brief, seconds = null }) {
-  const answer = await apiFetch("/api/jobs", { method: "POST", body: { type: "run_agent", agent: "tour_builder", mode: "outline", repositoryId, goal: brief, ...(seconds ? { seconds } : {}) } });
+export async function startOutline(apiFetch, { repositoryId, brief, seconds = null, style = null }) {
+  const answer = await apiFetch("/api/jobs", { method: "POST", body: { type: "run_agent", agent: "tour_builder", mode: "outline", repositoryId, goal: brief, ...(seconds ? { seconds } : {}), ...(style ? { style } : {}) } });
   if (answer.ok && UUID.test(answer.data?.id ?? "")) return { ok: true, id: answer.data.id };
   return { ok: false, message: answer.data?.error ?? "The helper couldn't be started. Try again in a moment." };
 }

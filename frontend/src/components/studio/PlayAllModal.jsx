@@ -37,7 +37,7 @@ export default function PlayAllModal({ tourId, onClose }) {
         ) : null}
         {playback.status === "ready" && playback.scenes.length === 0 ? <p>This tour has no scenes yet. Add one first.</p> : null}
         {playback.status === "ready" && playback.scenes.length > 0 && view === "video" ? (
-          <VideoPreview title={playback.title} scenes={playback.scenes} transition={playback.transition} captionStyle={playback.captionStyle} autoPlay />
+          <VideoPreview title={playback.title} scenes={playback.scenes} transition={playback.transition} captionStyle={playback.captionStyle} style={playback.style} autoPlay />
         ) : null}
         {playback.status === "ready" && playback.scenes.length > 0 && view === "player" ? (
           <TourPlayer

@@ -843,3 +843,14 @@
 .sandboxed-scene { position: absolute; inset: 0; background: #070b11; }
 .sandboxed-scene iframe { display: block; width: 100%; height: 100%; border: 0; background: #070b11; }
 .sandboxed-scene__note { position: absolute; left: 12px; bottom: 10px; margin: 0; padding: 4px 10px; font-size: 13px; color: var(--color-muted, #aab); background: #0008; border-radius: 999px; }
+
+.style-panel__list { display: grid; gap: 6px; }
+.style-panel__item { position: relative; display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 6px 8px; border: 1px solid var(--st-line, #2b2926); border-radius: 8px; cursor: pointer; }
+.style-panel__item:hover { background: rgba(255,255,255,0.04); }
+.style-panel__item.is-chosen { border-color: #80f4ff; box-shadow: inset 0 0 0 1px #80f4ff; }
+.style-panel__item:has(input:focus-visible) { outline: 2px solid #80f4ff; outline-offset: 2px; }
+.style-panel__item input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.style-panel__item > span:last-child { display: grid; gap: 1px; min-width: 0; font-size: 12px; }
+.style-panel__item strong { font-size: 13px; }
+.style-panel__item > span:last-child > span { color: var(--st-text-2, #b4aea3); }
+.style-panel .style-swatch { width: 44px; height: 34px; }

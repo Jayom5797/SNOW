@@ -9,6 +9,8 @@
 import { extractCode } from "../../../shared/scene-code.js";
 
 export const MAX_ATTEMPTS = 4;
+/** The longest a cinema scene's file may be, so ten of them fit in one tour. */
+export const CINEMA_MAX_CHARS = 14000;
 /** A cap on what one scene may cost in tokens, a guard against a model that keeps rewriting a file it cannot fix. */
 export const MAX_OUTPUT_TOKENS = 40000;
 
@@ -39,10 +41,42 @@ export const SCENE_CODE_SYSTEM = (kitApi) =>
   ].join("\n");
 
 /**
+ * The system prompt of a CINEMA scene: placed and moving pieces on a full stage, like a short film, not a laid-out page. The facts and the
+ * checks are the same as for a page scene; the layout rules are the ones that make a positioned scene safe.
+ */
+export const CINEMA_SYSTEM = (kitApi) =>
+  [
+    "You are the scene writer of a video tool. You write ONE Remotion scene, as a single TSX file, for a short film-like explainer video. It must feel like a movie shot, not a slide: things arrive, travel, connect, pulse and the camera moves.",
+    "You compose it from the CINEMA kit below: a Stage with a camera, Layers, Nodes, Links with Flow, Words, Gauges, Charts, Windows and atmosphere. You decide what the viewer sees and in what order. The facts you are given are the only words and figures that may appear.",
+    "",
+    kitApi.trim(),
+    "",
+    "The file you write:",
+    '- starts with imports only from "react", "remotion" and "../../../src/kit".',
+    "- exports a named component `Scene` with props { data, images }: `data` is the facts object you are given (same keys), `images` maps a repository path to { url, aspect }.",
+    "- wraps everything in <Stage camera={...}>. Do not use Screen, Split or Stack.",
+    "- the background is yours to design: the direction and the idea say what it looks like. Use Stage's own backdrop when it fits, or <Stage background=\"none\"> and draw your own from useColors().",
+    "- the scene lasts the number of seconds you are told, 1920 x 1080 at 30 fps.",
+    "",
+    "Rules, all checked by code, and a file that breaks one is sent back to you with exactly what was wrong:",
+    "1. Every number and name on screen comes from `data`. Never invent a figure, a name or a claim. Read them from data (data.steps[0]); typed words must be only short labels that appear in data or in the direction.",
+    "2. Label things as the facts say. Do not turn a figure into a different kind of figure.",
+    "3. No network, no document or window, no eval, no dynamic import, no timers. Only the kit and Remotion.",
+    "4. No dashes used as punctuation in text (no long dash). Plain words.",
+    "5. Text is 18px or more: labels 24 to 28px, headlines 72 to 120px. Keep text 60 px inside the edges.",
+    "6. Position with cell(col, row) (a 12 by 6 grid) and keep nodes at least 330 px apart. Do not put text on top of a node or a gauge; names go in the node's own label. Spread the parts across the whole stage, with room around them.",
+    "7. Stagger entrances 0.4 to 0.7 seconds apart in the order of the story. Everything must be on screen by 80 percent of the scene. The camera moves slowly the whole scene and finishes by 80 percent.",
+    "8. Use at least three things that keep moving on their own (a Flow, a Pulse, an Orbit, Particles, the camera). Never a static slide.",
+    "9. A bar, ring or chart shows the TRUE figure on a 0 to 100 scale.",
+    "",
+    "Answer with ONE ```tsx code block and nothing else.",
+  ].join("\n");
+
+/**
  * What the model is told about this scene: its purpose, the grounded facts, the pictures it may use, how long it lasts. With `current` (the
  * scene's file as it is now) and `change` (what the creator asked for) it is asked to change that file, not to start again.
  */
-export function sceneCodeBrief({ purpose, facts, images = {}, seconds = 10, index = 1, count = 1, current = null, change = null }) {
+export function sceneCodeBrief({ purpose, facts, images = {}, seconds = 10, index = 1, count = 1, current = null, change = null, style = "", cues = "", direction = "" }) {
   const pictures = Object.entries(images).map(([path, item]) => `- ${path} (aspect ${Number(item.aspect).toFixed(4)})`);
   const edit = current && change
     ? [
@@ -58,6 +92,9 @@ export function sceneCodeBrief({ purpose, facts, images = {}, seconds = 10, inde
   return [
     `Scene ${index} of ${count}, ${seconds} seconds.`,
     `Purpose: ${purpose}`,
+    ...(style ? ["", style] : []),
+    ...(direction ? ["", direction] : []),
+    ...(cues ? ["", cues] : []),
     "",
     "Facts (data), in JSON. These are all the figures and names the scene may show:",
     JSON.stringify(facts, null, 2),
@@ -82,9 +119,9 @@ const textOf = (reply) => (reply?.output?.message?.content ?? []).map((block) =>
  * @param {string[]} [options.keep] text that may contain a long dash (a line quoted from the brief)
  * @returns {Promise<{ ok: boolean, code: string|null, js: string|null, attempts: number, problems: string[], inputTokens: number, outputTokens: number, history: {attempt:number, problems:string[]}[] }>}
  */
-export async function writeSceneCode({ converse, check, modelId, kitApi, purpose, facts, images = {}, seconds = 10, keep = [], index = 1, count = 1, maxAttempts = MAX_ATTEMPTS, sampling = {}, current = null, change = null }) {
+export async function writeSceneCode({ converse, check, modelId, kitApi, purpose, facts, images = {}, seconds = 10, keep = [], index = 1, count = 1, maxAttempts = MAX_ATTEMPTS, sampling = {}, current = null, change = null, style = "", cues = "", direction = "", cinema = false }) {
   const frames = Math.round(seconds * 30);
-  const messages = [{ role: "user", content: [{ text: sceneCodeBrief({ purpose, facts, images, seconds, index, count, current, change }) }] }];
+  const messages = [{ role: "user", content: [{ text: sceneCodeBrief({ purpose, facts, images, seconds, index, count, current, change, style, cues, direction }) }] }];
   const history = [];
   let inputTokens = 0;
   let outputTokens = 0;
@@ -95,7 +132,7 @@ export async function writeSceneCode({ converse, check, modelId, kitApi, purpose
       lastProblems = [...lastProblems, "Stopped: this scene used its allowance of output."];
       break;
     }
-    const reply = await converse({ modelId, system: [{ text: SCENE_CODE_SYSTEM(kitApi) }], messages, inferenceConfig: { maxTokens: 10000, ...sampling } });
+    const reply = await converse({ modelId, system: [{ text: (cinema ? CINEMA_SYSTEM : SCENE_CODE_SYSTEM)(kitApi) }], messages, inferenceConfig: { maxTokens: cinema ? 16000 : 10000, ...sampling } });
     inputTokens += reply?.usage?.inputTokens ?? 0;
     outputTokens += reply?.usage?.outputTokens ?? 0;
     const text = textOf(reply);
@@ -104,7 +141,11 @@ export async function writeSceneCode({ converse, check, modelId, kitApi, purpose
     let problems;
     let result = null;
     if (!code) problems = ["No ```tsx code block in the answer. Send the complete file in one ```tsx block."];
-    else {
+    // A tour holds the code of all its scenes, so a cinema scene is kept short: fewer pieces, no repeated blocks (loop with .map).
+    else if (cinema && code.length > CINEMA_MAX_CHARS) {
+      lastCode = code;
+      problems = [`The file is ${code.length} characters. Keep a cinema scene under ${CINEMA_MAX_CHARS}: fewer pieces, shorter labels, and draw repeated things with a loop (.map) instead of writing each one out.`];
+    } else {
       lastCode = code;
       result = await check({ code, facts, images, frames, keep });
       problems = result.ok ? [] : result.problems;

@@ -121,8 +121,12 @@ export type TourFx = {
 };
 export type CaptionStyle = "plain" | "pop" | "karaoke" | "bold";
 
+/** A style resolved for drawing: the id and name, and the tokens the components read (see shared/styles.js). */
+export type ResolvedStyle = { id: string; name: string; tokens: import("./palette").StyleTokens };
 export type TourInput = {
   title: string;
+  /** The tour's `style` as stored ({ id } or a custom style). Nothing means the product's own look. */
+  style?: unknown;
   transition: VideoTransition;
   captionStyle: CaptionStyle;
   fx?: TourFx;
@@ -157,6 +161,7 @@ export type VideoScene = {
 
 export type TourVideo = {
   title: string;
+  style?: ResolvedStyle;
   fps: number;
   width: number;
   height: number;

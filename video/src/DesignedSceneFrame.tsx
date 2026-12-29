@@ -1,6 +1,8 @@
 import React, { useEffect, useLayoutEffect, useRef } from "react";
 import { cancelRender, continueRender, delayRender, staticFile, useVideoConfig } from "remotion";
 import type { DesignedScene } from "./types";
+import { useColors, useStyleTokens } from "./palette";
+import type { StyleTokens } from "./palette";
 
 // A designed scene in the EXPORT (task 50). The scene's code was written by a model and is untrusted, so it never runs in this page: it runs
 // in the same sandboxed iframe the editor uses (/scene-sandbox/, built by scripts/build-sandbox.mjs into this bundle's public folder), which has
@@ -15,22 +17,26 @@ const SANDBOX_FILE = "scene-sandbox/index.html";
 const WAIT_MS = 60_000;
 
 /** The scene message the sandbox page expects: the code, the facts, and the pictures that were given as data addresses. */
-export function sceneMessage(composition: DesignedScene, pictures: Record<string, string>, frames: number, index: number, count: number) {
+export function sceneMessage(composition: DesignedScene, pictures: Record<string, string>, frames: number, index: number, count: number, style?: StyleTokens) {
   const images: Record<string, { url: string; aspect: number }> = {};
   for (const [name, item] of Object.entries(composition.pictures ?? {})) {
     const url = pictures[item.asset];
     if (typeof url === "string" && url.startsWith("data:image/")) images[name] = { url, aspect: item.aspect };
   }
-  return { type: "scene", scene: { js: composition.js, images, data: composition.facts ?? {}, frames: Math.max(frames, 2), index, count } };
+  return { type: "scene", scene: { js: composition.js, images, data: composition.facts ?? {}, frames: Math.max(frames, 2), index, count, ...(style ? { style } : {}) } };
 }
 
 export const DesignedSceneFrame: React.FC<Props> = ({ composition, pictures, ms, durationMs, index, count }) => {
   const { fps } = useVideoConfig();
+  // The tour's style, with the colours in force (so an accent the tour chose still wins), goes to the sandbox with the scene.
+  const tokens = useStyleTokens();
+  const palette = useColors();
+  const style = React.useMemo(() => ({ ...tokens, palette: { ...tokens.palette, ...palette } }) as StyleTokens, [tokens, palette]);
   const frames = Math.max(Math.round((durationMs / 1000) * fps), 2);
   const frame = Math.min(Math.max(Math.round((ms / 1000) * fps), 0), frames - 1);
   const frameRef = useRef<HTMLIFrameElement>(null);
   const state = useRef({ ready: false, handle: null as number | null, waiting: 0, seq: 0 });
-  const message = React.useMemo(() => sceneMessage(composition, pictures, frames, index, count), [composition, pictures, frames, index, count]);
+  const message = React.useMemo(() => sceneMessage(composition, pictures, frames, index, count, style), [composition, pictures, frames, index, count, style]);
   const latest = useRef({ message, frame });
   latest.current = { message, frame };
 

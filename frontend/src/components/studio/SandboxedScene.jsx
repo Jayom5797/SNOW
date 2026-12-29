@@ -6,7 +6,7 @@ import { FRAME_FPS, SANDBOX_ATTRIBUTE, SANDBOX_URL, isFrameMessage, pictureAsDat
 // the frame: it hands it the scene, then the playhead, and shows what the frame reports. If the frame fails, the scene's ordinary version
 // (its layers) is shown instead, through `fallback`, so the editor is never blank.
 //   status   "loading" until the frame is ready, "ready", or "failed" with a message
-export default function SandboxedScene({ composition, pictureUrls, durationMs, ms, poster = false, index = 1, count = 1, onStatus, fallback = null }) {
+export default function SandboxedScene({ composition, pictureUrls, durationMs, ms, poster = false, index = 1, count = 1, style = null, onStatus, fallback = null }) {
   const frameRef = useRef(null);
   const [status, setStatus] = useState({ state: "loading", message: "" });
   const [images, setImages] = useState({});
@@ -40,11 +40,11 @@ export default function SandboxedScene({ composition, pictureUrls, durationMs, m
   // Stored code that is damaged (not the base64 the tour format requires) is never sent to run: the scene shows its simple version instead.
   const message = useMemo(() => {
     try {
-      return sceneMessage({ composition, pictures: images, durationMs, index, count });
+      return sceneMessage({ composition, pictures: images, durationMs, index, count, style });
     } catch (error) {
       return { broken: String(error?.message ?? error) };
     }
-  }, [composition, images, durationMs, index, count]);
+  }, [composition, images, durationMs, index, count, style]);
   const send = (payload) => {
     if (payload?.broken) return;
     frameRef.current?.contentWindow?.postMessage(payload, "*");

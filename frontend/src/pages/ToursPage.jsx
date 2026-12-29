@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { withoutWorkspace } from "../lib/workspace.js";
 import { Link, useNavigate } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import FormMessage from "../components/auth/FormMessage.jsx";
@@ -21,7 +22,7 @@ function useTourList() {
       return;
     }
     // A tour needs a finished import to point at.
-    const ready = repositories.data.filter((repository) => repository.snapshots?.some((snapshot) => snapshot.status === "ready"));
+    const ready = withoutWorkspace(repositories.data).filter((repository) => repository.snapshots?.some((snapshot) => snapshot.status === "ready"));
     setState({ status: "ready", tours: tours.data, repositories: ready });
   }, []);
   useEffect(() => {

@@ -10,6 +10,8 @@
 export const STAGE = { width: 1920, height: 1080 };
 /** The area scene content may use (the Screen piece lays its children out inside it). */
 export const SAFE = { x: 110, y: 100, w: 1700, h: 884 };
+/** The area a CINEMA scene may use (the Stage piece fills the whole picture, so the margin is only what keeps text off the very edge). */
+export const CINEMA_SAFE = { x: 60, y: 56, w: 1800, h: 968 };
 export const MIN_TEXT_PX = 17;
 export const MAX_CODE_CHARS = 30000;
 /** The longest "change this scene" request a creator may send, in characters (the API keeps its own copy of this number). */
@@ -68,11 +70,15 @@ export function codeProblems(code, { allowedNumbers = new Set(), keep = [], maxS
   if (code.length > MAX_CODE_CHARS) problems.push(`The file is too long (at most ${MAX_CODE_CHARS.toLocaleString("en-US")} characters).`);
   // Figures typed into text: a string or JSX text that holds a number which is not in the facts. Style values are not text: a string that
   // follows a CSS property name (width: "100%"), a colour or a transform is skipped, and so is the "03 / 08" label of a film.
+  // Numbers inside the drawing itself: the path data, the view box, the points, the size of a shape. They are geometry, not figures.
+  const SVG_ATTRIBUTE = /\b(?:d|viewBox|points|transform|cx|cy|r|rx|ry|x1|x2|y1|y2|x|y|width|height|strokeWidth|strokeDasharray|strokeDashoffset|pathLength|offset|dx|dy|opacity|fill|stroke)\s*=\s*$/;
   const CSS_PROPERTY = /\b(?:width|height|min\w*|max\w*|left|right|top|bottom|inset|margin\w*|padding\w*|gap|rowGap|columnGap|fontSize|fontWeight|lineHeight|letterSpacing|flex\w*|grid\w*|transform\w*|border\w*|opacity|zIndex|background\w*|boxShadow|textShadow|filter|objectPosition|objectFit|translate\w*|scale|rotate|aspectRatio|animation\w*|transition\w*)\s*:\s*$/;
   const typed = new Set();
   for (const match of code.matchAll(/(["'`])((?:\\.|(?!\1).)*?)\1|>([^<>{}]+)</g)) {
     const text = match[2] ?? match[3] ?? "";
-    if (match[2] !== undefined && CSS_PROPERTY.test(code.slice(Math.max(0, match.index - 40), match.index))) continue;
+    if (match[2] !== undefined && (CSS_PROPERTY.test(code.slice(Math.max(0, match.index - 40), match.index)) || SVG_ATTRIBUTE.test(code.slice(Math.max(0, match.index - 20), match.index)))) continue;
+    // Between a `>` and a `<` there can be code, not text: a comparison (`t > 2.6 && <Piece />`), a condition, an arrow function.
+    if (match[3] !== undefined && /[?=;&|]|=>/.test(text)) continue;
     if (/rgba?\(|hsla?\(|gradient|translate|scale|rotate|cubic|blur|shadow|calc\(|var\(|#[0-9a-f]{3,8}\b/i.test(text)) continue;
     if (/^\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/.test(text)) continue;
     for (const number of text.match(/\d+(?:\.\d+)?/g) ?? []) typed.add(number);
@@ -97,8 +103,12 @@ const where = (box) => `x ${px(box.x)} to ${px(box.x + box.w)}, y ${px(box.y)} t
  * Positions are pixels on the 1920 x 1080 stage. Only things that are visible (opacity at least 0.5) are judged; anything still
  * fading in is reported once, as "not settled", because a scene must be on screen well before it ends.
  */
+const PAGE_SAFE = SAFE;
 export function layoutProblems(report, { settledAt = true } = {}) {
   const problems = [];
+  const cinema = report?.mode === "cinema";
+  const SAFE = cinema ? CINEMA_SAFE : PAGE_SAFE;
+  const areaName = `${SAFE.w} x ${SAFE.h}`;
   const items = (report?.items ?? []).filter((item) => item.w > 0 && item.h > 0);
   const blocks = (report?.blocks ?? []).filter((block) => block.w > 0 && block.h > 0);
   const shown = items.filter((item) => item.opacity >= 0.5);
@@ -113,7 +123,7 @@ export function layoutProblems(report, { settledAt = true } = {}) {
   const outside = shown.filter((item) => item.x < limit.left || item.x + item.w > limit.right || item.y < limit.top || item.y + item.h > limit.bottom);
   for (const item of outside.slice(0, 4)) {
     const sides = [item.x < limit.left ? `${px(SAFE.x - item.x)} px past the left edge` : "", item.x + item.w > limit.right ? `${px(item.x + item.w - (SAFE.x + SAFE.w))} px past the right edge` : "", item.y < limit.top ? `${px(SAFE.y - item.y)} px above the top` : "", item.y + item.h > limit.bottom ? `${px(item.y + item.h - (SAFE.y + SAFE.h))} px below the bottom` : ""].filter(Boolean);
-    problems.push(`The text ${quote(item.text)} (${where(item)}) is ${sides.join(" and ")} of the 1700 x 884 area. Move it inside, shorten it or make it smaller.`);
+    problems.push(`The text ${quote(item.text)} (${where(item)}) is ${sides.join(" and ")} of the ${areaName} area. Move it inside, shorten it or make it smaller.${cinema ? " On a cinema stage x of Words and Label is where the text ALIGNS (its centre unless align is left or right), and y is the middle of its lines." : ""}`);
   }
   const small = shown.filter((item) => item.font < MIN_TEXT_PX);
   if (small.length) problems.push(`Text under ${MIN_TEXT_PX}px cannot be read on a phone: ${small.slice(0, 3).map((item) => `${quote(item.text)} is ${item.font}px`).join(", ")}. Make it at least 18px.`);
@@ -145,11 +155,12 @@ export function layoutProblems(report, { settledAt = true } = {}) {
       if (shared > 0.06 * Math.min(area(a), area(b))) problems.push(`A ${a.kind} (${where(a)}) overlaps a ${b.kind} (${where(b)}). Move one of them.`);
     }
   }
-  // Text on top of a picture it does not belong to.
+  // Text on top of a picture it does not belong to (on a cinema stage a caption over a picture is allowed; text over a node or a gauge is not).
   for (const item of shown) {
     for (const block of shownBlocks) {
-      if (block.kind !== "picture" || item.block === block.id) continue;
-      if (hit(item, block) > 0.3 * area(item)) problems.push(`The text ${quote(item.text)} (${where(item)}) sits on a picture (${where(block)}). Put it beside the picture.`);
+      if (item.block === block.id) continue;
+      if (cinema ? block.kind === "picture" || block.kind === "panel" : block.kind !== "picture") continue;
+      if (hit(item, block) > 0.3 * area(item)) problems.push(`The text ${quote(item.text)} (${where(item)}) sits on a ${block.kind} (${where(block)}). Put it beside the ${block.kind}.`);
     }
   }
   // Is the stage used, and does something lead the eye?
@@ -164,9 +175,20 @@ export function layoutProblems(report, { settledAt = true } = {}) {
     }
   }
   const share = cells ? covered / cells : 0;
-  if (boxes.length > 0 && share < 0.3) problems.push(`Most of the stage is empty: only ${Math.round(share * 100)} percent of the 1700 x 884 area holds anything. Make the main thing larger and spread the parts out.`);
-  const big = shown.some((item) => item.font >= 96) || shownBlocks.some((block) => area(block) >= 0.22 * SAFE.w * SAFE.h);
-  if (boxes.length > 0 && !big) problems.push("Nothing leads the eye. Give the scene one hero: a picture or card that fills at least a fifth of the stage, or a figure at 96px or more.");
+  // A cinema scene is drawn with lines, rings, dots and glows that are not measured as boxes, so how much of the stage the boxes cover says little; the spread and the hero checks below judge it.
+  if (boxes.length > 0 && !cinema && share < 0.3) problems.push(`Most of the stage is empty: only ${Math.round(share * 100)} percent of the ${areaName} area holds anything. Make the main thing larger and spread the parts out.`);
+  if (cinema && boxes.length > 1) {
+    // A cinema scene has space around its parts on purpose, but they must be spread over the stage and not bunched in one corner.
+    const left = Math.min(...boxes.map((box) => box.x));
+    const right = Math.max(...boxes.map((box) => box.x + box.w));
+    const top = Math.min(...boxes.map((box) => box.y));
+    const bottom = Math.max(...boxes.map((box) => box.y + box.h));
+    if (right - left < 0.3 * SAFE.w || bottom - top < 0.2 * SAFE.h) problems.push(`Everything is bunched together (x ${px(left)} to ${px(right)}, y ${px(top)} to ${px(bottom)}). Spread the parts across the stage, using the whole width and height.`);
+  }
+  const big = cinema
+    ? shown.some((item) => item.font >= 72) || shownBlocks.some((block) => area(block) >= 0.1 * SAFE.w * SAFE.h) || shownBlocks.filter((block) => ["node", "gauge", "chart", "picture"].includes(block.kind)).length >= 3
+    : shown.some((item) => item.font >= 96) || shownBlocks.some((block) => area(block) >= 0.22 * SAFE.w * SAFE.h);
+  if (boxes.length > 0 && !big) problems.push(cinema ? "Nothing leads the eye. Give the scene one hero: a headline at 72px or more, a picture, a window or a gauge, or three or more nodes that tell one story." : "Nothing leads the eye. Give the scene one hero: a picture or card that fills at least a fifth of the stage, or a figure at 96px or more.");
   if (boxes.length === 0) problems.push("Nothing is visible near the end of the scene.");
   return problems;
 }

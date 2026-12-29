@@ -29,7 +29,8 @@ export function designedCount(content, exceptKey = null) {
 /** Why a scene cannot be designed now, or null. The server checks the same things; this only saves a round trip. */
 export function whyNotDesignable(content, scene) {
   if (!scene) return "Choose a scene first.";
-  if (!Array.isArray(scene.layers) || scene.layers.length === 0) return "This scene has no text or picture to design yet. Build it first.";
+  // A scene made from a written idea carries its plan instead of layers.
+  if ((!Array.isArray(scene.layers) || scene.layers.length === 0) && !scene.plan) return "This scene has no text or picture to design yet. Build it first.";
   if (designedCount(content, scene.key) >= TOUR_LIMITS.maxCompositions) return `A tour can have at most ${TOUR_LIMITS.maxCompositions} designed scenes. Switch one back to the simple version first.`;
   return null;
 }

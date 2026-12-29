@@ -45,10 +45,10 @@ function textBox(element: Element): Box | null {
 }
 /** Measures everything inside `root` in STAGE pixels. The renderer draws the stage at an odd offset (and may scale it), so every box is taken
  *  relative to the corner of `root` and divided by its scale, then moved to where the scene area sits on the stage. */
-export function measure(root: Element, stageWidth: number) {
+export function measure(root: Element, stageWidth: number, area: { left: number; top: number } = AREA) {
   const origin = root.getBoundingClientRect();
-  const scale = origin.width / (stageWidth - 2 * AREA.left) || 1;
-  const toStage = (rect: { left: number; top: number; width: number; height: number }): Box => ({ x: AREA.left + (rect.left - origin.left) / scale, y: AREA.top + (rect.top - origin.top) / scale, w: rect.width / scale, h: rect.height / scale });
+  const scale = origin.width / (stageWidth - 2 * area.left) || 1;
+  const toStage = (rect: { left: number; top: number; width: number; height: number }): Box => ({ x: area.left + (rect.left - origin.left) / scale, y: area.top + (rect.top - origin.top) / scale, w: rect.width / scale, h: rect.height / scale });
   const blocks: { id: number; kind: string; x: number; y: number; w: number; h: number; opacity: number }[] = [];
   const blockIds = new Map<Element, number>();
   root.querySelectorAll("[data-kit-block]").forEach((element) => {
@@ -78,12 +78,12 @@ export function measure(root: Element, stageWidth: number) {
 }
 
 /** Called by Screen with the element that holds the scene's children. Writes the measurement of this frame while rendering. */
-export function useLayoutProbe(root: React.RefObject<HTMLElement | null>) {
+export function useLayoutProbe(root: React.RefObject<HTMLElement | null>, area: { left: number; top: number } = AREA, mode: "page" | "cinema" = "page") {
   const frame = useCurrentFrame();
   const { isRendering } = getRemotionEnvironment();
   const { width } = useVideoConfig();
   useEffect(() => {
     if (!isRendering || !root.current) return;
-    console.log(`${PROBE_PREFIX}${frame}:${JSON.stringify(measure(root.current, width))}`);
+    console.log(`${PROBE_PREFIX}${frame}:${JSON.stringify({ ...measure(root.current, width, area), mode })}`);
   });
 }

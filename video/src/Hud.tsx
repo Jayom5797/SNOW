@@ -1,6 +1,7 @@
 import React from "react";
-import { MONO, alpha } from "./theme";
-import { useColors } from "./palette";
+import { alpha } from "./theme";
+import { useColors, useFonts, useStyleTokens } from "./palette";
+import { StyleFrame } from "./StyleFrame";
 
 // A monitor frame over every scene: viewfinder corners, the video's name top left, "03 / 09" top right, and a thin progress line along
 // the bottom. It gives text-only scenes a place to be (a screen, not a slide) and tells the viewer how far through they are.
@@ -9,11 +10,16 @@ type Props = { title: string; frame: number; totalFrames: number; scene: number;
 
 export const Hud: React.FC<Props> = ({ title, frame, totalFrames, scene, scenes, width, height }) => {
   const c = useColors();
+  const f = useFonts();
+  const tokens = useStyleTokens();
+  if (tokens.frame !== "hud") {
+    return <StyleFrame left={title} right={`${String(scene).padStart(2, "0")} / ${String(scenes).padStart(2, "0")}`} progress={frame / Math.max(totalFrames - 1, 1)} width={width} height={height} />;
+  }
   const unit = width / 1920;
   const inset = 44 * unit;
   const arm = 34 * unit;
   const ink = alpha(c.flame, 0.55);
-  const label: React.CSSProperties = { position: "absolute", fontFamily: MONO, fontSize: 15 * unit, letterSpacing: `${0.2 * 15 * unit}px`, textTransform: "uppercase", color: alpha(c.flame, 0.75), whiteSpace: "nowrap" };
+  const label: React.CSSProperties = { position: "absolute", fontFamily: f.mono, fontSize: 15 * unit, letterSpacing: `${0.2 * 15 * unit}px`, textTransform: "uppercase", color: alpha(c.flame, 0.75), whiteSpace: "nowrap" };
   const progress = Math.min(Math.max(frame / Math.max(totalFrames - 1, 1), 0), 1);
   const corner = (x: "left" | "right", y: "top" | "bottom") => (
     <span

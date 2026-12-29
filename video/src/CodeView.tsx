@@ -1,8 +1,8 @@
 import React, { useMemo } from "react";
 import { interpolate, Easing } from "remotion";
-import { COLORS, MONO, alpha } from "./theme";
+import { alpha } from "./theme";
 import { useEditing } from "./editing";
-import { useColors } from "./palette";
+import { useColors, useFonts } from "./palette";
 import { CODE_COLORS, tokenizeLines } from "./tokenize";
 import type { CodeStepData, CodeToken } from "./types";
 
@@ -57,6 +57,7 @@ type Props = { steps: CodeStepData[]; ms: number; durationMs: number; width: num
 
 export const CodeView: React.FC<Props> = ({ steps, ms, durationMs, width: fullWidth, height: fullHeight, margin = 0 }) => {
   const c = useColors();
+  const f = useFonts();
   const settled = useEditing()?.settled ?? false;
   const width = fullWidth - 2 * margin;
   const height = fullHeight - 2 * margin;
@@ -98,10 +99,10 @@ export const CodeView: React.FC<Props> = ({ steps, ms, durationMs, width: fullWi
           <span style={{ width: 11, height: 11, borderRadius: 99, background: "#ff5f57" }} />
           <span style={{ width: 11, height: 11, borderRadius: 99, background: "#febc2e" }} />
           <span style={{ width: 11, height: 11, borderRadius: 99, background: "#28c840" }} />
-          <span style={{ marginLeft: 14, fontFamily: MONO, fontSize: 15, color: CODE_COLORS.comment }}>{step.path}</span>
-          {step.label ? <span style={{ marginLeft: "auto", fontFamily: MONO, fontSize: 14, color: c.flame }}>{step.label}</span> : null}
+          <span style={{ marginLeft: 14, fontFamily: f.mono, fontSize: 15, color: CODE_COLORS.comment }}>{step.path}</span>
+          {step.label ? <span style={{ marginLeft: "auto", fontFamily: f.mono, fontSize: 14, color: c.flame }}>{step.label}</span> : null}
         </div>
-        <div style={{ position: "absolute", top: 48, left: 0, right: 0, bottom: 0, overflow: "hidden", fontFamily: MONO, fontSize: size, lineHeight: `${rowH}px` }}>
+        <div style={{ position: "absolute", top: 48, left: 0, right: 0, bottom: 0, overflow: "hidden", fontFamily: f.mono, fontSize: size, lineHeight: `${rowH}px` }}>
           {focusRows.length ? (
             <div style={{ position: "absolute", left: 0, right: 0, top: 12 + top * rowH, height: rows * rowH, background: alpha(c.flame, 0.08), borderLeft: `3px solid ${c.flame}` }} />
           ) : null}

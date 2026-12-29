@@ -9,6 +9,10 @@ import { chatSystemPrompt, storyboardSystemPrompt, tourBuilderSystemPrompt } fro
 import { outlineSystemPrompt, sceneSystemPrompt } from "./prompts-scenes.js";
 import { createTourBuilderTools } from "./tools.js";
 import { checkOutline, sceneGoal } from "../../../shared/storyboard.js";
+import { STYLE_IDS, checkStyleRequest, styleBrief } from "../../../shared/styles.js";
+import { chooseStyle, styleFromLook } from "./choose-style.js";
+import { directFilm } from "./director.js";
+import { PROMPT_MAX } from "../../../shared/treatment.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 export const GOAL_MAX = 500;
@@ -25,6 +29,39 @@ const STOP_SENTENCE = {
   stuck: "The agent kept sending answers that failed the checks, so the run was stopped early.",
 };
 const clip = (text, length) => String(text ?? "").slice(0, length);
+const DIRECTOR_SAFE = /^(?:(?:us|global|eu|apac)\.)?(?:amazon|qwen|mistral|zai|deepseek|moonshotai|moonshot|minimax|nvidia|google|meta)\./;
+
+/** The director's run: one plan of a film from the creator's words, kept as a pending suggestion for the creator to read before anything is made. */
+async function finishDirect({ client, job, report, bedrock, run, modelId, brief, maxSeconds, styleRequest, styleTokens }) {
+  await report(15, "Planning the film and designing its look");
+  const result = await directFilm({ converse: bedrock, modelId, prompt: brief, maxSeconds, styleRequest });
+  // One of the built-in styles when the creator chose it; otherwise the look the director designed (colours, type, backdrop), checked and clamped.
+  const style = !result.ok ? null : styleRequest && STYLE_IDS.includes(styleRequest.id) ? { id: styleRequest.id, chosen_by: "creator" } : styleFromLook(result.treatment.look, { chosenBy: styleRequest?.id === "custom" ? "creator" : "auto", direction: styleRequest?.direction ?? "" });
+  const inputTokens = result.inputTokens + styleTokens.inputTokens;
+  const outputTokens = result.outputTokens + styleTokens.outputTokens;
+  let suggestions = 0;
+  if (result.ok) {
+    must(await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target: "scene", title: clip(result.treatment.title, 120), proposal: { kind: "treatment", title: result.treatment.title, scenes: result.treatment.scenes, ...(style ? { style } : {}) } }), "save the plan");
+    suggestions = 1;
+  }
+  const error = result.ok ? null : clip(`The director's plan did not pass the checks after ${result.attempts} tries: ${result.problems[0] ?? ""}`, 500);
+  must(
+    await client.from("agent_runs").update({ status: result.ok ? "succeeded" : "stopped", stop_reason: result.ok ? "finished" : "stuck", step_count: result.attempts, input_tokens: inputTokens, output_tokens: outputTokens, cost_estimate: Number((result.cost + estimateCost(modelId, styleTokens.inputTokens, styleTokens.outputTokens)).toFixed(5)), summary: result.ok ? clip(result.treatment.title, 200) : null, error, finished_at: new Date().toISOString() }).eq("id", run.id),
+    "finish the run",
+  );
+  return { run_id: run.id, suggestions, stop_reason: result.ok ? "finished" : "stuck", steps: result.attempts, input_tokens: inputTokens, output_tokens: outputTokens, note: error };
+}
+
+// The start of the repository's README, for the helper that chooses a style. Missing or unreadable is fine: it then chooses from the brief.
+async function readmeOf(client, storage, snapshotId) {
+  try {
+    const rows = must(await client.from("snapshot_files").select("path").eq("snapshot_id", snapshotId).in("path", ["README.md", "readme.md", "README.rst", "README.txt", "README"]).limit(1), "find the README");
+    if (!rows.length) return "";
+    return (await storage.get(`snapshots/${snapshotId}/${rows[0].path}`)).toString("utf8").slice(0, 1500);
+  } catch {
+    return "";
+  }
+}
 
 // The data service sits behind a firewall that refuses requests which look like attacks. Code is
 // full of such text (SQL examples, paths like /etc/passwd), and a repository can contain it on
@@ -33,15 +70,16 @@ const isBlocked = (error) => /REQUEST_BLOCKED|firewall|\bWAF\b/i.test(String(err
 const NOT_SAVED = "[This text was not saved: the data service's firewall refused it because it looks like an attack. The agent still received it.]";
 
 export async function runAgent({ client, storage, job, report, bedrock, limits = {} }) {
-  const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode, seconds: rawSeconds, outline: rawOutline, index: rawIndex } = job.input ?? {};
+  const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode, seconds: rawSeconds, outline: rawOutline, index: rawIndex, style: rawStyle } = job.input ?? {};
   // A creator may ask for a short video (the first-video walk asks for 10 seconds). Only whole seconds from 6 to 180 are used.
   const maxSeconds = Number.isInteger(rawSeconds) && rawSeconds >= 6 && rawSeconds <= 180 ? rawSeconds : null;
   if (agent !== "tour_builder") throw new UserError("That kind of agent isn't available yet.");
   // "chat" is a diagram run with a shorter brief, one diagram, and a script to say over it. "outline" and "scene" make a video scene by
   // scene: the outline says what the scenes are, then each scene is built on its own from the outline the creator confirmed.
-  const mode = ["storyboard", "chat", "outline", "scene"].includes(rawMode) ? rawMode : "diagram";
+  // "direct" plans a film from the creator's own words (no code is read): the workspace repository only gives the run a place to live.
+  const mode = ["storyboard", "chat", "outline", "scene", "direct"].includes(rawMode) ? rawMode : "diagram";
   const videoMode = mode === "storyboard" || mode === "outline" || mode === "scene";
-  const goalMax = videoMode ? STORYBOARD_GOAL_MAX : GOAL_MAX;
+  const goalMax = mode === "direct" ? PROMPT_MAX : videoMode ? STORYBOARD_GOAL_MAX : GOAL_MAX;
   const brief = typeof rawGoal === "string" ? rawGoal.trim() : "";
   if (!brief || brief.length > goalMax) throw new UserError(videoMode ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.`);
   // A scene is built from the outline the creator confirmed. The outline is checked again here: the job row is the only thing the worker trusts.
@@ -54,11 +92,15 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     sceneIndex = Number.isInteger(rawIndex) && rawIndex >= 0 && rawIndex < outline.scenes.length ? rawIndex : null;
     if (sceneIndex === null) throw new UserError("That scene isn't in the outline.");
   }
+  // The visual style, asked for when the outline is started (a style, Auto, or the creator's own words). A scene is built in the style the
+  // creator confirmed with the outline, so only the outline run chooses.
+  const styleRequest = checkStyleRequest(mode === "outline" || mode === "direct" ? rawStyle : undefined);
+  if (!styleRequest.ok) throw new UserError(styleRequest.message);
   // What the run is recorded as asking: the brief, or for a scene the brief with the outline and the scene to build.
   const goal = mode === "scene" ? sceneGoal({ brief, outline, index: sceneIndex }) : brief;
   // The database keeps at most 1000 characters of what a run was asked. A scene's whole instructions (the brief, the outline, the scene) can be
   // longer, so the run records one line saying which scene it built, and the model is sent all of `goal`.
-  const recordedGoal = mode === "scene" ? clip(`Scene ${sceneIndex + 1} of ${outline.scenes.length} (${outline.scenes[sceneIndex].layout}): ${outline.scenes[sceneIndex].purpose}`, 1000) : brief;
+  const recordedGoal = mode === "scene" ? clip(`Scene ${sceneIndex + 1} of ${outline.scenes.length} (${outline.scenes[sceneIndex].layout}): ${outline.scenes[sceneIndex].purpose}`, 1000) : clip(brief, 1000);
   if (typeof repositoryId !== "string" || !UUID.test(repositoryId)) throw new UserError("Choose one of your imported repositories.");
   if (!bedrock) throw new UserError("The Tour Builder runs in the deployed app. It isn't available on this machine.");
 
@@ -68,7 +110,10 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   const snapshot = must(await client.from("snapshots").select("id,file_count").eq("repository_id", repositoryId).eq("owner_id", job.owner_id).eq("status", "ready").order("completed_at", { ascending: false }).limit(1).maybeSingle(), "load snapshot");
   if (!snapshot) throw new UserError("That repository has no finished import yet.");
 
-  const modelId = videoMode ? STORYBOARD_MODEL_ID : MODEL_ID;
+  // The director writes with the same open model as the scene writer (the account's credits cover it); only Amazon and open models are allowed.
+  const directorModel = process.env.DIRECTOR_MODEL_ID || process.env.SCENE_CODE_MODEL_ID || STORYBOARD_MODEL_ID;
+  if (mode === "direct" && (/anthropic|claude/i.test(directorModel) || !DIRECTOR_SAFE.test(directorModel))) throw new Error(`The director refuses model ${directorModel}: it is not on the list the account's credits cover.`);
+  const modelId = mode === "direct" ? directorModel : videoMode ? STORYBOARD_MODEL_ID : MODEL_ID;
   // A video plan reads more and may need a second try, so it gets a larger allowance than a single diagram: and a stronger model, so a plan costs about 50 cents to $1.50.
   const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 36 } : mode === "outline" ? { maxTokens: OUTLINE_MAX_TOKENS, maxSteps: 24, maxFailedInARow: 8 } : mode === "scene" ? { maxTokens: SCENE_MAX_TOKENS, maxSteps: 22, maxFailedInARow: 8, stopAfterProposal: true } : {};
   const effective = { ...DEFAULT_LIMITS, ...allowance, ...limits };
@@ -81,6 +126,16 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     "create the run",
   );
 
+  // Chosen before any scene is written: Auto reads the brief and the README, and says why. It never fails the run.
+  let chosen = { style: null, inputTokens: 0, outputTokens: 0 };
+  // A film from an idea has its look designed by the director itself (see finishDirect), so nothing is chosen here.
+  if (styleRequest.request && mode !== "direct") {
+    await report(3, styleRequest.request.id === "auto" ? "Choosing the look of the video" : "Setting up the look of the video");
+    // The style is chosen by a small Amazon model: the director's own model (an open model) is not asked to answer in a fixed JSON shape here.
+    const styleModel = mode === "direct" ? process.env.STYLE_MODEL_ID || "us.amazon.nova-pro-v1:0" : modelId;
+    chosen = await chooseStyle({ converse: bedrock, modelId: styleModel, request: styleRequest.request, brief, repositoryName: `${repository.github_owner}/${repository.github_name}`, overview: await readmeOf(client, storage, snapshot.id) });
+  }
+  if (mode === "direct") return finishDirect({ client, job, report, bedrock, run, modelId, brief, maxSeconds, styleRequest: styleRequest.request, styleTokens: chosen });
   let suggestions = 0;
   let stepNumber = 0;
   const { tools } = await createTourBuilderTools({
@@ -97,7 +152,9 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     maxSeconds: mode === "storyboard" || mode === "outline" ? maxSeconds : null,
     // A short video still shows how the code fits together: one diagram scene, lit box by box.
     needDiagram: mode === "storyboard" && maxSeconds !== null,
-    onProposal: async ({ target, title, proposal }) => {
+    onProposal: async ({ target, title, proposal: made }) => {
+      // The outline carries the style it was written for, so confirming the outline gives the tour its look.
+      const proposal = chosen.style && made?.kind === "outline" ? { ...made, style: chosen.style } : made;
       const saved = await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target, title, proposal });
       // A refusal goes back to the agent as a tool error, so it can propose again in plainer words.
       if (saved.error && isBlocked(saved.error)) throw new Error("That proposal could not be saved because some of its text looks unsafe to the data service. Use plain names and labels, without code or commands in them.");
@@ -111,7 +168,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     converse: bedrock,
     model: modelId,
     system: (mode === "outline" ? outlineSystemPrompt : mode === "scene" ? sceneSystemPrompt : mode === "storyboard" ? storyboardSystemPrompt : mode === "chat" ? chatSystemPrompt : tourBuilderSystemPrompt)({ repositoryName: `${repository.github_owner}/${repository.github_name}`, fileCount: snapshot.file_count ?? 0, seconds: mode === "storyboard" || mode === "outline" ? maxSeconds : null }),
-    goal,
+    goal: chosen.style && mode === "outline" ? `${goal}\n\n${styleBrief(chosen.style)}\nChoose scene layouts and words that suit this look.` : goal,
     tools,
     limits: effective,
     // The job row is the cancel switch: the creator's cancel sets its status.
@@ -163,9 +220,9 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     status,
     stop_reason: result.stopReason,
     step_count: result.steps,
-    input_tokens: result.inputTokens,
-    output_tokens: result.outputTokens,
-    cost_estimate: estimateCost(modelId, result.inputTokens, result.outputTokens, { cacheRead: result.cacheReadTokens, cacheWrite: result.cacheWriteTokens }),
+    input_tokens: result.inputTokens + chosen.inputTokens,
+    output_tokens: result.outputTokens + chosen.outputTokens,
+    cost_estimate: estimateCost(modelId, result.inputTokens + chosen.inputTokens, result.outputTokens + chosen.outputTokens, { cacheRead: result.cacheReadTokens, cacheWrite: result.cacheWriteTokens }),
     summary: clip(result.text, 4000) || null,
     error: result.error ? clip(result.error, 500) : note,
     finished_at: new Date().toISOString(),

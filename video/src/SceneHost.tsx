@@ -4,6 +4,8 @@ import * as RemotionAll from "remotion";
 import { staticFile } from "remotion";
 import * as Kit from "./kit";
 import { SceneClock, useSceneFrame } from "./kit/clock";
+import { PaletteProvider } from "./palette";
+import type { StyleTokens } from "./palette";
 
 // The host that runs a scene a model WROTE as code (task 50). The scene arrives as compiled JavaScript (esbuild turns the TSX into a CommonJS
 // module on the server) in the composition's input props. It is treated as untrusted:
@@ -100,18 +102,20 @@ export function loadScene(js: string, { unsafe = false }: { unsafe?: boolean } =
 export type SceneImages = Record<string, { url: string; aspect: number }>;
 export type SceneImageInput = Record<string, { url?: string; file?: string; aspect: number }>;
 export type SceneProps = { images: SceneImages; data: unknown };
-export type SceneCodeInput = { js: string; images: SceneImageInput; data: unknown; frames: number; index: number; count: number; allow?: string[]; /** Tests only: run the code with the global object reachable, to prove the page policy holds. Never set by the product. */ unsafe?: boolean; /** The editor's clock: the frame to show. Without it the scene follows Remotion's own frame (the export). */ clock?: number };
+export type SceneCodeInput = { style?: StyleTokens; js: string; images: SceneImageInput; data: unknown; frames: number; index: number; count: number; allow?: string[]; /** Tests only: run the code with the global object reachable, to prove the page policy holds. Never set by the product. */ unsafe?: boolean; /** The editor's clock: the frame to show. Without it the scene follows Remotion's own frame (the export). */ clock?: number };
 
-export const SceneCodeStage: React.FC<SceneCodeInput> = ({ js, images, data, frames, index, count, allow, clock, unsafe }) => {
+export const SceneCodeStage: React.FC<SceneCodeInput> = ({ js, images, data, frames, index, count, allow, clock, unsafe, style }) => {
   applyScenePolicy(allow);
   const Scene = React.useMemo(() => loadScene(js, { unsafe }), [js, unsafe]);
   const made = React.useMemo<SceneImages>(() => Object.fromEntries(Object.entries(images ?? {}).map(([path, item]) => [path, { url: item.file ? staticFile(item.file) : (item.url ?? ""), aspect: item.aspect }])), [images]);
   return (
-    <SceneClock.Provider value={clock ?? null}>
-      <Kit.SceneInfo.Provider value={{ index, count, frames }}>
-        <Scene images={made} data={data} />
-      </Kit.SceneInfo.Provider>
-    </SceneClock.Provider>
+    <PaletteProvider style={style}>
+      <SceneClock.Provider value={clock ?? null}>
+        <Kit.SceneInfo.Provider value={{ index, count, frames }}>
+          <Scene images={made} data={data} />
+        </Kit.SceneInfo.Provider>
+      </SceneClock.Provider>
+    </PaletteProvider>
   );
 };
 

@@ -1,7 +1,7 @@
 import React from "react";
 import { AbsoluteFill } from "remotion";
 import type { TourFx } from "./types";
-import { COLORS, alpha } from "./theme";
+import { alpha } from "./theme";
 import { useColors } from "./palette";
 
 // A moving background behind every scene. Each is a pure function of the frame, so it is the same in the Player and in the render, and
@@ -24,7 +24,7 @@ function Aurora({ t }: { t: number }) {
     { color: "#6a5cff", x: 55 + 16 * wave(t, 0.13, 5), y: 40 + 18 * wave(t, 0.19, 3), size: 48, alpha: 0.12 },
   ];
   return (
-    <AbsoluteFill style={{ background: COLORS.ink }}>
+    <AbsoluteFill style={{ background: c.ink }}>
       {clouds.map((cloud, i) => (
         <AbsoluteFill key={i} style={{ background: `radial-gradient(${cloud.size}% ${cloud.size * 0.8}% at ${cloud.x}% ${cloud.y}%, ${alpha(cloud.color, cloud.alpha)}, transparent 70%)` }} />
       ))}
@@ -40,7 +40,7 @@ function Grid({ t, width, height }: { t: number; width: number; height: number }
   for (let x = -cell; x <= width + cell; x += cell) lines.push(<line key={`v${x}`} x1={x + shift} y1={0} x2={x + shift} y2={height} />);
   for (let y = -cell; y <= height + cell; y += cell) lines.push(<line key={`h${y}`} x1={0} y1={y + shift} x2={width} y2={y + shift} />);
   return (
-    <AbsoluteFill style={{ background: COLORS.ink }}>
+    <AbsoluteFill style={{ background: c.ink }}>
       <svg width={width} height={height} style={{ position: "absolute", inset: 0 }}>
         <defs>
           <radialGradient id="grid-fade" cx="50%" cy="45%" r="65%">
@@ -74,7 +74,7 @@ function Depth({ t, width, height }: { t: number; width: number; height: number 
   const a = { x: width * (0.28 + 0.06 * Math.sin(t * 0.21)), y: height * (0.34 + 0.05 * Math.cos(t * 0.17)) };
   const b = { x: width * (0.74 + 0.05 * Math.cos(t * 0.19)), y: height * (0.66 + 0.06 * Math.sin(t * 0.23)) };
   return (
-    <AbsoluteFill style={{ background: COLORS.ink }}>
+    <AbsoluteFill style={{ background: c.ink }}>
       <AbsoluteFill style={{ background: `radial-gradient(${width * 0.42}px ${height * 0.5}px at ${a.x}px ${a.y}px, ${alpha(c.ember, 0.2)}, transparent 70%)` }} />
       <AbsoluteFill style={{ background: `radial-gradient(${width * 0.36}px ${height * 0.46}px at ${b.x}px ${b.y}px, ${alpha(c.flame, 0.13)}, transparent 70%)` }} />
       <svg width={width} height={height} style={{ position: "absolute", inset: 0 }}>
@@ -101,7 +101,7 @@ function Particles({ t, width, height }: { t: number; width: number; height: num
   const rand = seeded(7);
   const dots = Array.from({ length: 46 }, () => ({ x: rand(), y: rand(), r: 1.5 + rand() * 3.5, speed: 6 + rand() * 16, phase: rand() * 6.28, hue: rand() }));
   return (
-    <AbsoluteFill style={{ background: COLORS.ink }}>
+    <AbsoluteFill style={{ background: c.ink }}>
       <AbsoluteFill style={{ background: `radial-gradient(60% 55% at 50% 40%, ${alpha(c.ember, 0.1)}, transparent 70%)` }} />
       <svg width={width} height={height} style={{ position: "absolute", inset: 0 }}>
         {dots.map((d, i) => {

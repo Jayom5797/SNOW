@@ -608,7 +608,7 @@ function Studio({ tourId, sceneKey }) {
                 repositoryId={tour.repository_id}
                 library={library}
                 layout={presenterFor(content, selected)}
-                look={{ title: tour.title ?? "", fx: content?.fx, captionStyle: content?.caption_style ?? "plain", sceneCount: scenes.length }}
+                look={{ title: tour.title ?? "", fx: content?.fx, style: content?.style, captionStyle: content?.caption_style ?? "plain", sceneCount: scenes.length }}
                 playing={playback.sceneKey === selected?.key && playback.playing}
                 onLive={setLive}
                 onTogglePlay={() => transport.current?.toggle?.()}

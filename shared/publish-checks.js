@@ -40,7 +40,7 @@ export function checkBeforePublishing({ content, pinnedSnapshotId, diagrams, rec
     if (scene.diagram_id && !diagram) {
       errors.push({ scene: name, message: `"${name}" points at a diagram that no longer exists. Choose another diagram for it.` });
     }
-    if (!scene.diagram_id && !(scene.layers ?? []).length) warnings.push({ scene: name, message: `"${name}" has no diagram, so viewers see an empty stage.` });
+    if (!scene.diagram_id && !(scene.layers ?? []).length && !scene.composition) warnings.push({ scene: name, message: `"${name}" has no diagram, so viewers see an empty stage.` });
     if (diagram) {
       if (diagram.content.nodes.length === 0) warnings.push({ scene: name, message: `The diagram of "${name}" has no nodes.` });
       else if (String(diagram.name ?? "").startsWith(SAMPLE_DIAGRAM_PREFIX)) warnings.push({ scene: name, message: `"${name}" still uses the sample diagram, which is made up and not about your code. Draw your own or choose another before you share.` });

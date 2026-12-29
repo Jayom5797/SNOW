@@ -4,6 +4,7 @@ export const APP_LINKS = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/library", label: "Library" },
   { to: "/make", label: "Make a video" },
+  { to: "/describe", label: "From an idea" },
   { to: "/tours", label: "Tours" },
   { to: "/diagrams", label: "Diagrams" },
 ];
@@ -22,5 +23,6 @@ export function pageKey(pathname) {
   if (/^\/tours\/[^/]+(\/scenes\/[^/]+)?\/?$/.test(path)) return "/tours/:id";
   if (/^\/make(\/|$)/.test(path)) return "/make";
   if (/^\/create(\/|$)/.test(path)) return "/create";
+  if (/^\/describe(\/|$)/.test(path)) return "/describe";
   return path.replace(/\/$/, "") || "/";
 }

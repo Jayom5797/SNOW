@@ -21,7 +21,7 @@ type PublishedScene = {
   presenter?: FaceLayout;
 };
 export type PublishedContent = {
-  tour: { scenes: PublishedScene[]; presenter?: FaceLayout; transition?: { type?: string; ms?: number }; caption_style?: string; fx?: Record<string, unknown> };
+  tour: { scenes: PublishedScene[]; style?: unknown; presenter?: FaceLayout; transition?: { type?: string; ms?: number }; caption_style?: string; fx?: Record<string, unknown> };
   diagrams: Record<string, { content: Diagram; snapshot_id?: string }>;
   transcripts: Record<string, TranscriptSegment[]>;
   recordings: Record<string, { duration_ms?: number; kind?: string; mime?: string }>;
@@ -68,7 +68,7 @@ export function mediaNeeds(content: PublishedContent, options: { designed?: bool
 }
 
 /** A stored designed scene as the video draws it: its code decoded from base64. A damaged one is left out, so the scene shows its simple version. */
-function designedOf(stored: PublishedScene["composition"]): DesignedScene | null {
+export function designedOf(stored: PublishedScene["composition"]): DesignedScene | null {
   if (!stored || typeof stored.js !== "string") return null;
   try {
     return { js: decodeCode(stored.js), facts: stored.facts ?? {}, pictures: stored.pictures ?? {} };
@@ -104,6 +104,7 @@ export function publishedToInput(published: { title: string; content: PublishedC
   const style = content.tour.caption_style;
   return {
     title: published.title,
+    style: content.tour.style,
     transition: transitionOf(content.tour),
     captionStyle: (style && CAPTIONS.includes(style) ? style : "plain") as CaptionStyle,
     fx: fxOf(content.tour),

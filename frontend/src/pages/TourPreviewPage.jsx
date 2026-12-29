@@ -40,6 +40,7 @@ function Preview({ tourId }) {
         files={playback.files}
         transition={playback.transition}
         captionStyle={playback.captionStyle}
+        style={playback.style}
         onSceneShown={playback.loadMedia}
         pins={feedback.pins}
         chapters={params.get("chapters") === "1"}
@@ -49,7 +50,7 @@ function Preview({ tourId }) {
       />
       ) : (
         <>
-          <VideoPreview title={playback.title} scenes={playback.scenes} transition={playback.transition} captionStyle={playback.captionStyle} startKey={params.get("scene")} />
+          <VideoPreview title={playback.title} scenes={playback.scenes} transition={playback.transition} captionStyle={playback.captionStyle} style={playback.style} startKey={params.get("scene")} />
           {aiVoiceLabel(playback.scenes) ? <p className="acct-note" data-testid="voice-label">{aiVoiceLabel(playback.scenes)}</p> : null}
           <p className="acct-note">
             <Link to={{ search: `?${interactiveSearch}` }} data-testid="open-interactive">

@@ -35,8 +35,8 @@ export default function RemotionStage({ scene, diagram, urls, segments = NO_SEGM
   );
   const pictures = useMemo(() => Object.fromEntries([...(urls ?? [])].filter(([, value]) => value.status === "ready").map(([id, value]) => [id, value.url])), [urls]);
   const base = useMemo(
-    () => resolveVideo({ title: look.title, transition: { type: "cut", ms: 0 }, captionStyle: look.captionStyle ?? "plain", fx: look.fx ?? {}, pictures, scenes: [input] }, { fps: FPS }),
-    [look.title, look.captionStyle, look.fx, pictures, input],
+    () => resolveVideo({ title: look.title, style: look.style, transition: { type: "cut", ms: 0 }, captionStyle: look.captionStyle ?? "plain", fx: look.fx ?? {}, pictures, scenes: [input] }, { fps: FPS }),
+    [look.title, look.style, look.captionStyle, look.fx, pictures, input],
   );
   // Code colours take a moment to work out, so a scene with code keeps showing its last picture until the new one is ready.
   const hasCode = Boolean(input.code?.length);
@@ -56,7 +56,7 @@ export default function RemotionStage({ scene, diagram, urls, segments = NO_SEGM
   const sceneMs = scene.recording?.duration_ms ? sceneTime(input, recordingMs) : recordingMs;
   const settled = interactive && recordingMs <= 150;
   const stage = useMemo(
-    () => ({ scene: shown.scenes[0], ms: sceneMs, editing: interactive, settled, pictures: shown.pictures, captionStyle: shown.captionStyle, fx: shown.fx, title: look.title ?? "", sceneNumber, sceneCount: look.sceneCount, face: face && faceLayout ? { layout: faceLayout, node: face } : null }),
+    () => ({ scene: shown.scenes[0], ms: sceneMs, editing: interactive, settled, pictures: shown.pictures, captionStyle: shown.captionStyle, fx: shown.fx, style: shown.style, title: look.title ?? "", sceneNumber, sceneCount: look.sceneCount, face: face && faceLayout ? { layout: faceLayout, node: face } : null }),
     [shown, sceneMs, interactive, settled, look.title, sceneNumber, look.sceneCount, face, faceLayout],
   );
   if (!shown.scenes[0]) return <p className="stage__empty" role="status">This scene has nothing to show yet.</p>;
