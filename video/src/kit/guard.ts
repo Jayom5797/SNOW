@@ -7,3 +7,10 @@ export function needNumbers(piece: string, values: Record<string, unknown>): voi
     }
   }
 }
+
+/** Text lives on the 1920 x 1080 stage. A position outside it is almost always a number meant for somewhere else (a position inside a window, a size, a fraction). */
+export function onStage(piece: string, x: number, y: number): void {
+  if (x < 0 || x > 1920 || y < 0 || y > 1080) {
+    throw new Error(`${piece}: x ${Math.round(x)}, y ${Math.round(y)} is outside the 1920 x 1080 stage. x and y are STAGE pixels (x 60 to 1860, y 60 to 1020), even for a piece placed inside a Device or over another piece.`);
+  }
+}

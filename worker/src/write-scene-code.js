@@ -138,6 +138,8 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
     cues,
   });
   if (!result.ok) {
+    // The last file the model wrote, so a layout the checker keeps refusing can be looked at (CloudWatch keeps it for the log's retention).
+    console.error(JSON.stringify({ message: "Scene code refused", sceneKey, attempts: result.attempts, problems: (result.problems ?? []).slice(0, 3), code: String(result.code ?? "").slice(0, 7000) }));
     throw Object.assign(new UserError(`${change ? "The change" : "The designed version"} didn't pass the layout checks after ${result.attempts} tries (${String(result.problems[0] ?? "").slice(0, 160)}). Your scene is unchanged.`), { retryable: true });
   }
   // The code travels and is stored as base64: the data API's firewall refuses "../" and HTML-like tags, which every scene contains.
