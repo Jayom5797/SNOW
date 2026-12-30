@@ -24,6 +24,7 @@ jobsRouter.post("/jobs", requireUser, async (request, response) => {
   if (type === "synthesize_scene") return startVoice(request, response);
   if (type === "write_scene_code") return startDesign(request, response);
   if (type === "export_video") return startExport(request, response);
+  if (type === "delete_account") return startAccountDeletion(request, response);
   if (type !== "import_repo") {
     response.status(400).json({ error: "That kind of job isn't supported." });
     return;
@@ -161,8 +162,8 @@ async function startAgent(request, response) {
   const video = mode === "storyboard" || mode === "outline" || mode === "scene";
   const goalMax = mode === "direct" ? DIRECT_PROMPT_MAX : video ? STORYBOARD_GOAL_MAX : AGENT_GOAL_MAX;
   // A storyboard may ask for a short video (the first-video walk asks for 10 seconds).
-  if (seconds !== undefined && ((mode !== "storyboard" && mode !== "outline" && mode !== "direct") || !Number.isInteger(seconds) || seconds < 6 || seconds > 180)) {
-    response.status(400).json({ error: "The length of a video is a whole number of seconds from 6 to 180." });
+  if (seconds !== undefined && ((mode !== "storyboard" && mode !== "outline" && mode !== "direct") || !Number.isInteger(seconds) || seconds < 6 || seconds > 90)) {
+    response.status(400).json({ error: "The length of a video is a whole number of seconds from 6 to 90." });
     return;
   }
   if (!AGENTS.includes(agent)) {
@@ -415,7 +416,41 @@ async function startDesign(request, response) {
   }
   response.status(202).json({ id: jobId });
 }
-// ---- Exporting a published video as an MP4 --------------------------------------------------------------------------------------------------
+// ---- Deleting the signed-in person's account -------------------------------------------------------------------------------------------------
+// The browser cannot delete a user, so the worker does it: it removes everything the person owns (rows and stored files) and then their
+// sign-in account. The request must carry the phrase the page makes the person type; the job row is made as the user, so it is theirs.
+export const DELETE_PHRASE = "DELETE MY ACCOUNT";
+async function startAccountDeletion(request, response) {
+  if (request.body?.confirm !== DELETE_PHRASE) {
+    response.status(400).json({ error: `Type ${DELETE_PHRASE} to confirm.` });
+    return;
+  }
+  const db = request.db;
+  const active = await db
+    .from("jobs")
+    .select("id", { count: "exact", head: true })
+    .eq("type", "delete_account")
+    .in("status", ["queued", "running"])
+    .gte("created_at", new Date(Date.now() - ACTIVE_WINDOW_MS).toISOString());
+  if (active.error) return sendDataError(response, active.error);
+  if ((active.count ?? 0) > 0) {
+    response.status(429).json({ error: "Your account is already being deleted. Wait for it to finish." });
+    return;
+  }
+  const created = await db.from("jobs").insert({ type: "delete_account", input: {} }).select("id").single();
+  if (created.error) return sendDataError(response, created.error);
+  const jobId = created.data.id;
+  try {
+    if (usesS3()) await putObject(`jobs/${jobId}.json`, JSON.stringify({ jobId }));
+    else runJobLocally(jobId);
+  } catch (error) {
+    console.error("Could not start the worker:", error);
+    await db.from("jobs").update({ status: "cancelled" }).eq("id", jobId);
+    response.status(502).json({ error: "The deletion couldn't be started. Try again in a moment." });
+    return;
+  }
+  response.status(202).json({ id: jobId });
+}// ---- Exporting a published video as an MP4 --------------------------------------------------------------------------------------------------
 // The exporter opens the tour's public page like a visitor and draws it frame by frame, so only a tour that is shared by link (unlisted or
 // public) and has a published version can be exported. The job row names the tour, its link name and the version; the exporter reads
 // nothing else from the request.

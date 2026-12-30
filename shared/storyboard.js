@@ -26,7 +26,7 @@ export const STORYBOARD_LIMITS = {
   maxScenes: 10,
   minSeconds: 2,
   maxSeconds: 20,
-  maxTotalSeconds: 180,
+  maxTotalSeconds: 90,
   maxDiagrams: 3,
   maxPictures: 4,
   maxCodeScenes: 3,

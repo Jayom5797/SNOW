@@ -12,7 +12,7 @@ export const FILM_LENGTHS = [
   { seconds: 20, label: "About 20 seconds" },
   { seconds: 45, label: "About 45 seconds" },
   { seconds: 75, label: "About 1 minute 15" },
-  { seconds: 105, label: "About 1 minute 45" },
+  { seconds: 90, label: "About 1 minute 30" },
 ];
 export const PROMPT_IDEAS = [
   { id: "explain", label: "Explain how something works", text: "Explain how a vaccine trains the immune system to recognise a virus, for curious teenagers." },

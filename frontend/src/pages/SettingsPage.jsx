@@ -8,6 +8,7 @@ import { describeDevice, formatDate } from "../lib/account.js";
 import { describeAuthError } from "../lib/authErrors.js";
 import { backend } from "../lib/backend.js";
 import { moodAvailable } from "../components/mood/MoodGate.jsx";
+import DeleteAccount from "../components/account/DeleteAccount.jsx";
 import { SETTING_KEY, isOn } from "../lib/moodHelp.js";
 import * as stuck from "../lib/stuck.js";
 
@@ -308,6 +309,7 @@ export default function SettingsPage() {  return (
           <HelpSection />
           <CountsSection />
           <SessionsSection />
+          <DeleteAccount />
         </div>
       )}
     </AccountLayout>

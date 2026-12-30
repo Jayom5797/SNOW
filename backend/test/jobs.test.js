@@ -60,10 +60,10 @@ describe("POST /api/jobs run_agent", () => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "a".repeat(600) });
     expect(r.body.error ?? "").not.toMatch(/1 to (500|800)/);
   });
-  it.each([0, 5, 181, 10.5, "10", null])("rejects the video length %s", async (seconds) => {
+  it.each([0, 5, 91, 181, 10.5, "10", null])("rejects the video length %s", async (seconds) => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "storyboard", repositoryId, goal: "A short video", seconds });
     expect(r.status).toBe(400);
-    expect(r.body.error).toMatch(/whole number of seconds from 6 to 180/);
+    expect(r.body.error).toMatch(/whole number of seconds from 6 to 90/);
   });
   it("rejects a video length on a run that is not a storyboard", async () => {
     const r = await request(app).post("/api/jobs").set(auth).send({ type: "run_agent", agent: "tour_builder", mode: "chat", repositoryId, goal: "How does it work?", seconds: 10 });
@@ -225,5 +225,22 @@ describe("the limit of a change request", () => {
     const { MAX_CHANGE_CHARS } = await import("../../shared/scene-code.js");
     const source = readFileSync(new URL("../src/routes/jobs.routes.js", import.meta.url), "utf8");
     expect(Number(/const MAX_CHANGE_CHARS = (\d+);/.exec(source)?.[1])).toBe(MAX_CHANGE_CHARS);
+  });
+});
+
+describe("POST /api/jobs delete_account", () => {
+  const auth = { Authorization: `Bearer ${token}` };
+  it.each([undefined, "", "delete", "DELETE MY ACCOUNT please", 1])("needs the typed phrase, not %s", async (confirm) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "delete_account", confirm });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/Type DELETE MY ACCOUNT/);
+  });
+  it("needs a signed-in user", async () => {
+    const r = await request(app).post("/api/jobs").send({ type: "delete_account", confirm: "DELETE MY ACCOUNT" });
+    expect(r.status).toBe(401);
+  });
+  it("is a kind of job (with the phrase it goes on to the database)", async () => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ type: "delete_account", confirm: "DELETE MY ACCOUNT" });
+    expect(r.body.error ?? "").not.toMatch(/isn.t supported|Type DELETE/);
   });
 });

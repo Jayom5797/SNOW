@@ -13,7 +13,7 @@
 // not in the creator's own words is not allowed (small counts and ordinals up to ten are), because nothing here has been looked up.
 import { TOUR_LIMITS } from "./tour-schema.js";
 
-export const TREATMENT_LIMITS = { minScenes: 2, maxScenes: 9, minSeconds: 4, maxSeconds: 20, maxTotalSeconds: 150, title: 70, idea: TOUR_LIMITS.planIdeaLength, minIdea: 20, narration: 420, minNarration: 8, factTitle: 60, metaphor: 200, minMetaphor: 8, signature: 200, minSignature: 8, skills: TOUR_LIMITS.maxPlanSkills, wordsPerSecond: 3.1 };
+export const TREATMENT_LIMITS = { minScenes: 2, maxScenes: 9, minSeconds: 4, maxSeconds: 20, maxTotalSeconds: 90, title: 70, idea: TOUR_LIMITS.planIdeaLength, minIdea: 20, narration: 420, minNarration: 8, factTitle: 60, metaphor: 200, minMetaphor: 8, signature: 200, minSignature: 8, skills: TOUR_LIMITS.maxPlanSkills, wordsPerSecond: 3.1 };
 export const PROMPT_MAX = 4000;
 const SKILL_ID = /^snow-[a-z0-9-]{1,60}$/;
 const DASH = /[\u2013\u2014]/;

@@ -91,3 +91,12 @@ describe("pictures of the project", () => {
     expect(check(treatment(four), opts).problems.join()).toMatch(/at most 3 scenes/);
   });
 });
+
+describe("the longest film", () => {
+  it("is a minute and a half", () => {
+    const six = Array.from({ length: 6 }, () => scene({ seconds: 16, narration: "Short line here." }));
+    expect(check(treatment(six)).problems.join()).toMatch(/add up to 96 seconds. Keep the whole film to 90 seconds/);
+    const five = Array.from({ length: 5 }, () => scene({ seconds: 18, narration: "Short line here." }));
+    expect(check(treatment(five)).ok).toBe(true);
+  });
+});

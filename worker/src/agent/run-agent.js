@@ -93,8 +93,8 @@ const NOT_SAVED = "[This text was not saved: the data service's firewall refused
 
 export async function runAgent({ client, storage, job, report, bedrock, limits = {} }) {
   const { agent, repository_id: repositoryId, goal: rawGoal, mode: rawMode, seconds: rawSeconds, outline: rawOutline, index: rawIndex, style: rawStyle } = job.input ?? {};
-  // A creator may ask for a short video (the first-video walk asks for 10 seconds). Only whole seconds from 6 to 180 are used.
-  const maxSeconds = Number.isInteger(rawSeconds) && rawSeconds >= 6 && rawSeconds <= 180 ? rawSeconds : null;
+  // A creator may ask for a short video (the first-video walk asks for 10 seconds). Only whole seconds from 6 to 90 are used.
+  const maxSeconds = Number.isInteger(rawSeconds) && rawSeconds >= 6 && rawSeconds <= 90 ? rawSeconds : null;
   if (agent !== "tour_builder") throw new UserError("That kind of agent isn't available yet.");
   // "chat" is a diagram run with a shorter brief, one diagram, and a script to say over it. "outline" and "scene" make a video scene by
   // scene: the outline says what the scenes are, then each scene is built on its own from the outline the creator confirmed.

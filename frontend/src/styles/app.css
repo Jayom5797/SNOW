@@ -729,3 +729,6 @@ main[tabindex="-1"]:focus { outline: none; }
 .app-footer nav { display: flex; flex-wrap: wrap; gap: 0 4px; }
 .app-footer a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--color-muted); text-decoration: none; }
 .app-footer a:hover { color: var(--color-core); text-decoration: underline; text-underline-offset: 3px; }
+.acct-section--danger { border-color: #ff9a7a55; }
+.auth-button--danger { background: #ffb4a0; color: #1a1210; border: 1px solid #ffb4a0; font-weight: 600; }
+.auth-button--danger:disabled { opacity: 0.5; cursor: not-allowed; }

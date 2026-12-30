@@ -47,7 +47,7 @@ export function storyboardSystemPrompt({ repositoryName, fileCount, seconds = nu
     "",
     "Check this list before every call to propose_storyboard. Each item is something the tool refuses, and every refusal costs a retry:",
     "- Scene seconds are whole numbers from 2 to 20. Count the narration words of each scene: at most three words for each second of that scene. If a scene has more words, give it more seconds, or cut words.",
-    "- Add up the seconds of all scenes. They must stay within the total length you were asked for, or 180 seconds if none was given.",
+    "- Add up the seconds of all scenes. They must stay within the total length you were asked for, or 90 seconds if none was given.",
     "- A result scene has 1 or 2 lines and a result card with 1 to 6 rows. A steps scene has 1 or 2 lines and 2 to 8 steps. A stats scene has 1 or 2 lines and 1 to 4 stats. At most 4 of these three kinds in all. Each figure is at most 12 characters, a row or step label at most 40, a step detail at most 80, a card note at most 120.",
     "- A title scene is first and has 1 or 2 lines. An end scene is last and has 1 to 3 lines. A statement scene has 1 to 4 lines. A diagram scene has exactly 1 line and a diagram with 2 to 12 boxes. A picture scene has 1 or 2 lines. A code scene has exactly 1 line. No more than 3 diagram scenes, 3 code scenes and 4 picture scenes, and 3 to 10 scenes in all.",
     "- The first line of every scene is at most 70 characters, every other line at most 120. Count them.",

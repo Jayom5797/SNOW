@@ -1,0 +1,3 @@
+-- A job type for deleting a person's account: the worker removes everything they own (rows and stored files) and then the sign-in account.
+alter table public.jobs drop constraint jobs_type_check;
+alter table public.jobs add constraint jobs_type_check check (type in ('import_repo', 'transcribe_scene', 'run_agent', 'check_changes', 'synthesize_scene', 'export_video', 'write_scene_code', 'delete_account'));
