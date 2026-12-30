@@ -74,7 +74,7 @@ export class WorkerStack extends Stack {
     const worker = new lambda.Function(this, "Worker", {
       code: lambda.Code.fromAsset(path.join(import.meta.dirname, "../../worker/dist")),
       handler: "lambda.handler",
-      runtime: lambda.Runtime.NODEJS_22_X,
+      runtime: lambda.Runtime.NODEJS_24_X,
       architecture: lambda.Architecture.ARM_64,
       memorySize: 1536,
       timeout: Duration.minutes(15),

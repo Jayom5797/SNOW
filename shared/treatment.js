@@ -1,6 +1,11 @@
 // The treatment of a film made from a written idea (no repository): what the director plans before any scene is written.
 //
-//   { title, scenes: [ { seconds, idea, narration, facts, skills } ] }
+//   { title, principal, scenes: [ { seconds, idea, metaphor, signature, narration, facts, skills } ] }
+//
+// `principal` is the ONE direction skill whose visual language the whole film speaks (its materials, its way of moving); it comes first in every
+// scene's skills, followed by at most two others for that scene. `metaphor` is the thing the scene is a PICTURE of (a lantern, a boat crossing a
+// bay), and `signature` is the one move the viewer remembers, taken from the principal skill. They are what stops a film from being a row of
+// labelled boxes.
 //
 // The number of scenes is the director's choice, from what the creator wrote and how long it should be. `idea` is what the viewer SEES and in
 // what order (for the scene writer, not for the screen). `narration` is what the narrator says. `facts` is everything the scene may show: the
@@ -8,7 +13,7 @@
 // not in the creator's own words is not allowed (small counts and ordinals up to ten are), because nothing here has been looked up.
 import { TOUR_LIMITS } from "./tour-schema.js";
 
-export const TREATMENT_LIMITS = { minScenes: 2, maxScenes: 9, minSeconds: 4, maxSeconds: 20, maxTotalSeconds: 150, title: 70, idea: TOUR_LIMITS.planIdeaLength, minIdea: 20, narration: 420, minNarration: 8, factTitle: 60, skills: TOUR_LIMITS.maxPlanSkills, wordsPerSecond: 3.1 };
+export const TREATMENT_LIMITS = { minScenes: 2, maxScenes: 9, minSeconds: 4, maxSeconds: 20, maxTotalSeconds: 150, title: 70, idea: TOUR_LIMITS.planIdeaLength, minIdea: 20, narration: 420, minNarration: 8, factTitle: 60, metaphor: 200, minMetaphor: 8, signature: 200, minSignature: 8, skills: TOUR_LIMITS.maxPlanSkills, wordsPerSecond: 3.1 };
 export const PROMPT_MAX = 4000;
 const SKILL_ID = /^snow-[a-z0-9-]{1,60}$/;
 const DASH = /[\u2013\u2014]/;
@@ -38,7 +43,7 @@ function allowedNumber(number, promptNumbers) {
  * @param {string[]|null} [options.skillIds]  the ids in the skill index (null: only the shape of an id is checked)
  * @returns {{ok: true, treatment: object} | {ok: false, problems: string[]}}
  */
-export function checkTreatment(input, { prompt, maxSeconds = null, skillIds = null } = {}) {
+export function checkTreatment(input, { prompt, maxSeconds = null, skillIds = null, pictures = null } = {}) {
   const L = TREATMENT_LIMITS;
   const problems = [];
   const title = clean(input?.title);
@@ -47,7 +52,11 @@ export function checkTreatment(input, { prompt, maxSeconds = null, skillIds = nu
   if (source.length < L.minScenes || source.length > L.maxScenes) problems.push(`Give ${L.minScenes} to ${L.maxScenes} scenes, as many as the material needs (there are ${source.length}).`);
   const promptNumbers = new Set(digitsIn(prompt));
   const known = skillIds ? new Set(skillIds) : null;
+  const principal = clean(input?.principal);
+  if (known && !principal) problems.push(`Name the "principal" skill: the one direction whose visual language the whole film speaks.`);
+  if (principal && (!SKILL_ID.test(principal) || (known && !known.has(principal)))) problems.push(`principal: "${principal.slice(0, 60)}" is not a skill in the list.`)
   const scenes = [];
+  const usedPictures = new Set();
   let total = 0;
   source.slice(0, L.maxScenes).forEach((scene, index) => {
     const where = `scene ${index + 1}`;
@@ -62,6 +71,18 @@ export function checkTreatment(input, { prompt, maxSeconds = null, skillIds = nu
       const most = Math.floor(seconds * L.wordsPerSecond);
       if (words > most) problems.push(`${where}: the narration has ${words} words but ${seconds} seconds fits about ${most}. Cut it to ${most} words or give the scene more seconds.`);
     }
+    const metaphor = clean(scene?.metaphor);
+    if (metaphor.length < L.minMetaphor || metaphor.length > L.metaphor) problems.push(`${where}: metaphor must be ${L.minMetaphor} to ${L.metaphor} characters: the object or place this scene is a picture of (for example "a lantern swinging over a dark bay"), not a diagram (it has ${metaphor.length}).`);
+    const signature = clean(scene?.signature);
+    if (signature.length < L.minSignature || signature.length > L.signature) problems.push(`${where}: signature must be ${L.minSignature} to ${L.signature} characters: the one move the viewer remembers, taken from the principal skill (it has ${signature.length}).`);
+    // A picture of the project itself, only from the repository's own list, each once, at most three in a film.
+    const picture = typeof scene?.picture === "string" ? scene.picture.trim() : "";
+    if (picture) {
+      if (!pictures || !pictures.includes(picture)) problems.push(`${where}: picture "${picture.slice(0, 80)}" is not one of the repository's pictures. Use a path from the list, or leave "picture" out.`);
+      else if (usedPictures.has(picture)) problems.push(`${where}: the picture "${picture.slice(0, 80)}" is already used in another scene.`);
+      usedPictures.add(picture);
+      if (usedPictures.size > 3) problems.push(`${where}: at most 3 scenes may show a repository picture.`);
+    }
     const facts = scene?.facts;
     if (!facts || typeof facts !== "object" || Array.isArray(facts)) problems.push(`${where}: facts must be an object holding everything the scene may show, with a "title".`);
     else {
@@ -69,24 +90,25 @@ export function checkTreatment(input, { prompt, maxSeconds = null, skillIds = nu
       if (!factTitle || factTitle.length > L.factTitle) problems.push(`${where}: facts.title must be 1 to ${L.factTitle} characters.`);
       if (JSON.stringify(facts).length > 3500) problems.push(`${where}: the facts are too long (at most 3500 characters). Keep to what the scene shows.`);
     }
-    const skills = Array.isArray(scene?.skills) ? [...new Set(scene.skills.map(String))] : [];
+    const extra = Array.isArray(scene?.skills) ? scene.skills.map(String) : [];
+    const skills = [...new Set([...(principal ? [principal] : []), ...extra])].slice(0, L.skills);
     if (skills.length < 1 || skills.length > L.skills) problems.push(`${where}: choose 1 to ${L.skills} skills from the list.`);
     for (const id of skills) if (!SKILL_ID.test(id) || (known && !known.has(id))) problems.push(`${where}: "${String(id).slice(0, 60)}" is not a skill in the list.`);
     // Words and figures that will be shown or spoken.
-    const shown = [narration, ...leaves(facts)];
+    const shown = [narration, metaphor, signature, ...leaves(facts)];
     if (shown.some((text) => DASH.test(text))) problems.push(`${where}: do not use long dashes in the narration or the facts. Use a comma, a colon or a full stop.`);
     if (shown.some((text) => PLACEHOLDER.test(text))) problems.push(`${where}: no placeholder words (TBD, N/A, lorem, coming soon).`);
     const invented = [...new Set(shown.flatMap(digitsIn))].filter((number) => !allowedNumber(number, promptNumbers));
     if (invented.length) problems.push(`${where}: these figures are not in the creator's words: ${invented.slice(0, 6).join(", ")}. Use only figures the creator wrote; otherwise describe the idea without a number.`);
     if (Number.isFinite(seconds)) total += seconds;
-    scenes.push({ seconds, idea, narration, facts: facts && typeof facts === "object" && !Array.isArray(facts) ? facts : {}, skills });
+    scenes.push({ seconds, idea, metaphor, signature, ...(picture ? { picture } : {}), narration, facts: facts && typeof facts === "object" && !Array.isArray(facts) ? facts : {}, skills });
   });
   const limit = Math.min(L.maxTotalSeconds, maxSeconds ?? L.maxTotalSeconds);
   if (total > limit) problems.push(`The scenes add up to ${total} seconds. Keep the whole film to ${limit} seconds or less.`);
   // The film's own look, designed by the director (optional; the worker clamps every value, see styleFromLook).
   const look = input?.look && typeof input.look === "object" && !Array.isArray(input.look) && JSON.stringify(input.look).length <= 3500 ? input.look : null;
   if (problems.length) return { ok: false, problems };
-  return { ok: true, treatment: { title, scenes, ...(look ? { look } : {}) } };
+  return { ok: true, treatment: { title, ...(principal ? { principal } : {}), scenes, ...(look ? { look } : {}) } };
 }
 
 /** The tour scenes of a treatment: each carries its plan and its narration as notes, and plays for its length. Pure; the page puts them in a draft. */
@@ -100,6 +122,6 @@ export function treatmentToScenes(treatment) {
     highlights: [],
     layers: [],
     duration_ms: Math.min(Math.max(Math.round(scene.seconds) * 1000, TOUR_LIMITS.minSilentMs), TOUR_LIMITS.maxSceneMs),
-    plan: { idea: scene.idea, skills: scene.skills, facts: scene.facts },
+    plan: { idea: scene.idea, skills: scene.skills, facts: scene.facts, ...(scene.metaphor ? { metaphor: scene.metaphor } : {}), ...(scene.signature ? { signature: scene.signature } : {}), ...(scene.picture ? { picture: { path: scene.picture } } : {}) },
   }));
 }

@@ -57,7 +57,9 @@ export function resolveScene(scene: InputScene): VideoScene {
     }
     cursor = Math.max(cursor, cut.end_ms);
   }
-  const durationMs = Math.max(at, 1);
+  // A scene written as code is timed for the length the director gave it (its entrances are spread over it), so a voice that is shorter than that
+  // plays at the start and the scene still runs to its length; cutting it to the voice would stop it half way through its own animation.
+  const durationMs = scene.composition && scene.durationMs ? Math.max(at, scene.durationMs, 1) : Math.max(at, 1);
   const heard = (ms: number) => heardAt(ms, from, cuts);
   const highlights: Highlight[] = scene.highlights.map((h) => ({ ...h, at_ms: heard(h.at_ms) }));
   const layers: Layer[] = scene.layers.map((layer) => ({

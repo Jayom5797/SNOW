@@ -4,6 +4,7 @@
 // repository, and file contents are only ever returned as data.
 import { must } from "../data.js";
 import { buildOverview } from "./overview.js";
+import { repairOutline } from "../../../shared/outline-repair.js";
 import { LAYOUTS, LOOKS, OUTLINE_LIMITS, STORYBOARD_LIMITS, checkNarration, checkOutline, checkScene, checkStoryboard, missingNumbers, outlinePictureProblems, quotedStrings, shortenScene } from "../../../shared/storyboard.js";
 import { LAYER_CARD_LIMITS } from "../../../shared/tour-schema.js";
 import { focusAfterDocstring } from "../../../shared/code-focus.js";
@@ -247,6 +248,9 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
     // The helper can see the project: which pictures the repository has, and what one of them looks like.
     let viewed = 0;
     let listedImages = false;
+    // The two rules that ask for a figures scene and a diagram scene are asked once: a brief for a trailer may not want them, and a model that is told twice does not change.
+    let figureWarned = false;
+    let diagramWarned = false;
     const looked = new Set();
     const imageRows = () => fileRows.filter((row) => row.language === "image");
     // The figures the repository states about itself, read from its documents once. The outline uses them to plan a scene that shows them.
@@ -410,7 +414,10 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         // An outline written from the brief alone says only what the brief said. It has to come from the repository: something must have
         // been read first (the README, a results file, the code), so the scenes can point at real files and real pictures.
         if (corpus.length < 400) throw new Error("Read the repository before you propose: call get_overview, then read_file_range on the README and on any results or docs file, and call list_images if the brief wants pictures. Then propose again.");
-        const checked = checkOutline(input, { maxSeconds });
+        // The mechanical mistakes (too many scenes or pictures, a hint left out, a picture never looked at) are mended here and said out loud, so a
+        // model that keeps resending the same fault still gives the creator an outline. What a scene is about is still the model's to fix.
+        const repaired = repairOutline(input, { maxSeconds, images: imageRows().map((row) => row.path), looked, readme: [...files.keys()].find((path) => /^readme(\.\w+)?$/i.test(path)) ?? null });
+        const checked = checkOutline(repaired.outline, { maxSeconds });
         const problems = checked.ok ? [] : [...checked.problems];
         // A repository that has pictures must have been looked through before the plan: a scene about a sample or a scan needs one of them.
         if (imageRows().length > 0 && !listedImages) throw new Error(`This repository has ${imageRows().length} picture(s). Call list_images first, look at the ones that fit with view_image, then propose again with "picture" on every scene that shows a sample, a screenshot or a scan.`);
@@ -433,7 +440,8 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         // A repository that states figures should have a scene that shows them, not an outline of pictures and diagrams only.
         if (checked.ok && !checked.outline.scenes.some((scene) => ["result", "stats", "steps"].includes(scene.layout))) {
           const found = await scanFigures();
-          if (countFigures(found) >= 3) {
+          if (countFigures(found) >= 3 && !figureWarned) {
+            figureWarned = true;
             const sample = found.slice(0, 3).map((item) => `${item.figures[0]} (${item.path} line ${item.line})`).join(", ");
             problems.push(`the repository states figures (${sample}) but no scene shows them. Add a "stats" scene (two to four headline figures) or a "result" scene, with "hints" naming the file that has them.`);
           }
@@ -442,7 +450,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         // (a research app's brief talks about results), so the rule is the helper's. Not for a repository of documents and pictures.
         if (checked.ok && !checked.outline.scenes.some((scene) => scene.layout === "diagram")) {
           const codeFiles = fileRows.filter((row) => row.support_level === "deep" || row.support_level === "symbols").length;
-          if (codeFiles >= 3) problems.push(`the repository has ${codeFiles} code files but no scene is a "diagram". Make one middle scene a "diagram" that shows how its main parts connect (3 to 6 boxes in the order the work happens), with "hints" naming the files that define them.`);
+          if (codeFiles >= 3 && !diagramWarned) problems.push(`the repository has ${codeFiles} code files but no scene is a "diagram". Make one middle scene a "diagram" that shows how its main parts connect (3 to 6 boxes in the order the work happens), with "hints" naming the files that define them.`);
         }
         // The helper's own rule (the creator may change this later): open with a title scene and close with an end scene.
         if (checked.ok) {
@@ -469,7 +477,7 @@ export async function createTourBuilderTools({ client, storage, snapshotId, onPr
         // What the brief asked for and the repository cannot support (no per-image prediction, no dashboard picture), said to the creator.
         const leftOut = typeof input.left_out === "string" ? input.left_out.replace(/\s+/g, " ").trim().slice(0, 300) : "";
         await onProposal({ target: "scene", title: checked.outline.title.slice(0, 120), proposal: { kind: "outline", ...checked.outline, ...(leftOut ? { left_out: leftOut } : {}) } });
-        return `Saved the outline "${checked.outline.title}" for the creator to review (${checked.outline.scenes.length} scenes).`;
+        return `Saved the outline "${checked.outline.title}" for the creator to review (${checked.outline.scenes.length} scenes).${repaired.notes.length ? ` Adjusted for the checks: ${repaired.notes.join("; ")}.` : ""}`;
       },
     };
     // One scene, with its words. It is told which scene to build (see sceneGoal), so it can read only what that scene needs.

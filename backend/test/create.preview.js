@@ -14,6 +14,7 @@ import { randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
 import { fromIni } from "@aws-sdk/credential-providers";
+import { publishFilm } from "./lib/publish-film.js";
 
 const [site, backendUrl, outArg] = process.argv.slice(2);
 if (!site?.startsWith("https://") || !backendUrl?.startsWith("https://")) throw new Error("Usage: node test/create.preview.js <https site url> <https backend url> [output folder]");
@@ -263,6 +264,12 @@ check("It plans a diagram and a picture, result or figures scene", kinds.has("di
   if (process.env.DESIGN === "1" && designedCount > 0) {
     const frames = await page.locator('[data-testid="sandboxed-scene"] iframe[title="The designed scene"]').count().catch(() => 0);
     say(`   designed scenes visited: sandbox frames seen on the last scene: ${frames}`);
+  }
+  // 6. With PUBLISH=1: publish the video, wait for its MP4, and keep the file and the share link (the test account cannot be signed into, so this is how the film is seen).
+  if (process.env.PUBLISH === "1") {
+    const tourId = tourUrl.split("/tours/").pop().split(/[?#/]/)[0];
+    const published = await publishFilm({ page, site, tourId, out, say, check, name: "github-film" });
+    say(`SHARE LINK: ${published.link}`);
   }
   check("No script errors in the browser", consoleErrors.length === 0, consoleErrors.slice(0, 3).join(" | ").slice(0, 300));
 } catch (error) {

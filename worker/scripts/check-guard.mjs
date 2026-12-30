@@ -1,0 +1,13 @@
+import { readFileSync } from "node:fs";
+import { join, resolve, dirname } from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { createRequire } from "node:module";
+const root = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
+const { bundle } = createRequire(join(root, "package.json"))("@remotion/bundler");
+const { checkScene } = await import(pathToFileURL(resolve(root, "exporter", "src", "check-scene.mjs")).href);
+const serveUrl = await bundle({ entryPoint: join(root, "video", "src", "entry.ts"), publicDir: join(root, "video", "public") });
+const code = `import React from "react";
+import { Stage, Words, Prop, cell } from "../../../src/kit";
+export const Scene = ({ data }) => { const spot = { at: cell(5, 1) }; return (<Stage><Words text="Take the light" x={spot.at} y={300} w={900} size={96} /><Prop name="lantern" x={900} y={600} /></Stage>); };`;
+const result = await checkScene({ code, facts: {}, images: {}, keep: [], frames: 150, serveUrl });
+console.log(result.ok, result.stage, result.problems);

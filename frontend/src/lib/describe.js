@@ -44,6 +44,10 @@ export function planFromProposal(proposal) {
     narration: String(scene?.narration ?? ""),
     facts: scene?.facts && typeof scene.facts === "object" && !Array.isArray(scene.facts) ? scene.facts : { title: "" },
     skills: Array.isArray(scene?.skills) ? scene.skills.map(String) : [],
+    // What the scene is a picture of, its one memorable move, and the repository picture it shows: all three reach the scene writer through the tour's plan.
+    ...(typeof scene?.metaphor === "string" && scene.metaphor ? { metaphor: scene.metaphor } : {}),
+    ...(typeof scene?.signature === "string" && scene.signature ? { signature: scene.signature } : {}),
+    ...(typeof scene?.picture === "string" && scene.picture ? { picture: scene.picture } : {}),
   }));
   return { title: String(proposal?.title ?? ""), scenes, ...(proposal?.style ? { style: proposal.style } : {}) };
 }

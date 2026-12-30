@@ -1,9 +1,9 @@
-# The exporter: Node 22 on Debian bookworm, run on Lambda through the Lambda runtime client.
+# The exporter: Node 24 on Debian bookworm, run on Lambda through the Lambda runtime client.
 # Why not the Amazon Linux base image: Remotion's renderer needs glibc 2.35 or newer and Amazon Linux 2023 has 2.34 (checked in the
 # built image: "GLIBC_2.35 not found"). Debian bookworm has 2.36.
 # Build context: the repository root (see .dockerignore). The video package re-uses shared/ and frontend/src/lib by relative paths,
 # so the same folder layout is kept under /opt.
-FROM node:22-bookworm-slim
+FROM node:24-bookworm-slim
 # Chrome Headless Shell's libraries (from Remotion's Docker guide), the tools the Lambda runtime client is built with, and a static
 # ffmpeg for the fallback that draws the public page (EXPORT_ENGINE=auto).
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -39,6 +39,7 @@ RUN cd /opt/video \
   && chmod -R a+rX /opt/bundle
 # The scene checker (src/check-scene.mjs) imports ../../shared/scene-code.js, which from /var/task/src is /var/shared. It is a plain ES module.
 COPY shared/scene-code.js /var/shared/scene-code.js
+COPY shared/props.js /var/shared/props.js
 RUN echo '{"type":"module"}' > /var/shared/package.json
 COPY exporter/src ${LAMBDA_TASK_ROOT}/src
 # Lambda runs the function as an unprivileged user with only /tmp writable.

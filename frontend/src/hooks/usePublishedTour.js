@@ -83,7 +83,7 @@ export default function usePublishedTour(slug) {
         camera: scene.camera ?? null,
         code: scene.code ?? null,
       composition: scene.composition ?? null,
-        durationMs: scene.recording ? null : (scene.duration_ms ?? null),
+        durationMs: scene.recording && !scene.composition ? null : (scene.duration_ms ?? null),
         recordingMs: scene.recording?.duration_ms ?? null,
       voice: scene.voice ?? null,
         segments: scene.recording ? (content.transcripts[scene.recording.id] ?? []) : [],

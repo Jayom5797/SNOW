@@ -80,3 +80,15 @@ describe("remembering and reading a film", () => {
     expect(statesOfDraft(content, 3)).toEqual(["ready", "waiting", "waiting"]);
   });
 });
+
+describe("a plan keeps what makes the film a picture", () => {
+  const proposal = { title: "Film", scenes: [{ seconds: 8, idea: "A lantern over a bay at night.", narration: "Light the way.", facts: { title: "Light" }, skills: ["snow-paper-lantern"], metaphor: "a lantern swinging over a dark bay", signature: "the beam sweeps across the boat", picture: "docs/shot.png" }, { seconds: 6, idea: "Plain scene.", narration: "Plain.", facts: { title: "Plain" }, skills: [] }] };
+  it("carries the metaphor, the signature move and the picture into the plan and the tour's scenes", () => {
+    const plan = planFromProposal(proposal);
+    expect(plan.scenes[0]).toMatchObject({ metaphor: "a lantern swinging over a dark bay", signature: "the beam sweeps across the boat", picture: "docs/shot.png" });
+    expect(plan.scenes[1].metaphor).toBeUndefined();
+    const scenes = contentOf(plan).scenes;
+    expect(scenes[0].plan).toMatchObject({ metaphor: "a lantern swinging over a dark bay", signature: "the beam sweeps across the boat", picture: { path: "docs/shot.png" } });
+    expect(scenes[1].plan.picture).toBeUndefined();
+  });
+});

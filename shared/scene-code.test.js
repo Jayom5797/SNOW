@@ -171,7 +171,7 @@ describe("layoutProblems on a cinema stage", () => {
   });
   it("still refuses text past the edge of the stage", () => {
     const off = { ...story, items: [...story.items, text({ text: "Off", x: 1800, y: 500, w: 200 })] };
-    expect(layoutProblems(off).join(" ")).toMatch(/past the right edge of the 1800 x 968 area/);
+    expect(layoutProblems(off).join(" ")).toMatch(/past the right edge of the 1872 x 1032 area/);
   });
   it("flags two nodes on top of each other and text over a node it does not belong to", () => {
     const stacked = { ...story, blocks: [node(1, 700, 420), node(2, 720, 430), node(3, 1200, 420), node(4, 1600, 420)] };
@@ -184,7 +184,7 @@ describe("layoutProblems on a cinema stage", () => {
     expect(layoutProblems(photo)).toEqual([]);
   });
   it("flags a scene bunched in one corner and one with no hero", () => {
-    const bunched = { mode: "cinema", items: [text({ text: "Title", x: 100, y: 100, w: 400, h: 100, font: 96 })], blocks: [node(1, 120, 260)] };
+    const bunched = { mode: "cinema", items: [text({ text: "Title", x: 100, y: 100, w: 300, h: 100, font: 96 }), text({ text: "Small line", x: 120, y: 230, w: 200, h: 40 })], blocks: [] };
     expect(layoutProblems(bunched).join(" ")).toMatch(/bunched/);
     const plain = { mode: "cinema", items: [text({ x: 300, y: 300 }), text({ text: "Other", x: 1500, y: 800 })], blocks: [] };
     expect(layoutProblems(plain).join(" ")).toMatch(/Nothing leads the eye/);

@@ -68,7 +68,7 @@ describe("the outline run", () => {
     expect(suggestion.proposal.scenes).toHaveLength(4);
     expect(suggestion.proposal.scenes[1].hints).toEqual(["README.md"]);
   });
-  it("sends back an outline with a picture or a file that is not in the repository, and says which", async () => {
+  it("mends a picture that is not in the repository, and sends back a file that is not, and says which", async () => {
     const w = world(outlineJob());
     const wrong = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 1 ? { ...scene, picture: { path: "data/missing.png" }, hints: ["docs/nothing.md"] } : scene)) };
     const bedrock = scripted([READ, ask(["propose_outline", wrong]), ask(["propose_outline", OUTLINE]), say("ok")]);
@@ -76,7 +76,6 @@ describe("the outline run", () => {
     expect(result.suggestions).toBe(1);
     const [first] = w.data.tables.agent_steps.filter((step) => step.tool === "propose_outline");
     expect(first.is_error).toBe(true);
-    expect(first.output).toMatch(/"data\/missing.png" is not a picture in this repository/);
     expect(first.output).toMatch(/"docs\/nothing.md" is not a file in this repository/);
   });
   it("sends back a plan with too few scenes, and a second outline is refused", async () => {
@@ -92,7 +91,11 @@ describe("the outline run", () => {
     const w = world(outlineJob({ seconds: 10 }));
     const bedrock = scripted([READ, ask(["propose_outline", OUTLINE]), say("ok")]);
     await run(w, bedrock);
-    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/add up to 20 seconds. Keep the whole video to 10/);
+    const answer = w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output;
+    expect(answer).toMatch(/Saved the outline/);
+    expect(answer).toMatch(/shortened the scenes to fit 10 seconds/);
+    const stored = w.data.tables.agent_suggestions[0].proposal.scenes;
+    expect(stored.reduce((sum, scene) => sum + scene.seconds, 0)).toBeLessThanOrEqual(10);
     expect(bedrock.requests[0].system[0].text).toContain("about 10 seconds long");
   });
 });
@@ -110,11 +113,12 @@ describe("an outline has to come from the repository", () => {
     const w = world(outlineJob());
     expect((await run(w, scripted([ask(["propose_outline", OUTLINE]), READ, ask(["propose_outline", OUTLINE]), say("ok")]))).suggestions).toBe(1);
   });
-  it("needs a result, stats or steps scene to say where its figures are", async () => {
+  it("sends a result, stats or steps scene to the README when it says where its figures are nowhere, and says so", async () => {
     const w = world(outlineJob());
-    const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "result", seconds: scene.seconds, purpose: scene.purpose } : scene)) };
+    const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "result" ? { layout: "result", seconds: scene.seconds, purpose: "Show how sure the module is about one case." } : scene)) };
     await run(w, scripted([READ, ask(["propose_outline", bare]), say("ok")]));
-    expect(steps(w)[0].output).toMatch(/scene 2: a result scene needs "hints"/);
+    expect(steps(w)[0].output).toMatch(/Saved the outline.*told scene 2 to read README.md/s);
+    expect(w.data.tables.agent_suggestions[0].proposal.scenes[1].hints).toEqual(["README.md"]);
   });
   it("is refused until the repository's pictures have been listed, and says so", async () => {
     const w = world(outlineJob());
@@ -145,16 +149,17 @@ describe("an outline has to come from the repository", () => {
     const w = world(outlineJob());
     expect((await run(w, scripted([READ, ask(["propose_outline", OUTLINE]), say("ok")]))).suggestions).toBe(1);
   });
-  it("needs a code scene to name the file that holds its code", async () => {
+  it("makes a code scene that names no file a statement, and says so", async () => {
     const w = world(outlineJob());
     const loose = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "code", seconds: scene.seconds, purpose: "Highlight a key function or rule from the code." } : scene)) };
     await run(w, scripted([READ, ask(["propose_outline", loose]), say("ok")]));
-    expect(steps(w)[0].output).toMatch(/scene 3: a code scene needs "hints": the one file that holds the code/);
-  });  it("needs a picture scene to name its picture", async () => {
+    expect(steps(w)[0].output).toMatch(/made scene 3 a statement \(no file for its code\)/);
+  });
+  it("makes a picture scene that names no picture a statement, and says so", async () => {
     const w = world(outlineJob());
     const bare = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene) => (scene.layout === "code" ? { layout: "picture", seconds: scene.seconds, purpose: scene.purpose } : scene)) };
     await run(w, scripted([READ, ask(["propose_outline", bare]), say("ok")]));
-    expect(steps(w)[0].output).toMatch(/scene 3: a picture scene needs "picture"/);
+    expect(steps(w)[0].output).toMatch(/made scene 3 a statement \(it has no picture\)/);
   });
 });
 
@@ -358,10 +363,11 @@ describe("an outline says what it left out", () => {
 });
 
 describe("an outline picks pictures by looking at them", () => {
-  it("is sent back when it names a picture it has not looked at", async () => {
+  it("does not keep a picture it has not looked at", async () => {
     const w = world({ goal: BRIEF, mode: "outline" });
     const result = await run(w, scripted([READ_ONLY, ask(["propose_outline", OUTLINE]), ask(["view_image", { path: "data/glioma.png" }]), ask(["propose_outline", OUTLINE]), say("ok")]));
-    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/scene 2: you have not looked at "data\/glioma.png"/);
+    // The picture is taken off the scene (it was never looked at), so the scene that talks about a scan is sent back for it.
+    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/picture/);
     expect(result.suggestions).toBe(1);
   });
 });
@@ -377,20 +383,20 @@ describe("a diagram scene whose outline names a picture", () => {
     expect(result.suggestions).toBeGreaterThanOrEqual(0);
   });
 });describe("an outline does not show one picture twice", () => {
-  it("is sent back when two scenes use the same picture", async () => {
+  it("takes a picture off the second scene that uses it, and says so", async () => {
     const w = world({ goal: BRIEF, mode: "outline" });
     const twice = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 2 ? { ...scene, picture: { path: "data/glioma.png" } } : scene)) };
     const result = await run(w, scripted([READ, ask(["propose_outline", twice]), ask(["propose_outline", OUTLINE]), say("ok")]));
-    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/scene 3 uses the same picture as scene 2/);
+    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/took the picture off scene 3 \(it was already used\)/);
     expect(result.suggestions).toBe(1);
   });
 });
 describe("an outline opens with a title and closes with an end scene", () => {
-  it("is sent back when the last scene is a statement", async () => {
+  it("makes the last scene the end card when it is a statement, and says so", async () => {
     const w = world({ goal: BRIEF, mode: "outline" });
     const bad = { ...OUTLINE, scenes: OUTLINE.scenes.map((scene, i) => (i === 3 ? { ...scene, layout: "statement" } : scene)) };
     const result = await run(w, scripted([READ, ask(["propose_outline", bad]), ask(["propose_outline", OUTLINE]), say("ok")]));
-    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/scene 4 must use the layout "end"/);
+    expect(w.data.tables.agent_steps.find((step) => step.tool === "propose_outline").output).toMatch(/made scene 4 the end card/);
     expect(result.suggestions).toBe(1);
   });
 });

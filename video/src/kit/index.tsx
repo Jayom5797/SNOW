@@ -8,6 +8,7 @@ import { useLayoutProbe } from "./probe";
 import { SceneClock, useSceneFrame } from "./clock";
 export { SceneClock, useSceneFrame };
 export * from "./cinema";
+export * from "./illustration";
 
 // The design kit a scene is written with. A scene is a Remotion component that composes these pieces on a 1920 x 1080 stage, so the
 // look (palette, type, frame, motion) stays the product's own and the model only decides WHAT goes WHERE and WHEN. Every piece is a

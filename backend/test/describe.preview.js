@@ -14,6 +14,7 @@ import { createRequire } from "node:module";
 const { PNG } = createRequire(resolve("..", "exporter", "package.json"))("pngjs");
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
 import { fromIni } from "@aws-sdk/credential-providers";
+import { publishFilm } from "./lib/publish-film.js";
 const [site, backendUrl, outArg] = process.argv.slice(2);
 if (!site?.startsWith("https://") || !backendUrl?.startsWith("https://")) throw new Error("Usage: node test/describe.preview.js <https site url> <https backend url> [output folder]");
 if (new URL(site).hostname === "snow.amplify.app" && process.env.ALLOW_PRODUCTION !== "1") throw new Error("Refusing to run against production. Set ALLOW_PRODUCTION=1 to do it there.");
@@ -51,6 +52,15 @@ try {
   if (created.error) throw new Error(`createUser: ${created.error.message}`);
   userId = (created.data.user ?? created.data).id;
   const context = await browser.newContext({ viewport: { width: 1600, height: 1000 } });
+// The start guide card can sit over controls such as Publish; it has its own test (onboarding.local.js).
+// (A scene's sandboxed frame may not read localStorage, so the call is allowed to fail.)
+await context.addInitScript(() => {
+  try {
+    window.localStorage.setItem("snow.onboarding", JSON.stringify({ status: "dismissed", index: 0, offered: true }));
+  } catch {
+    /* sandboxed frame */
+  }
+});
   page = await context.newPage();
   const consoleErrors = [];
   page.on("pageerror", (error) => consoleErrors.push(error.message));
@@ -69,12 +79,22 @@ try {
   await page.waitForURL("**/dashboard");
   await leaveGuide();
   check("A new account with no repository reaches the dashboard", true);
+  // Optional: a repository. REPO=https://github.com/owner/name imports it first, and the film is based on it.
+  const repo = process.env.REPO ?? "";
+  const repoName = repo.replace(/^https:\/\/github\.com\//, "");
+  if (repo) {
+    await page.getByLabel("GitHub repository address").fill(repo);
+    await page.getByRole("button", { name: "Import repository" }).click();
+    await page.getByText(new RegExp(`Imported ${repoName.replace("/", "\\/")}: \\d+ files`)).waitFor({ timeout: 900000 });
+    check("The repository is imported", true, repoName);
+  }
   // 2. The idea.
   await page.goto(`${site}/describe`);
   await leaveGuide();
   const form = page.getByTestId("describe-form");
   await form.waitFor({ timeout: 60000 });
   await form.getByLabel("What is the film about?").fill(prompt);
+  if (repo) await page.getByTestId("describe-repository").selectOption({ label: repoName });
   if (seconds) await form.getByLabel("How long should it be?").selectOption({ value: String(seconds) });
   await shot("01-idea");
   await page.getByTestId("describe-start").click();
@@ -138,6 +158,14 @@ try {
     const share = lit / (picture.data.length / 4);
     check("The film draws something while it plays (not a black stage)", share > 0.01, `${(share * 100).toFixed(1)} percent of the picture is lit`);
   } else check("The film draws something while it plays (not a black stage)", false, "no picture of the player");
+  // 5a. With VOICES=1, on the film page itself: an AI voice for every scene (Amazon Polly, a fraction of a cent a scene).
+  if (process.env.VOICES === "1") {
+    await page.getByRole("radio", { name: /An AI voice/ }).check({ timeout: 90000 });
+    await page.getByRole("button", { name: /Make the voice for/ }).click({ timeout: 30000 });
+    const voiced = await page.getByText(/Done\. Play the preview to hear it|Every scene has a voice/).first().waitFor({ timeout: 8 * 60 * 1000 }).then(() => true).catch(() => false);
+    check("Every scene gets an AI voice (Amazon Polly)", voiced);
+    await shot("05-voices", { fullPage: true });
+  }
   // 5. The editor shows the first scene drawn by the film's own code.
   const tourHref = await page.getByTestId("film-open").getAttribute("href").catch(() => null);
   check("The Edit button opens the editor", Boolean(tourHref));
@@ -151,41 +179,10 @@ try {
     check("The editor draws a designed scene (the sandbox is on the page)", sandbox > 0, `${sandbox} frames`);
   }
   // 6. AI voices for the scenes, then publishing the film and getting its MP4 (VOICES=1, which costs a little for Polly and for the render).
-  if (process.env.VOICES === "1" && tourHref) {
+  if (process.env.PUBLISH !== "0" && tourHref) {
     const tourId = tourHref.split("/").pop();
-    const wasOnFilmPage = page.url().includes("/describe/");
-    if (!wasOnFilmPage) await page.goBack().catch(() => {});
-    await page.getByRole("radio", { name: /An AI voice/ }).check({ timeout: 60000 });
-    const makeVoices = page.getByRole("button", { name: /Make the voice for/ });
-    await makeVoices.click({ timeout: 30000 });
-    const voiced = await page.getByText(/Done\. Play the preview to hear it|Every scene has a voice/).first().waitFor({ timeout: 8 * 60 * 1000 }).then(() => true).catch(() => false);
-    check("Every scene gets an AI voice (Amazon Polly)", voiced);
-    await shot("05-voices", { fullPage: true });
-    // Publish from the editor and wait for the video file the share link plays.
-    await page.goto(`${site}/tours/${tourId}?panel=publish`);
-    const publish = page.getByRole("button", { name: /^Publish version/ });
-    await publish.click({ timeout: 90000 });
-    const link = page.locator('a[href*="/t/"]').first();
-    await link.waitFor({ timeout: 90000 });
-    const slug = (await link.getAttribute("href")).split("/t/").pop().split(/[?#]/)[0];
-    check("The film is published and has a share link", /^[0-9a-f]{12}$/.test(slug), slug);
-    let videoUrl = null;
-    const until = Date.now() + 12 * 60 * 1000;
-    while (Date.now() < until && !videoUrl) {
-      const answer = await page.request.get(`${site}/api/public/tours/${slug}/video`).catch(() => null);
-      if (answer?.ok()) videoUrl = (await answer.json().catch(() => null))?.url ?? null;
-      if (!videoUrl) await new Promise((done) => setTimeout(done, 10000));
-    }
-    check("The share link has a video file (the exporter drew the film)", Boolean(videoUrl), videoUrl ? "ready" : "no file after 12 minutes");
-    if (videoUrl) {
-      const head = await page.request.fetch(videoUrl, { method: "GET", headers: { Range: "bytes=0-1023" } });
-      const total = Number((head.headers()["content-range"] ?? "").split("/").pop()) || Number(head.headers()["content-length"] ?? 0);
-      check("The video is a real MP4 of a sensible size", (head.headers()["content-type"] ?? "").includes("video/mp4") && total > 100 * 1024, `${(head.headers()["content-type"] ?? "?")}, ${Math.round(total / 1024)} KB`);
-      await page.goto(`${site}/t/${slug}`);
-      await page.waitForTimeout(6000);
-      await shot("06-share-page");
-      check("The share page plays the video", (await page.locator("video").count()) > 0);
-    }
+    const published = await publishFilm({ page, site, tourId, out, say, check, name: "idea-film" });
+    say(`SHARE LINK: ${published.link}`);
   }
   check("The pages raised no browser errors", consoleErrors.length === 0, consoleErrors.slice(0, 2).join(" | ").slice(0, 300));
 } catch (error) {

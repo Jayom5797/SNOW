@@ -50,7 +50,7 @@ export function skillIndex(roots = skillRoots()) {
 
 /** The index as lines for the director's prompt: id, title, family and the one-line direction, cut short. */
 export function skillMenu(list = skillIndex(), { limit = 420 } = {}) {
-  return list.slice(0, limit).map((skill) => `${skill.id} | ${skill.title} | ${skill.family} | ${skill.direction.replace(/\s+/g, " ").slice(0, 90)}`).join("\n");
+  return list.slice(0, limit).map((skill) => `${skill.id} | ${skill.title} | ${skill.family} | ${skill.direction.replace(/\s+/g, " ").slice(0, 130)}`).join("\n");
 }
 
 // Sentences that talk about colours, type, or how the answer must be shaped are the host's business, not a skill's.
@@ -77,6 +77,33 @@ export function cleanSkill(markdown) {
   return out.length > MAX_CHARS ? `${out.slice(0, MAX_CHARS).replace(/\s+\S*$/, "")}...` : out;
 }
 
+// What a skill really says is two or three sentences: how things are drawn and the one move that makes the scene. Around them sits text every
+// skill shares (how to time a beat, how to answer, what to do when evidence is missing). The scene writer is told the first and none of the second.
+const KEEP_BLOCK = /art direction|signature action|composition|material|motion|camera|light/i;
+const GUARD_SENTENCE = /separate approved implementation|native pass|use the requested visual treatment only|use this action once on the relevant|if the subject or required evidence is absent|never generate a measurement|keep source text and captions|treat sound as|post-production|keep narration clear|preserve the existing/i;
+
+/** The craft of a skill: its art direction, signature action and composition, in the skill's own words, without the shared boilerplate. */
+export function craftOf(markdown) {
+  const text = String(markdown ?? "").replace(/^---[\s\S]*?\n---\s*\n/, "").replace(/```[\s\S]*?```/g, "").replace(/~~~[\s\S]*?~~~/g, "");
+  const parts = [];
+  let label = "";
+  let keep = false;
+  for (const raw of text.split(/\r?\n/)) {
+    const heading = /^#{2,3}\s+(.*)$/.exec(raw);
+    const bold = /^\*\*([^*]+)\*\*\s*$/.exec(raw.trim());
+    if (heading || bold) {
+      label = (heading ? heading[1] : bold[1]).trim();
+      keep = KEEP_BLOCK.test(label) && !/reduced motion|missing capability|output|review|apply|implement|decide|deliver|direct the beat|direct one beat/i.test(label);
+      continue;
+    }
+    if (!keep || !raw.trim() || /^\|/.test(raw) || /^\d+\.\s/.test(raw.trim())) continue;
+    const sentences = raw.replace(/\*\*/g, "").split(/(?<=[.!?])\s+/).filter((sentence) => !OWN_BUSINESS.test(sentence) && !GUARD_SENTENCE.test(sentence));
+    if (sentences.length) parts.push(`${/art direction/i.test(label) ? "" : `${label}: `}${sentences.join(" ").trim()}`);
+  }
+  const out = parts.join("\n");
+  return out.length > 900 ? `${out.slice(0, 900).replace(/\s+\S*$/, "")}...` : out;
+}
+
 /** The cleaned direction of one skill, or "" when the id is not in the index (an id the model invented, or one that tries to climb out of the folder). */
 export function skillText(id, list = skillIndex()) {
   if (!ID.test(String(id))) return "";
@@ -94,9 +121,17 @@ export function skillsBrief(ids, { list = skillIndex(), max = 3, scope = "motion
   const parts = [];
   for (const id of [...new Set(ids ?? [])].slice(0, max)) {
     const skill = list.find((item) => item.id === id);
-    const text = skill ? skillText(id, list) : "";
-    if (text) parts.push(`Direction "${skill.title}":\n${text}`);
+    const text = skill ? (scope === "scene" ? craftOfFile(skill) : skillText(id, list)) : "";
+    if (text) parts.push(scope === "scene" ? `${parts.length === 0 ? "The film's visual language" : "Also for this scene"}: "${skill.title}" (${skill.family}).\n${skill.direction && !text.includes(skill.direction.replace(/\s+/g, " ").trim().slice(0, 40)) ? `In one line: ${skill.direction.replace(/\s+/g, " ").trim()}\n` : ""}${text}` : `Direction "${skill.title}":\n${text}`);
   }
-  const rule = scope === "scene" ? "Visual direction to follow: composition, motion AND how the background looks. The film's own colours and type come from useColors() and useFonts(); do not invent a palette." : "Visual direction to follow (composition and motion only: the style's own colours and type are drawn for you):";
+  const rule = scope === "scene" ? "Visual language to follow. It decides what the scene is made of (which props, which backdrop, which material), how it moves, and where the camera is. It is not a mood: carry it out with the Prop, Backdrop, Material, Draw and camera pieces. The film's own colours and type come from useColors() and useFonts(); do not invent a palette." : "Visual direction to follow (composition and motion only: the style's own colours and type are drawn for you):";
   return parts.length ? `${rule}\n\n${parts.join("\n\n")}` : "";
+}
+
+function craftOfFile(skill) {
+  try {
+    return craftOf(readFileSync(skill.file, "utf8"));
+  } catch {
+    return "";
+  }
 }

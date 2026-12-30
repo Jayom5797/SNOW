@@ -1,0 +1,62 @@
+# (Trust fixed 2026-12-30: the token's subject carries the numeric repository ids, see infra/lib/ci-stack.ts.)
+# Deploys the SNOW worker stacks from GitHub's own runners (which have Docker), so no Docker is needed on a developer's PC.
+# Run it by hand: Actions > Deploy workers > Run workflow. Production only runs from the `main` branch.
+# Set up once (docs/deploy-from-github.md): repository variables AWS_DEPLOY_ROLE_ARN and SNOW_INPUTS_BUCKET, the RoleArn and InputsBucket outputs of the
+# SnowCi stack, and the skill packs uploaded to that bucket as skills.tgz.
+name: Deploy workers
+on:
+  # Editing this file on utsav deploys preview once, so the workflow can be tested without a click.
+  push:
+    branches: [utsav]
+    paths: [.github/workflows/deploy-workers.yml]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Which worker stack to deploy
+        type: choice
+        options: [preview, production]
+        default: preview
+permissions:
+  id-token: write
+  contents: read
+concurrency:
+  group: deploy-workers-${{ inputs.environment || 'preview' }}
+  cancel-in-progress: false
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Production is deployed from main only
+        if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
+        run: |
+          echo "Production is deployed from the main branch. Pick main in 'Use workflow from'."
+          exit 1
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: |
+          npm ci
+          npm ci --prefix worker
+          npm ci --prefix infra
+      - name: Sign in to AWS (OIDC, no stored key)
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Fetch the skill packs (not in git)
+        run: |
+          aws s3 cp "s3://${{ vars.SNOW_INPUTS_BUCKET }}/skills.tgz" skills.tgz
+          tar -xzf skills.tgz
+          test -f resources/SNOW-Skills/SNOW/styles.json
+          test -f resources/Snow-Styles/Snow/catalog.json
+      - name: Deploy
+        working-directory: infra
+        env:
+          BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
+        run: |
+          STACK=SnowWorker$(echo "${{ inputs.environment || 'preview' }}" | sed 's/^./\U&/')
+          npx cdk deploy "$STACK" --require-approval never --progress events

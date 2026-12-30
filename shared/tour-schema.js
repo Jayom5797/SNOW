@@ -489,7 +489,16 @@ function checkComposition(value, path, errors) {
 const SKILL_ID = /^snow-[a-z0-9-]{1,60}$/;
 function checkPlan(value, path, errors) {
   if (!isObject(value)) return errors.push({ path, message: "A scene plan must be an object like { idea, skills, facts }." });
-  checkKeys(value, ["idea", "skills", "facts"], path, errors);
+  checkKeys(value, ["idea", "skills", "facts", "metaphor", "signature", "picture"], path, errors);
+  if (value.picture !== undefined) {
+    if (!isObject(value.picture)) errors.push({ path: `${path}.picture`, message: "The picture of a scene plan must be an object like { path, asset }." });
+    else {
+      checkKeys(value.picture, ["path", "asset"], `${path}.picture`, errors);
+      if (typeof value.picture.path !== "string" || !value.picture.path || value.picture.path.length > 1024) errors.push({ path: `${path}.picture.path`, message: "The picture path must be 1 to 1024 characters." });
+      if (value.picture.asset !== undefined && (typeof value.picture.asset !== "string" || !UUID.test(value.picture.asset))) errors.push({ path: `${path}.picture.asset`, message: "The picture asset must be an id." });
+    }
+  }
+  for (const key of ["metaphor", "signature"]) if (value[key] !== undefined && (typeof value[key] !== "string" || value[key].trim().length < 3 || value[key].length > 240)) errors.push({ path: `${path}.${key}`, message: `The ${key} must be 3 to 240 characters.` });
   if (typeof value.idea !== "string" || value.idea.trim().length < 8 || value.idea.length > TOUR_LIMITS.planIdeaLength) errors.push({ path: `${path}.idea`, message: `The idea must be 8 to ${TOUR_LIMITS.planIdeaLength} characters.` });
   if (value.skills !== undefined && (!Array.isArray(value.skills) || value.skills.length > TOUR_LIMITS.maxPlanSkills || value.skills.some((id) => typeof id !== "string" || !SKILL_ID.test(id)))) errors.push({ path: `${path}.skills`, message: `The skills must be a list of at most ${TOUR_LIMITS.maxPlanSkills} skill names.` });
   if (!isObject(value.facts)) errors.push({ path: `${path}.facts`, message: "The facts of a scene plan must be an object." });

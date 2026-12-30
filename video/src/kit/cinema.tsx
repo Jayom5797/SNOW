@@ -5,6 +5,7 @@ import { useColors, useFonts, useStyleTokens } from "../palette";
 import { StyleBackdrop } from "../StyleBackdrop";
 import { useLayoutProbe } from "./probe";
 import { useSceneFrame } from "./clock";
+import { needNumbers } from "./guard";
 
 // The CINEMA part of the design kit. The first part of the kit (Screen, Split, Stack, Panel, Bars) lays a scene out like a page. These pieces
 // put things on a 1920 x 1080 STAGE by position and make them MOVE: a camera that pushes and pans, layers that slide at different speeds,
@@ -144,6 +145,7 @@ export const Icon: React.FC<{ name: string; size?: number; tone?: Tone; style?: 
  * after that. `sub` is a small second line. Keep the ring at least 120 and the name short (under 18 characters).
  */
 export const Node: React.FC<{ x: number; y: number; label?: string; sub?: string; icon?: string; size?: number; tone?: Tone; at?: number; style?: Style }> = ({ x, y, label, sub, icon = "cube", size = 140, tone = "accent", at = 0, style }) => {
+  needNumbers("Node", { x, y });
   const frame = useSceneFrame();
   const { fps } = useVideoConfig();
   const color = useTone()(tone);
@@ -329,6 +331,7 @@ function keepOnStage(left: number, w: number): number {
  * when it is spoken. `size` in px, `tone` for a coloured line, `align` left, center or right.
  */
 export const Words: React.FC<{ text: string; x: number; y: number; w: number; size?: number; at?: number; per?: number; times?: number[]; tone?: Tone | "text"; align?: "left" | "center" | "right"; weight?: number; mono?: boolean; style?: Style }> = ({ text, x, y, w, size = 96, at = 0, per = 0.12, times, tone = "text", align = "center", weight, mono = false, style }) => {
+  needNumbers("Words", { x, y, w });
   const frame = useSceneFrame();
   const { fps } = useVideoConfig();
   const c = useColors();
@@ -354,6 +357,7 @@ export const Words: React.FC<{ text: string; x: number; y: number; w: number; si
 
 /** One line of small text for a label, a caption or a name: mono. y is its middle; x is where it aligns (centre by default, left edge for "left", right edge for "right"). */
 export const Label: React.FC<{ text: string; x: number; y: number; at?: number; tone?: Tone | "text"; size?: number; w?: number; align?: "left" | "center" | "right" }> = ({ text, x, y, at = 0, tone = "muted", size = 24, w = 700, align = "center" }) => {
+  needNumbers("Label", { x, y });
   const t = useProgress(at, 0.6);
   const c = useColors();
   const f = useFonts();

@@ -90,7 +90,7 @@ export function publishedToInput(published: { title: string; content: PublishedC
       camera: scene.camera ?? null,
       trim: scene.trim ?? null,
       cuts: scene.cuts ?? null,
-      durationMs: recording ? null : (scene.duration_ms ?? null),
+      durationMs: recording && !scene.composition ? null : (scene.duration_ms ?? null),
       recordingMs: recording ? (recording.duration_ms ?? content.recordings[recording.id]?.duration_ms ?? null) : null,
       voiceUrl: recording ? (urls.voice[recording.id] ?? null) : null,
       segments: recording ? (content.transcripts[recording.id] ?? []) : [],

@@ -25,7 +25,21 @@ console.log(`${list.length} skills in the index.`);
 const started = Date.now();
 const chosen = await chooseStyle({ converse, modelId: "us.amazon.nova-pro-v1:0", request: { id: "auto" }, brief: prompt, repositoryName: "this film" });
 console.log("Style:", chosen.style);
-const result = await directFilm({ converse, modelId, prompt, maxSeconds: seconds, style: chosen.style, list });
+// REPO=owner/name makes the director work from that public repository the way the product does: README and file list as evidence, its pictures offered.
+let evidence = "";
+let evidenceText = "";
+let pictures = null;
+if (process.env.REPO) {
+  const tree = await (await fetch(`https://api.github.com/repos/${process.env.REPO}/git/trees/HEAD?recursive=1`)).json();
+  const readme = (await (await fetch(`https://raw.githubusercontent.com/${process.env.REPO}/HEAD/README.md`)).text()).slice(0, 6000);
+  const paths = tree.tree.filter((item) => item.type === "blob").map((item) => item.path);
+  pictures = paths.filter((path) => /\.(png|jpe?g|gif|webp)$/i.test(path)).slice(0, 15);
+  const code = paths.filter((path) => !pictures.includes(path) && path.split("/").length <= 3).slice(0, 70);
+  evidence = `Repository: ${process.env.REPO}\n${readme}\nFiles:\n${code.join("\n")}\nPictures in the repository: ${pictures.join(", ")}`;
+  evidenceText = `${readme}\n${code.join("\n")}`;
+  console.log(`Evidence: README ${readme.length} characters, ${code.length} files, ${pictures.length} pictures.`);
+}
+const result = await directFilm({ converse, modelId, prompt, maxSeconds: seconds, style: chosen.style, list, evidence, evidenceText, pictures });
 const outDir = join(root, "video", "spike", "runs", "try-director");
 mkdirSync(outDir, { recursive: true });
 writeFileSync(join(outDir, "plan.json"), JSON.stringify({ prompt, seconds, style: chosen.style, ...result }, null, 2));
@@ -33,6 +47,6 @@ console.log(`${result.ok ? "OK" : "FAILED"} after ${result.attempts} attempt(s),
 if (!result.ok) console.log(result.problems);
 else {
   console.log(`Title: ${result.treatment.title}  (${result.treatment.scenes.length} scenes, ${result.treatment.scenes.reduce((sum, scene) => sum + scene.seconds, 0)} s)`);
-  result.treatment.scenes.forEach((scene, i) => console.log(`\n${i + 1}. [${scene.seconds}s] ${scene.facts.title}\n   idea: ${scene.idea}\n   says: ${scene.narration}\n   skills: ${scene.skills.join(", ")}`));
+  result.treatment.scenes.forEach((scene, i) => console.log(`\n${i + 1}. [${scene.seconds}s] ${scene.facts.title}\n   idea: ${scene.idea}\n   says: ${scene.narration}\n   skills: ${scene.skills.join(", ")}\n   picture: ${scene.picture ?? "none"}`));
 }
 process.exit(result.ok ? 0 : 1);

@@ -12,7 +12,7 @@ const RemotionView = lazy(() => import("./RemotionView.jsx"));
  * turns them into the video package's input. The presenter's camera picture and the pointer and pen are drawn too. Not drawn here:
  * the interactive code inspector, which only the classic player has.
  */
-export default function VideoPreview({ title, scenes, transition, captionStyle, style = null, startKey = null, autoPlay = false, resolveImage = playableRecording }) {
+export default function VideoPreview({ title, scenes, transition, captionStyle, style = null, startKey = null, autoPlay = false, posterSeconds = null, resolveImage = playableRecording }) {
   // A scene written as code (a designed scene) is drawn by its own code in a sandboxed frame, here as in the export. Its pictures reach the
   // frame as data addresses, because the frame has no network and no way to fetch the site's files.
   const designed = useMemo(() => scenes.map((scene) => (scene.composition ? decodeDesigned(scene.composition) : null)), [scenes]);
@@ -63,7 +63,7 @@ export default function VideoPreview({ title, scenes, transition, captionStyle, 
   return (
     <div data-testid="video-preview">
       <Suspense fallback={<p role="status">Loading the video player...</p>}>
-        <RemotionView input={input} startIndex={Math.max(0, scenes.findIndex((scene) => scene.key === startKey))} autoPlay={autoPlay} />
+        <RemotionView input={input} startIndex={Math.max(0, scenes.findIndex((scene) => scene.key === startKey))} autoPlay={autoPlay} posterSeconds={posterSeconds} />
       </Suspense>
     </div>
   );

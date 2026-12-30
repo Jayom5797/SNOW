@@ -2,7 +2,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { cleanSkill, skillIndex, skillMenu, skillRoots, skillText, skillsBrief } from "../src/skills.js";
+import { cleanSkill, craftOf, skillIndex, skillMenu, skillRoots, skillText, skillsBrief } from "../src/skills.js";
 
 const SAMPLE = `---
 name: snow-demo
@@ -86,5 +86,26 @@ describe("the index", () => {
 describe("skillRoots", () => {
   it("prefers SKILLS_DIR, and is null when nothing exists", () => {
     expect(skillRoots({ SKILLS_DIR: dir, LAMBDA_TASK_ROOT: dir })).toEqual({ skills: join(dir, "snow-skills"), styles: join(dir, "snow-styles") });
+  });
+});
+
+describe("craftOf", () => {
+  const STYLE = `---\nname: snow-x\n---\n# X\n## Decide whether the shot fits\nRead the approved scene, its source references and its duration. Prefer statement.\n**Signature action**  \nRaise the lantern slowly over the bay. Use this action once on the relevant spoken phrase.\n**Composition**  \nUse a dark open field and one dominant shape. A custom material requires separate approved implementation.\n## Direct the beat\n| Time | Direction |\n|---|---|\n| 0 | Retain one anchor |\n## Implement in Snow\nMerge {"backdrop": "aurora"} into tour fx.\n`;
+  it("keeps the signature action and the composition, and none of the shared boilerplate", () => {
+    const out = craftOf(STYLE);
+    expect(out).toContain("Signature action: Raise the lantern slowly over the bay.");
+    expect(out).toContain("Composition: Use a dark open field and one dominant shape.");
+    expect(out).not.toMatch(/approved scene|spoken phrase|separate approved|Retain one anchor|backdrop/);
+  });
+  it("keeps the art direction of the other pack without its colours and its timing section", () => {
+    const out = craftOf(SAMPLE);
+    expect(out).toContain("Raise service tiles on parallel axes.");
+    expect(out).not.toMatch(/#EFE9DE|Inter Tight|Establish the subject|tour defaults/);
+  });
+  it("heads the brief of a scene with the film's visual language", () => {
+    const brief = skillsBrief(["snow-demo"], { list: skillIndex(roots), scope: "scene" });
+    expect(brief).toContain(`The film's visual language: "Demo"`);
+    expect(brief).toContain("Raise service tiles");
+    expect(brief).toMatch(/Prop, Backdrop, Material/);
   });
 });

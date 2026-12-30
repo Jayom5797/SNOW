@@ -7,11 +7,13 @@
 // Models guess pixel positions and cannot see their own result, so most of what goes wrong is layout. Measuring the real boxes and quoting
 // them back ("the text 'Glioma' is 40 px past the bottom") fixes that without a second model looking at a picture.
 
+import { BACKDROP_KINDS, MATERIAL_KINDS, PROP_NAMES } from "./props.js";
+
 export const STAGE = { width: 1920, height: 1080 };
 /** The area scene content may use (the Screen piece lays its children out inside it). */
 export const SAFE = { x: 110, y: 100, w: 1700, h: 884 };
 /** The area a CINEMA scene may use (the Stage piece fills the whole picture, so the margin is only what keeps text off the very edge). */
-export const CINEMA_SAFE = { x: 60, y: 56, w: 1800, h: 968 };
+export const CINEMA_SAFE = { x: 24, y: 24, w: 1872, h: 1032 };
 export const MIN_TEXT_PX = 17;
 export const MAX_CODE_CHARS = 30000;
 /** The longest "change this scene" request a creator may send, in characters (the API keeps its own copy of this number). */
@@ -67,6 +69,17 @@ export function codeProblems(code, { allowedNumbers = new Set(), keep = [], maxS
   if (/[\u2013\u2014]/.test(withoutKept)) problems.push("Do not use long dashes in the text. Use a comma, a colon or a full stop.");
   const late = [...code.matchAll(/\b(?:at|gap|over)=\{\s*(\d+(?:\.\d+)?)\s*\}/g)].filter((match) => (match[0].startsWith("gap") ? Number(match[1]) > 1 : Number(match[1]) >= maxSeconds)).map((match) => match[0]);
   if (late.length) problems.push(`These times are in SECONDS: ${late.join(", ")}. Everything must be on screen well before the end of the scene; a gap between rows is at most 1 second.`);
+  // cell(col, row) returns a PAIR [x, y]. Handed whole to x or y, the text or prop lands off the top of the picture and the layout error never says why.
+  const pairs = [...code.matchAll(/\b(?:const|let)\s+([A-Za-z_]\w*)\s*=\s*cell\s*\(/g)].map((match) => match[1]);
+  const wholePair = [...code.matchAll(/\b(x|y|cx|cy)=\{\s*(cell\s*\([^)]*\)(?!\s*\[)|[A-Za-z_]\w*(?=\s*\}))/g)].filter((match) => match[2].startsWith("cell") || pairs.includes(match[2]));
+  if (wholePair.length) problems.push(`${wholePair[0][1]}={${wholePair[0][2].replace(/\s+/g, " ")}} passes a whole [x, y] pair. cell(col, row) returns a pair: write const [cx, cy] = cell(5, 1) and use x={cx} y={cy}, or x={cell(5, 1)[0]} y={cell(5, 1)[1]}. Only from, to and similar point props take the pair.`);
+  // The illustration pieces take a name: a name the kit does not know would draw a stand-in cube, so say so before anything is drawn.
+  for (const [tag, attribute, names] of [["Prop", "name", PROP_NAMES], ["Backdrop", "kind", BACKDROP_KINDS], ["Material", "kind", MATERIAL_KINDS]]) {
+    for (const match of code.matchAll(new RegExp(`<${tag}\\b[^>]*?\\b${attribute}=(?:"([^"]*)"|\\{"([^"]*)"\\})`, "g"))) {
+      const given = match[1] ?? match[2];
+      if (!names.includes(given)) problems.push(`<${tag} ${attribute}="${given}"> does not exist. The ${tag === "Prop" ? "props" : tag === "Backdrop" ? "backdrops" : "materials"} are: ${names.join(", ")}.`);
+    }
+  }
   if (code.length > MAX_CODE_CHARS) problems.push(`The file is too long (at most ${MAX_CODE_CHARS.toLocaleString("en-US")} characters).`);
   // Figures typed into text: a string or JSX text that holds a number which is not in the facts. Style values are not text: a string that
   // follows a CSS property name (width: "100%"), a colour or a transform is skipped, and so is the "03 / 08" label of a film.
@@ -76,6 +89,8 @@ export function codeProblems(code, { allowedNumbers = new Set(), keep = [], maxS
   const typed = new Set();
   for (const match of code.matchAll(/(["'`])((?:\\.|(?!\1).)*?)\1|>([^<>{}]+)</g)) {
     const text = match[2] ?? match[3] ?? "";
+    // A picture is looked up by its path (images["docs/shot-01.png"]); the digits in a file name are not figures.
+    if (match[2] !== undefined && /\bimages\s*\[\s*$/.test(code.slice(Math.max(0, match.index - 14), match.index))) continue;
     if (match[2] !== undefined && (CSS_PROPERTY.test(code.slice(Math.max(0, match.index - 40), match.index)) || SVG_ATTRIBUTE.test(code.slice(Math.max(0, match.index - 20), match.index)))) continue;
     // Between a `>` and a `<` there can be code, not text: a comparison (`t > 2.6 && <Piece />`), a condition, an arrow function.
     if (match[3] !== undefined && /[?=;&|]|=>/.test(text)) continue;
@@ -151,15 +166,26 @@ export function layoutProblems(report, { settledAt = true } = {}) {
     for (let j = i + 1; j < shownBlocks.length; j += 1) {
       const a = shownBlocks[i];
       const b = shownBlocks[j];
+      if (a.kind === "prop" || b.kind === "prop") continue;
       const shared = hit(a, b);
       if (shared > 0.06 * Math.min(area(a), area(b))) problems.push(`A ${a.kind} (${where(a)}) overlaps a ${b.kind} (${where(b)}). Move one of them.`);
+    }
+  }
+  // A prop must not sit on a headline, and must not be mostly off the picture (a little bleed at an edge is a good frame, a lighthouse cut in half is not).
+  if (cinema) {
+    for (const block of shownBlocks.filter((item) => item.kind === "prop")) {
+      const outside = area(block) - hit(block, { x: 0, y: 0, w: STAGE.width, h: STAGE.height });
+      if (outside > 0.65 * area(block)) problems.push(`A prop (${where(block)}) is mostly outside the picture. Move it inside, or make it smaller.`);
+      for (const item of shown.filter((entry) => entry.font >= 72)) {
+        if (hit(item, block) > 0.12 * area(item)) problems.push(`The headline ${quote(item.text)} (${where(item)}) is covered by a prop (${where(block)}). Move the prop or the headline so they do not overlap.`);
+      }
     }
   }
   // Text on top of a picture it does not belong to (on a cinema stage a caption over a picture is allowed; text over a node or a gauge is not).
   for (const item of shown) {
     for (const block of shownBlocks) {
       if (item.block === block.id) continue;
-      if (cinema ? block.kind === "picture" || block.kind === "panel" : block.kind !== "picture") continue;
+      if (cinema ? block.kind === "picture" || block.kind === "panel" || block.kind === "prop" : block.kind !== "picture") continue;
       if (hit(item, block) > 0.3 * area(item)) problems.push(`The text ${quote(item.text)} (${where(item)}) sits on a ${block.kind} (${where(block)}). Put it beside the ${block.kind}.`);
     }
   }
@@ -183,10 +209,10 @@ export function layoutProblems(report, { settledAt = true } = {}) {
     const right = Math.max(...boxes.map((box) => box.x + box.w));
     const top = Math.min(...boxes.map((box) => box.y));
     const bottom = Math.max(...boxes.map((box) => box.y + box.h));
-    if (right - left < 0.3 * SAFE.w || bottom - top < 0.2 * SAFE.h) problems.push(`Everything is bunched together (x ${px(left)} to ${px(right)}, y ${px(top)} to ${px(bottom)}). Spread the parts across the stage, using the whole width and height.`);
+    if (right - left < 0.22 * SAFE.w && bottom - top < 0.2 * SAFE.h) problems.push(`Everything is bunched together (x ${px(left)} to ${px(right)}, y ${px(top)} to ${px(bottom)}). Spread the parts across the stage, using the whole width and height.`);
   }
   const big = cinema
-    ? shown.some((item) => item.font >= 72) || shownBlocks.some((block) => area(block) >= 0.1 * SAFE.w * SAFE.h) || shownBlocks.filter((block) => ["node", "gauge", "chart", "picture"].includes(block.kind)).length >= 3
+    ? shown.some((item) => item.font >= 72) || shownBlocks.some((block) => area(block) >= 0.1 * SAFE.w * SAFE.h) || shownBlocks.filter((block) => ["node", "gauge", "chart", "picture", "prop"].includes(block.kind)).length >= 3
     : shown.some((item) => item.font >= 96) || shownBlocks.some((block) => area(block) >= 0.22 * SAFE.w * SAFE.h);
   if (boxes.length > 0 && !big) problems.push(cinema ? "Nothing leads the eye. Give the scene one hero: a headline at 72px or more, a picture, a window or a gauge, or three or more nodes that tell one story." : "Nothing leads the eye. Give the scene one hero: a picture or card that fills at least a fifth of the stage, or a figure at 96px or more.");
   if (boxes.length === 0) problems.push("Nothing is visible near the end of the scene.");

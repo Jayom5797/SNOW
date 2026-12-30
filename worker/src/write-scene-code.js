@@ -88,7 +88,8 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
   } else if (scene.plan) {
     // A scene made from a written idea: its plan (idea, skills, facts) is all there is. Nothing in it comes from a repository.
     facts = structuredClone(scene.plan.facts ?? {});
-    pictures = [];
+    // A picture of the project itself, copied into the tour when the film was made (its path names what it is).
+    pictures = scene.plan.picture?.asset ? [{ key: scene.plan.picture.path, asset: scene.plan.picture.asset }] : [];
   } else {
     ({ facts, pictures } = factsOfScene(scene));
     if (!hasSomethingToShow(facts)) throw new UserError("This scene has no text to design yet. Add a headline or a line first.");
@@ -123,7 +124,7 @@ export async function writeSceneCodeJob({ client, storage, job, report, bedrock,
     purpose: scene.plan ? `Scene ${index} of ${scenes.length} of a film: "${scene.title}". ${scene.notes ? `What the narrator says over it: ${String(scene.notes).slice(0, 500)}` : ""}`.trim() : `Design this scene of a video about a code repository: "${facts.title}". ${scene.notes ? `What the narrator says over it: ${String(scene.notes).slice(0, 500)}` : ""}`.trim(),
     // A written-idea scene is a cinema scene: placed and moving pieces, the idea it was given, and the direction skills the director chose.
     cinema: Boolean(scene.plan),
-    direction: scene.plan ? [`The idea for this scene: ${scene.plan.idea}`, skillsBrief(scene.plan.skills, { scope: "scene" })].filter(Boolean).join("\n\n") : "",
+    direction: scene.plan ? [scene.plan.metaphor ? `This scene is a picture of: ${scene.plan.metaphor}. Draw THAT, with props, a backdrop and a material. Do not turn it into a diagram of boxes.` : "", scene.plan.signature ? `The one move the viewer remembers (build the scene around it, and let it last most of the scene): ${scene.plan.signature}` : "", ...(Object.keys(images).length ? [`A real picture from the project is available as images[${JSON.stringify(Object.keys(images)[0])}]. Make it the hero: show it large in a Frame (h 560 to 720) with a slow push, and build the rest of the scene around it with props, a backdrop and a short caption. It is evidence of what the project looks like: do not say more about what it shows than the facts do.`] : []), `The idea for this scene: ${scene.plan.idea}`, skillsBrief(scene.plan.skills, { scope: "scene" })].filter(Boolean).join("\n\n") : "",
     facts,
     images,
     seconds,

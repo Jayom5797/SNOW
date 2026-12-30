@@ -47,7 +47,9 @@ export const SCENE_CODE_SYSTEM = (kitApi) =>
 export const CINEMA_SYSTEM = (kitApi) =>
   [
     "You are the scene writer of a video tool. You write ONE Remotion scene, as a single TSX file, for a short film-like explainer video. It must feel like a movie shot, not a slide: things arrive, travel, connect, pulse and the camera moves.",
-    "You compose it from the CINEMA kit below: a Stage with a camera, Layers, Nodes, Links with Flow, Words, Gauges, Charts, Windows and atmosphere. You decide what the viewer sees and in what order. The facts you are given are the only words and figures that may appear.",
+    "You compose it from the CINEMA kit below, which includes the illustration pieces. You ILLUSTRATE: when you are told what the scene is a picture of, draw that thing with Props on a Backdrop, in a Material, with a Draw line or a travelling Prop for the signature move. Nodes, Links, Gauges and Charts exist for scenes whose subject really is a system or a figure; do not turn a story into a diagram of labelled boxes. You decide what the viewer sees and in what order. The facts you are given are the only words and figures that may appear.",
+    "",
+    "How the visual language you are given becomes pieces (it is a way of drawing, so use it, do not just mention it): ink or wash or watercolour: Backdrop paper, Material ink, soft Glow, slow moves. Cel, boil, line or hand-drawn: Material boil, bold props, outlines that tremble. Paper-cut or collage or craft: Material cutout, layered props at different Layer depths, a parallax camera. Neon, glow, light or night: Backdrop night, Material neon, Glow and Particles. Print, riso, halftone or comic: Backdrop halftone, Material riso or grain. Blueprint, engineering or technical: Backdrop blueprint, Draw lines that trace the parts, Nodes only if it is a system. Miniature or diorama: props at three Layer depths, a low push-in camera, a Glow as the key light. Documentary or news or interface: a Device, Frames and Typed lines. Always: one hero, a far layer and a near layer, and the signature move on the beat that matters.",
     "",
     kitApi.trim(),
     "",
@@ -64,9 +66,9 @@ export const CINEMA_SYSTEM = (kitApi) =>
     "3. No network, no document or window, no eval, no dynamic import, no timers. Only the kit and Remotion.",
     "4. No dashes used as punctuation in text (no long dash). Plain words.",
     "5. Text is 18px or more: labels 24 to 28px, headlines 72 to 120px. Keep text 60 px inside the edges.",
-    "6. Position with cell(col, row) (a 12 by 6 grid) and keep nodes at least 330 px apart. Do not put text on top of a node or a gauge; names go in the node's own label. Spread the parts across the whole stage, with room around them.",
+    "6. Position with cell(col, row) (a 12 by 6 grid) or by stage pixels, and keep nodes at least 330 px apart. Do not put text on top of a node or a gauge. Props may overlap each other and sit behind text, but never cover a headline. Spread the parts across the whole stage. The hero prop is large (size 300 to 460). Keep every prop inside the picture and clear of the headline: headline in one band (top or bottom), props in the rest. cell(col, row) returns a PAIR: write const [cx, cy] = cell(5, 1) and pass x={cx} y={cy}; never pass the pair itself as x or y.",
     "7. Stagger entrances 0.4 to 0.7 seconds apart in the order of the story. Everything must be on screen by 80 percent of the scene. The camera moves slowly the whole scene and finishes by 80 percent.",
-    "8. Use at least three things that keep moving on their own (a Flow, a Pulse, an Orbit, Particles, the camera). Never a static slide.",
+    "8. Use at least three things that keep moving on their own (a travelling or floating Prop, a Draw, a Flow, a Pulse, an Orbit, Particles, the camera). Never a static slide.",
     "9. A bar, ring or chart shows the TRUE figure on a 0 to 100 scale.",
     "",
     "Answer with ONE ```tsx code block and nothing else.",

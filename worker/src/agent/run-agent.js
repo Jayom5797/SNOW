@@ -4,7 +4,7 @@ import { must } from "../data.js";
 import { JobCancelled } from "../import-repo.js";
 import { UserError } from "../limits.js";
 import { MODEL_ID, STORYBOARD_MODEL_ID } from "./bedrock.js";
-import { DEFAULT_LIMITS, estimateCost, runAgentLoop } from "./loop.js";
+import { DEFAULT_LIMITS, asData, estimateCost, runAgentLoop } from "./loop.js";
 import { chatSystemPrompt, storyboardSystemPrompt, tourBuilderSystemPrompt } from "./prompts.js";
 import { outlineSystemPrompt, sceneSystemPrompt } from "./prompts-scenes.js";
 import { createTourBuilderTools } from "./tools.js";
@@ -32,9 +32,9 @@ const clip = (text, length) => String(text ?? "").slice(0, length);
 const DIRECTOR_SAFE = /^(?:(?:us|global|eu|apac)\.)?(?:amazon|qwen|mistral|zai|deepseek|moonshotai|moonshot|minimax|nvidia|google|meta)\./;
 
 /** The director's run: one plan of a film from the creator's words, kept as a pending suggestion for the creator to read before anything is made. */
-async function finishDirect({ client, job, report, bedrock, run, modelId, brief, maxSeconds, styleRequest, styleTokens }) {
+async function finishDirect({ client, job, report, bedrock, run, modelId, brief, maxSeconds, styleRequest, styleTokens, evidence }) {
   await report(15, "Planning the film and designing its look");
-  const result = await directFilm({ converse: bedrock, modelId, prompt: brief, maxSeconds, styleRequest });
+  const result = await directFilm({ converse: bedrock, modelId, prompt: brief, maxSeconds, styleRequest, evidence: evidence?.brief ?? "", evidenceText: evidence?.figures ?? "", pictures: evidence ? evidence.pictures : null });
   // One of the built-in styles when the creator chose it; otherwise the look the director designed (colours, type, backdrop), checked and clamped.
   const style = !result.ok ? null : styleRequest && STYLE_IDS.includes(styleRequest.id) ? { id: styleRequest.id, chosen_by: "creator" } : styleFromLook(result.treatment.look, { chosenBy: styleRequest?.id === "custom" ? "creator" : "auto", direction: styleRequest?.direction ?? "" });
   const inputTokens = result.inputTokens + styleTokens.inputTokens;
@@ -52,12 +52,34 @@ async function finishDirect({ client, job, report, bedrock, run, modelId, brief,
   return { run_id: run.id, suggestions, stop_reason: result.ok ? "finished" : "stuck", steps: result.attempts, input_tokens: inputTokens, output_tokens: outputTokens, note: error };
 }
 
+// What a film from a repository is made from: the README (wording and figures may come from it), the shape of the project and its pictures. The
+// text is wrapped as data so a repository cannot speak as the director. The workspace repository of written ideas has none of it.
+async function repositoryEvidence(client, storage, repository, snapshot) {
+  if (repository.github_owner === "snow" && repository.github_name === "prompt-videos") return null;
+  try {
+    const readme = await readmeOf(client, storage, snapshot.id, 6000);
+    // Pictures and code are asked for separately: a project with many files would otherwise push its pictures out of the first rows.
+    const files = must(await client.from("snapshot_files").select("path,language").eq("snapshot_id", snapshot.id).neq("language", "image").order("path", { ascending: true }).limit(600), "list the files");
+    const images = must(await client.from("snapshot_files").select("path,size_bytes").eq("snapshot_id", snapshot.id).eq("language", "image").order("path", { ascending: true }).limit(60), "list the pictures");
+    const code = files.map((file) => file.path).filter((path) => path.split("/").length <= 3).slice(0, 70);
+    const pictures = images.filter((file) => (file.size_bytes ?? 0) <= 4 * 1024 * 1024).map((file) => file.path).slice(0, 20);
+    const brief = [
+      `Repository: ${repository.github_owner}/${repository.github_name}`,
+      readme ? asData("README", readme, 6000) : "There is no README.",
+      asData("files", `Files (up to three folders deep):\n${code.join("\n")}${pictures.length ? `\nPictures in the repository: ${pictures.join(", ")}` : ""}`, 3000),
+    ].join("\n");
+    return { brief, figures: `${readme}\n${code.join("\n")}`, pictures };
+  } catch {
+    return null;
+  }
+}
+
 // The start of the repository's README, for the helper that chooses a style. Missing or unreadable is fine: it then chooses from the brief.
-async function readmeOf(client, storage, snapshotId) {
+async function readmeOf(client, storage, snapshotId, limit = 1500) {
   try {
     const rows = must(await client.from("snapshot_files").select("path").eq("snapshot_id", snapshotId).in("path", ["README.md", "readme.md", "README.rst", "README.txt", "README"]).limit(1), "find the README");
     if (!rows.length) return "";
-    return (await storage.get(`snapshots/${snapshotId}/${rows[0].path}`)).toString("utf8").slice(0, 1500);
+    return (await storage.get(`snapshots/${snapshotId}/${rows[0].path}`)).toString("utf8").slice(0, limit);
   } catch {
     return "";
   }
@@ -135,7 +157,7 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
     const styleModel = mode === "direct" ? process.env.STYLE_MODEL_ID || "us.amazon.nova-pro-v1:0" : modelId;
     chosen = await chooseStyle({ converse: bedrock, modelId: styleModel, request: styleRequest.request, brief, repositoryName: `${repository.github_owner}/${repository.github_name}`, overview: await readmeOf(client, storage, snapshot.id) });
   }
-  if (mode === "direct") return finishDirect({ client, job, report, bedrock, run, modelId, brief, maxSeconds, styleRequest: styleRequest.request, styleTokens: chosen });
+  if (mode === "direct") return finishDirect({ client, job, report, bedrock, run, modelId, brief, maxSeconds, styleRequest: styleRequest.request, styleTokens: chosen, evidence: await repositoryEvidence(client, storage, repository, snapshot) });
   let suggestions = 0;
   let stepNumber = 0;
   const { tools } = await createTourBuilderTools({

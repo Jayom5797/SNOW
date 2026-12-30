@@ -14,7 +14,8 @@ import useTourPlayback from "../hooks/useTourPlayback.js";
 import { apiFetch } from "../lib/api.js";
 import { backend } from "../lib/backend.js";
 import { FILM_LENGTHS, PROMPT_IDEAS, PROMPT_MAX, contentOf, planFromProposal, recallFilm, rememberFilm, startDirect, totalSeconds, whyNotFilm, whyNotPrompt } from "../lib/describe.js";
-import { ensureWorkspace } from "../lib/workspace.js";
+import { ensureWorkspace, withoutWorkspace } from "../lib/workspace.js";
+import { attachPictures } from "../lib/filmPictures.js";
 import { STYLES } from "../../../shared/styles.js";
 import { TOUR_LIMITS } from "../../../shared/tour-schema.js";
 import "../styles/describe.css";
@@ -30,6 +31,20 @@ function IdeaForm() {
   const [typing, setTyping] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // A repository is optional: with one, the director reads its README and file list and makes the film about the project.
+  const [repositories, setRepositories] = useState([]);
+  const [repositoryId, setRepositoryId] = useState("");
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const result = await backend.from("repositories").select("id,github_owner,github_name,snapshots(status)").order("created_at", { ascending: false }).limit(200);
+      if (cancelled || result.error) return;
+      setRepositories(withoutWorkspace(result.data).filter((repository) => repository.snapshots?.some((snapshot) => snapshot.status === "ready")));
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, []);
   const why = whyNotPrompt(prompt);
   async function submit(event) {
     event.preventDefault();
@@ -41,7 +56,7 @@ function IdeaForm() {
       setBusy(false);
       return setError(workspace.message);
     }
-    const started = await startDirect(apiFetch, { repositoryId: workspace.repositoryId, prompt, seconds, style });
+    const started = await startDirect(apiFetch, { repositoryId: repositoryId || workspace.repositoryId, prompt, seconds, style });
     setBusy(false);
     if (!started.ok) return setError(started.message);
     navigate(`/describe/${started.id}`);
@@ -69,6 +84,20 @@ function IdeaForm() {
             ))}
           </div>
         </div>
+        {repositories.length ? (
+          <div className="auth-field">
+            <label htmlFor="describe-repository">Base it on a repository you imported (optional)</label>
+            <select id="describe-repository" value={repositoryId} onChange={(event) => setRepositoryId(event.target.value)} disabled={busy} data-testid="describe-repository">
+              <option value="">No, only my words</option>
+              {repositories.map((repository) => (
+                <option key={repository.id} value={repository.id}>
+                  {repository.github_owner}/{repository.github_name}
+                </option>
+              ))}
+            </select>
+            <span className="acct-note">The director reads its README and file list. Wording and figures written there can be used; nothing else is invented.</span>
+          </div>
+        ) : null}
         <div className="auth-field">
           <label htmlFor="describe-length">How long should it be?</label>
           <select id="describe-length" value={seconds ?? ""} onChange={(event) => setSeconds(event.target.value ? Number(event.target.value) : null)} disabled={busy}>
@@ -101,7 +130,7 @@ function FilmPlayer({ tourId, finished }) {
   const scenes = useMemo(() => (playback.scenes ?? []).filter((scene) => scene.composition), [playback.scenes]);
   if (playback.status === "loading") return <p role="status">Loading the film...</p>;
   if (playback.status !== "ready" || scenes.length === 0) return <p className="acct-note" role="status">The first scene is being written. It appears here as soon as it is done.</p>;
-  return <VideoPreview title={playback.title} scenes={scenes} transition={playback.transition} captionStyle={playback.captionStyle} style={playback.style} autoPlay={finished} />;
+  return <VideoPreview title={playback.title} scenes={scenes} transition={playback.transition} captionStyle={playback.captionStyle} style={playback.style} autoPlay={finished} posterSeconds={2.5} />;
 }
 
 // The whole making: the scenes are written three at a time, each is added to the film as it is done, and the film plays here.
@@ -201,7 +230,8 @@ function RunView({ jobId }) {
       if (tour.error) return setError(/too_many_tours|at most/i.test(String(tour.error.message)) ? "You have reached the limit of tours. Delete one you don't use." : "The tour couldn't be created. Check your connection and try again.");
       const tourId = tour.data;
       const draft = await backend.from("tour_drafts").select("id,revision").eq("tour_id", tourId).maybeSingle();
-      const written = draft.data ? await backend.from("tour_drafts").update({ content: contentOf(made) }).eq("id", draft.data.id).eq("revision", draft.data.revision).select("revision").maybeSingle() : null;
+      const { content: filmContent } = await attachPictures(contentOf(made), { tourId, snapshotId: row.snapshot_id, apiFetch });
+      const written = draft.data ? await backend.from("tour_drafts").update({ content: filmContent }).eq("id", draft.data.id).eq("revision", draft.data.revision).select("revision").maybeSingle() : null;
       if (!written?.data) return setError("The tour was created, but its scenes couldn't be laid out. Open it from your tours, or try again.");
       const memory = { tourId, count: made.scenes.length, title: made.title, plan: made };
       rememberFilm(jobId, memory);

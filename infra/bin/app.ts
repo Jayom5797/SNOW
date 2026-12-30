@@ -1,5 +1,6 @@
 import { App } from "aws-cdk-lib";
 import { BudgetStack } from "../lib/budget-stack";
+import { CiStack } from "../lib/ci-stack";
 import { WorkerStack } from "../lib/worker-stack";
 
 const app = new App();
@@ -8,6 +9,8 @@ const alertEmail = "utsavsingh3529@gmail.com";
 
 new BudgetStack(app, "SnowBudget", { env, monthlyLimitUsd: 50, alertEmail, excludeServices: ["Kiro"] });
 
+// GitHub Actions deploys (see .github/workflows/deploy-workers.yml): no Docker needed on a developer's PC.
+new CiStack(app, "SnowCi", { env, repository: "Utsav-Singh-35/SNOW", ownerId: "176262007", repositoryId: "1486949219", branches: ["utsav", "main"] });
 // Preview worker: writes to the backend that the `utsav` branch deploys.
 new WorkerStack(app, "SnowWorkerPreview", {
   env,

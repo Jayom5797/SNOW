@@ -23,8 +23,11 @@ A repository becomes a narrated explainer video. The helper plans it (outline, `
 - **Infrastructure:** CDK stacks for preview and production, alarms, a monthly budget alert, row level security tests.
 - **Quality:** unit tests in every package, about 50 browser suites, deployed end-to-end tests (62 checks) on preview and production, axe checks on 32 page views.
 
-## Open, in the order to do it
+- **Illustrated films (2026-12-29 and 30):** an illustration kit (37 props, 10 backdrops, 7 materials, a self-drawing line), a principal skill per film, a metaphor and a signature move per scene, the skills' own craft without boilerplate, repository films through the same director (README and file list as evidence, optional repository on `/describe`), up to three of the project's own pictures as scene heroes. On preview and `utsav`; production and the pilot do not have it yet.## Open, in the order to do it
 
+### 0. Next, from the 2026-12-30 work
+- [ ] Re-run the repository film with a picture on preview and look at it; then merge to `main`, deploy `SnowWorkerProduction` (needs Docker, see section 78 of the state file), run the production end-to-end test.
+- [ ] Build the image pipeline (GitHub Actions or CodeBuild) so a deploy does not need Docker on this PC.
 ### 1. Housekeeping before the pilot
 
 - [x] CodeTrail renamed to SNOW everywhere (2026-12-26).

@@ -18,6 +18,7 @@ export function createFakeData(initial = {}, { refuse = null } = {}) {
       filters.every(([kind, column, value]) => {
         if (kind === "eq") return row[column] === value;
         if (kind === "in") return value.includes(row[column]);
+      if (kind === "neq") return row[column] !== value;
         if (kind === "ilike") return String(row[column] ?? "").toLowerCase().includes(String(value).replace(/%/g, "").toLowerCase());
         return true;
       });
@@ -61,6 +62,10 @@ export function createFakeData(initial = {}, { refuse = null } = {}) {
       },
       eq(column, value) {
         filters.push(["eq", column, value]);
+        return chain;
+      },
+      neq(column, value) {
+        filters.push(["neq", column, value]);
         return chain;
       },
       in(column, value) {
