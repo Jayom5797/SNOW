@@ -16,6 +16,7 @@ import { backend } from "../lib/backend.js";
 import { FILM_LENGTHS, PROMPT_IDEAS, PROMPT_MAX, contentOf, planFromProposal, recallFilm, rememberFilm, startDirect, totalSeconds, whyNotFilm, whyNotPrompt } from "../lib/describe.js";
 import { ensureWorkspace, withoutWorkspace } from "../lib/workspace.js";
 import { attachPictures } from "../lib/filmPictures.js";
+import ModeChoice from "../components/make/ModeChoice.jsx";
 import { STYLES } from "../../../shared/styles.js";
 import { TOUR_LIMITS } from "../../../shared/tour-schema.js";
 import "../styles/describe.css";
@@ -64,6 +65,7 @@ function IdeaForm() {
   }
   return (
     <div className="make" data-testid="describe-idea">
+      <ModeChoice current="describe" />
       <form className="make__form" onSubmit={submit} data-testid="describe-form">
         <div className="auth-field">
           <label htmlFor="describe-prompt">What is the film about?</label>

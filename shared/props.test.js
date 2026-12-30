@@ -88,3 +88,14 @@ describe("SVG path data kept in a variable", () => {
     expect(codeProblems(code).join()).toMatch(/figures are typed/);
   });
 });
+
+describe("a Frame's aspect", () => {
+  const scene = (aspect) => `import React from "react";\nimport { Stage, Frame } from "../../../src/kit";\nexport const Scene = ({ images }) => (<Stage><Frame src={images["a.png"].url} aspect={${aspect}} x={900} y={500} h={600} /></Stage>);`;
+  it("must be the picture's own", () => {
+    expect(codeProblems(scene("1.7778"), { imageAspects: [1.7778] })).toEqual([]);
+    expect(codeProblems(scene("1.2"), { imageAspects: [1.7778] }).join()).toMatch(/does not match the picture/);
+  });
+  it("is not checked when no picture is known", () => {
+    expect(codeProblems(scene("1.2"))).toEqual([]);
+  });
+});

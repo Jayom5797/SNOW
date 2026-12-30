@@ -2,6 +2,7 @@ import { useCallback, useMemo } from "react";
 import { useSearchParams } from "react-router-dom";
 import AccountLayout from "../components/account/AccountLayout.jsx";
 import LibraryView from "../components/library/LibraryView.jsx";
+import PastExports from "../components/library/PastExports.jsx";
 import useLibrary from "../hooks/useLibrary.js";
 import { buildFolders, buildItems, readScope, writeScope } from "../lib/library.js";
 import "../styles/library.css";
@@ -24,7 +25,12 @@ function Library() {
     },
     [setParams],
   );
-  return <LibraryView data={data} scope={scope} onScope={onScope} />;
+  return (
+    <>
+      <LibraryView data={data} scope={scope} onScope={onScope} />
+      <PastExports />
+    </>
+  );
 }
 
 export default function LibraryPage() {

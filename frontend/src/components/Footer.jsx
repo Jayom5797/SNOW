@@ -1,5 +1,6 @@
 import { Link } from "react-router-dom";
 import BrandMark from "./BrandMark.jsx";
+import UpdatedLine from "./UpdatedLine.jsx";
 
 export default function Footer() {
   const year = new Date().getFullYear();
@@ -37,6 +38,7 @@ export default function Footer() {
         <span>© {year} SNOW</span>
         <span>Built by Utsav Singh</span>
       </div>
+      <UpdatedLine className="site-footer__updated" />
     </footer>
   );
 }

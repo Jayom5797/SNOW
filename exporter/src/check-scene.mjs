@@ -61,7 +61,7 @@ function compileMessages(errors) {
  */
 export async function checkScene(options) {
   const { code, facts = {}, keep = [], frames = 300, render = true } = options;
-  const read = codeProblems(code, { allowedNumbers: numbersIn(facts), keep, maxSeconds: Math.max(2, Math.floor(frames / 30)) });
+  const read = codeProblems(code, { allowedNumbers: numbersIn(facts), keep, maxSeconds: Math.max(2, Math.floor(frames / 30)), imageAspects: Object.values(images ?? {}).map((item) => Number(item?.aspect)).filter((aspect) => aspect > 0) });
   if (read.length) return { ok: false, problems: read, js: null, stage: "read", logs: [] };
   const compiled = await compileScene(code);
   if (!compiled.js) return { ok: false, problems: compiled.problems, js: null, stage: "compile", logs: [] };

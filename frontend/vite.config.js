@@ -29,6 +29,7 @@ export default defineConfig({
   // Only the backend URL and the publishable key reach browser code. Both are
   // public by design; nothing that bypasses row-level security goes here.
   define: {
+    "import.meta.env.SNOW_BUILD_TIME": JSON.stringify(new Date().toISOString()),
     "import.meta.env.AMPLIFY_BACKEND_URL": JSON.stringify(process.env.AMPLIFY_BACKEND_URL ?? ""),
     "import.meta.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY": JSON.stringify(
       process.env.AMPLIFY_BACKEND_PUBLISHABLE_KEY ?? ""

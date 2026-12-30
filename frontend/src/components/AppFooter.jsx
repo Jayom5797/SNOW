@@ -1,4 +1,5 @@
 import { Link } from "react-router-dom";
+import UpdatedLine from "./UpdatedLine.jsx";
 // The footer of the signed-in pages: a few useful links, none of the marketing columns of the public site.
 export default function AppFooter() {
   return (
@@ -13,6 +14,7 @@ export default function AppFooter() {
           Source on GitHub<span className="visually-hidden"> (opens in a new tab)</span>
         </a>
       </nav>
+      <UpdatedLine />
     </footer>
   );
 }

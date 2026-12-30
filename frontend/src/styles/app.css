@@ -724,6 +724,8 @@ main[tabindex="-1"]:focus { outline: none; }
   font-size: 14px;
 }
 .app-footer__name { margin: 0; color: var(--color-text); font-weight: 600; }
+.updated-line { margin: 0; flex-basis: 100%; color: var(--color-muted); font-size: 13px; line-height: 1.5; }
+.site-footer__updated { width: min(1080px, calc(100% - 48px)); margin: 0 auto; padding: 4px 0 20px; text-align: center; }
 .app-footer nav { display: flex; flex-wrap: wrap; gap: 0 4px; }
 .app-footer a { display: inline-flex; align-items: center; min-height: 44px; padding: 0 10px; border-radius: 8px; color: var(--color-muted); text-decoration: none; }
 .app-footer a:hover { color: var(--color-core); text-decoration: underline; text-underline-offset: 3px; }

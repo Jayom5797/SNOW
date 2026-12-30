@@ -192,7 +192,7 @@ await context.addInitScript(() => {
   await browser.close();
   if (process.env.KEEP === "1") say(`Kept user ${email} (${userId}).`);
   else if (userId) {
-    const removed = await admin.deleteUser(userId).catch((error) => ({ error }));
+    const removed = await admin.deleteUser({ userId }).catch((error) => ({ error }));
     say(removed?.error ? `Could not delete the test user ${userId}: ${removed.error.message}` : "The test user was deleted.");
   }
 }

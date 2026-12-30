@@ -57,7 +57,7 @@ export function numbersIn(facts) {
  * Problems found by reading the code.
  * `allowedNumbers` is a Set of strings: the figures the scene may show. `keep` lists text that may contain a long dash (a quoted line).
  */
-export function codeProblems(code, { allowedNumbers = new Set(), keep = [], maxSeconds = 8 } = {}) {
+export function codeProblems(code, { allowedNumbers = new Set(), keep = [], maxSeconds = 8, imageAspects = [] } = {}) {
   const problems = [];
   for (const match of code.matchAll(/(?:import|export)[^;]*?from\s+["']([^"']+)["']/g)) {
     if (!ALLOWED_IMPORTS.includes(match[1])) problems.push(`import from "${match[1]}" is not allowed. Only ${ALLOWED_IMPORTS.map((name) => `"${name}"`).join(", ")}.`);
@@ -69,6 +69,13 @@ export function codeProblems(code, { allowedNumbers = new Set(), keep = [], maxS
   if (/[\u2013\u2014]/.test(withoutKept)) problems.push("Do not use long dashes in the text. Use a comma, a colon or a full stop.");
   const late = [...code.matchAll(/\b(?:at|gap|over)=\{\s*(\d+(?:\.\d+)?)\s*\}/g)].filter((match) => (match[0].startsWith("gap") ? Number(match[1]) > 1 : Number(match[1]) >= maxSeconds)).map((match) => match[0]);
   if (late.length) problems.push(`These times are in SECONDS: ${late.join(", ")}. Everything must be on screen well before the end of the scene; a gap between rows is at most 1 second.`);
+  // A Frame draws its picture in the shape it is told. A number that is not the picture's own aspect ratio crops or squeezes the picture.
+  if (imageAspects.length) {
+    for (const match of code.matchAll(/<Frame\b[^>]*?\baspect=\{\s*(\d+(?:\.\d+)?)\s*\}/g)) {
+      const given = Number(match[1]);
+      if (!imageAspects.some((aspect) => Math.abs(given - aspect) <= 0.04 * aspect)) problems.push(`<Frame aspect={${match[1]}}> does not match the picture (its aspect is ${imageAspects.map((aspect) => Number(aspect).toFixed(4)).join(" or ")}). Pass the picture's own aspect, images[key].aspect, so it is not cropped or squeezed.`);
+    }
+  }
   // cell(col, row) returns a PAIR [x, y]. Handed whole to x or y, the text or prop lands off the top of the picture and the layout error never says why.
   const pairs = [...code.matchAll(/\b(?:const|let)\s+([A-Za-z_]\w*)\s*=\s*cell\s*\(/g)].map((match) => match[1]);
   const wholePair = [...code.matchAll(/\b(x|y|cx|cy)=\{\s*(cell\s*\([^)]*\)(?!\s*\[)|[A-Za-z_]\w*(?=\s*\}))/g)].filter((match) => match[2].startsWith("cell") || pairs.includes(match[2]));

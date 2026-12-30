@@ -92,8 +92,8 @@ export default function useFilmBuilder({ tourId, count }) {
       setStates(done.map((status) => ({ status, message: "", percent: status === "ready" ? 100 : 0 })));
       setLoaded(true);
       await run(done.flatMap((status, index) => (status === "waiting" ? [index] : [])));
-      // A scene that did not pass its checks gets one more go by itself: the writer starts again from nothing and often gets it right.
-      if (alive.current) await run(failedNow.current);
+      // A scene that did not pass its checks gets up to two more goes by itself: the writer starts again from nothing and often gets it right.
+      for (let round = 0; round < 2 && alive.current && failedNow.current.length > 0; round += 1) await run([...failedNow.current]);
     })();
   }, [count, run, tourId]);
 
