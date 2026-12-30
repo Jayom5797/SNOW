@@ -94,6 +94,8 @@ export function codeProblems(code, { allowedNumbers = new Set(), keep = [], maxS
     if (match[2] !== undefined && (CSS_PROPERTY.test(code.slice(Math.max(0, match.index - 40), match.index)) || SVG_ATTRIBUTE.test(code.slice(Math.max(0, match.index - 20), match.index)))) continue;
     // Between a `>` and a `<` there can be code, not text: a comparison (`t > 2.6 && <Piece />`), a condition, an arrow function.
     if (match[3] !== undefined && /[?=;&|]|=>/.test(text)) continue;
+    // SVG path data (a string of drawing commands and coordinates, "M40 20 C60 10 ...") is geometry, wherever it is kept.
+    if (/^\s*[MmLlHhVvCcSsQqTtAaZz][\dMmLlHhVvCcSsQqTtAaZz\s.,eE+-]*$/.test(text) && /\d/.test(text)) continue;
     if (/rgba?\(|hsla?\(|gradient|translate|scale|rotate|cubic|blur|shadow|calc\(|var\(|#[0-9a-f]{3,8}\b/i.test(text)) continue;
     if (/^\s*\d{1,2}\s*\/\s*\d{1,2}\s*$/.test(text)) continue;
     for (const number of text.match(/\d+(?:\.\d+)?/g) ?? []) typed.add(number);

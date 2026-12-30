@@ -1,37 +1,43 @@
-# (Trust fixed 2026-12-30: the token's subject carries the numeric repository ids, see infra/lib/ci-stack.ts.)
-# Deploys the SNOW worker stacks from GitHub's own runners (which have Docker), so no Docker is needed on a developer's PC.
-# Run it by hand: Actions > Deploy workers > Run workflow. Production only runs from the `main` branch.
-# Set up once (docs/deploy-from-github.md): repository variables AWS_DEPLOY_ROLE_ARN and SNOW_INPUTS_BUCKET, the RoleArn and InputsBucket outputs of the
-# SnowCi stack, and the skill packs uploaded to that bucket as skills.tgz.
+# Deploys the SNOW worker stacks from GitHub's own runners (they have Docker), so nothing is built or deployed from a developer's PC.
+#   - A push to `utsav` that touches worker, exporter, video, shared or infra code deploys PREVIEW.
+#   - A push (merge) to `main` that touches the same code deploys PRODUCTION.
+#   - Both run the unit tests first and stop if they fail.
+#   - "Run workflow" deploys by hand (preview from utsav, production from main).
+# Set up once (docs/deploy-from-github.md): repository variables AWS_DEPLOY_ROLE_ARN and SNOW_INPUTS_BUCKET, the RoleArn and InputsBucket outputs
+# of the SnowCi stack, and the skill packs uploaded to that bucket as skills.tgz.
 name: Deploy workers
 on:
-  # Editing this file on utsav deploys preview once, so the workflow can be tested without a click.
   push:
-    branches: [utsav]
-    paths: [.github/workflows/deploy-workers.yml]
+    branches: [utsav, main]
+    paths:
+      - "worker/**"
+      - "exporter/**"
+      - "video/**"
+      - "shared/**"
+      - "infra/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/deploy-workers.yml"
   workflow_dispatch:
     inputs:
       environment:
-        description: Which worker stack to deploy
+        description: Which worker stack to deploy (production only from main)
         type: choice
         options: [preview, production]
         default: preview
 permissions:
   id-token: write
   contents: read
+env:
+  TARGET: ${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
 concurrency:
-  group: deploy-workers-${{ inputs.environment || 'preview' }}
+  group: deploy-workers-${{ github.ref == 'refs/heads/main' && 'production' || 'preview' }}
   cancel-in-progress: false
 jobs:
   deploy:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
-      - name: Production is deployed from main only
-        if: inputs.environment == 'production' && github.ref != 'refs/heads/main'
-        run: |
-          echo "Production is deployed from the main branch. Pick main in 'Use workflow from'."
-          exit 1
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -42,6 +48,8 @@ jobs:
           npm ci
           npm ci --prefix worker
           npm ci --prefix infra
+      - name: Unit tests (a failing test stops the deploy)
+        run: npx vitest run shared worker backend exporter --exclude "**/cdk.out/**" --exclude "**/node_modules/**"
       - name: Sign in to AWS (OIDC, no stored key)
         uses: aws-actions/configure-aws-credentials@v4
         with:
@@ -58,5 +66,7 @@ jobs:
         env:
           BUILDX_NO_DEFAULT_ATTESTATIONS: "1"
         run: |
-          STACK=SnowWorker$(echo "${{ inputs.environment || 'preview' }}" | sed 's/^./\U&/')
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then ENVIRONMENT="${{ inputs.environment }}"; else ENVIRONMENT="$TARGET"; fi
+          if [ "$ENVIRONMENT" = "production" ] && [ "${{ github.ref }}" != "refs/heads/main" ]; then echo "Production deploys from main only."; exit 1; fi
+          STACK=SnowWorker$(echo "$ENVIRONMENT" | sed 's/^./\U&/')
           npx cdk deploy "$STACK" --require-approval never --progress events

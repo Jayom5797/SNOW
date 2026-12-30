@@ -77,3 +77,14 @@ describe("a picture looked up by its path", () => {
     expect(codeProblems(code)).toEqual([]);
   });
 });
+
+describe("SVG path data kept in a variable", () => {
+  it("is geometry, not typed figures", () => {
+    const code = 'import React from "react";\nimport { Stage, Draw } from "../../../src/kit";\nconst ROUTE = "M40 20 C60 10 140 90 180 43 L200 35 Q16 18 33 14 Z";\nexport const Scene = () => (<Stage><Draw d={ROUTE} /></Stage>);';
+    expect(codeProblems(code)).toEqual([]);
+  });
+  it("still refuses a figure typed into a sentence", () => {
+    const code = 'import React from "react";\nimport { Stage, Words } from "../../../src/kit";\nexport const Scene = () => (<Stage><Words text="Up 40 percent" x={900} y={300} w={800} /></Stage>);';
+    expect(codeProblems(code).join()).toMatch(/figures are typed/);
+  });
+});

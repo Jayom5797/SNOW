@@ -18,8 +18,7 @@ stored in GitHub.
 
 ## Each deploy
 
-GitHub > Actions > Deploy workers > Run workflow, choose the branch (`utsav` for preview, `main` for production) and the environment. It takes
-about 10 to 15 minutes. After it, run the end-to-end test as usual (`backend/test/import.preview.js`).
+Nothing to click. A push to utsav that changes worker, exporter, video, shared or infra code deploys PREVIEW; a merge to main that changes them deploys PRODUCTION. Both run the unit tests first. About 5 to 15 minutes. Watch it in GitHub > Actions. By hand: Actions > Deploy workers > Run workflow. After a deploy, run the end-to-end test as usual (ackend/test/import.preview.js).
 
 ## Status
 
