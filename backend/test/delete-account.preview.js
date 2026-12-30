@@ -41,10 +41,13 @@ try {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL("**/dashboard", { timeout: 60000 });
-  // Something to delete: opening the idea page makes the account's workspace repository.
-  await page.goto(`${site}/describe`);
-  await page.getByTestId("describe-form").waitFor({ timeout: 60000 });
+  // Something to delete: a small public repository, imported through the page (rows in the database and files in storage).
+  await page.getByLabel("GitHub repository address").fill("https://github.com/octocat/Hello-World");
+  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByText(/Imported octocat\/Hello-World: \d+ files/).waitFor({ timeout: 300000 });
   const data = createDataClient(backendUrl);
+  const snapshots = await data.from("snapshots").select("id").eq("owner_id", userId);
+  check("The account owns an imported repository and its files", (snapshots.data ?? []).length >= 1, `${(snapshots.data ?? []).length} snapshots`);
   const before = await data.from("repositories").select("id", { count: "exact", head: true }).eq("owner_id", userId);
   check("The account owns data before it is deleted", (before.count ?? 0) >= 1, `${before.count} repositories`);
   await page.goto(`${site}/settings`);
@@ -58,6 +61,8 @@ try {
   await confirm.click();
   await page.getByRole("heading", { name: "Your account was deleted" }).waitFor({ timeout: 180000 });
   check("The page says the account was deleted", true);
+  const afterSnapshots = await data.from("snapshots").select("id").eq("owner_id", userId);
+  check("Its imported code is gone", (afterSnapshots.data ?? []).length === 0);
   const after = await data.from("repositories").select("id", { count: "exact", head: true }).eq("owner_id", userId);
   check("Its rows are gone", (after.count ?? 0) === 0, `${after.count} repositories`);
   const listed = await admin.listUsers({ query: { limit: 100, searchField: "email", searchValue: email } });
