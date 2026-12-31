@@ -62,13 +62,15 @@ export default function LandingPage() {
       <AppHeader variant="hero" />
 
       <div className="flex-1 overflow-x-clip">
-        {/* Legacy SNOW Hero: starfield + interactive WebGL2 clouds + shimmer headline */}
+        {/* Exact Legacy SNOW Hero Section */}
         <main
           id="main"
           tabIndex={-1}
           data-sky="true"
           className="relative -mt-16 flex min-h-dvh flex-col items-center overflow-hidden bg-[#10100f] pt-16"
         >
+          <span hidden />
+
           {stars.map((star, index) => (
             <span
               key={index}
@@ -86,40 +88,36 @@ export default function LandingPage() {
 
           <Clouds />
 
-          <h1 className="relative z-10 mt-[18vh] max-w-6xl px-6 text-center text-[min(46px,12vw)] font-medium leading-[1.04] tracking-[-0.04em] text-[var(--color-text)] md:mt-[15vh] md:text-[88px]">
-            Your ideas,
+          <h1 className="relative z-10 mt-[18vh] max-w-6xl px-6 text-center text-[min(46px,12vw)] font-medium leading-[1.04] text-[var(--color-text)] md:mt-[15vh] md:text-[88px]">
+            Your codebase,
             <br />
             <span className="glow-text" data-glow="explained">
               explained
             </span>{' '}
-            in motion
+            in your voice
           </h1>
 
           <p className="hero-lead relative z-10 mt-6 max-w-2xl px-6 text-center text-base leading-7 md:text-lg">
-            Turn prompts, code, and resources into editable 30s to 90s videos — click any layer
-            (ships, waves, diagrams, typography) to customize it live before exporting MP4.
+            Turn a spoken walkthrough into an interactive architecture tour, with every
+            explanation linked to real code.
           </p>
 
           <nav
-            aria-label="Primary actions"
+            aria-label="Project links"
             className="relative z-10 mt-8 flex flex-wrap items-center justify-center gap-3 px-6"
           >
-            <Link href="/studio" className="btn-sm button-cream whitespace-nowrap">
-              <span className="relative">Create a video</span>
-            </Link>
-            <Link href="/snow-studio" className="btn-sm button-quiet whitespace-nowrap">
-              <span className="relative">Try Snow Studio (Sample)</span>
+            <a
+              href="https://github.com/Utsav-Singh-35/SNOW"
+              target="_blank"
+              rel="noreferrer"
+              className="btn-sm button-cream whitespace-nowrap"
+            >
+              <span className="relative">View the repository</span>
+            </a>
+            <Link href="/404" className="btn-sm button-quiet whitespace-nowrap">
+              <span className="relative">See the 404</span>
             </Link>
           </nav>
-
-          {/* Subtle scroll-down hint & sample tag */}
-          <div className="relative z-10 mt-10 flex flex-wrap items-center justify-center gap-4 px-6 font-mono-code text-[11px] tracking-wide text-[var(--color-muted)]">
-            <span>266 Visual Styles</span>
-            <span aria-hidden="true">·</span>
-            <span>295 Production Skills</span>
-            <span aria-hidden="true">·</span>
-            <span>Google AI Studio Free Tier</span>
-          </div>
         </main>
 
         {/* Featured Public Gallery */}

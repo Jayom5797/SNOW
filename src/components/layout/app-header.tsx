@@ -57,6 +57,7 @@ export function AppHeader({ variant = 'site' }: { variant?: 'site' | 'hero' }) {
 
   const links = user
     ? [
+        { href: '/#docs', label: 'Docs' },
         { href: '/studio', label: 'Create' },
         { href: '/snow-studio', label: 'Snow Studio' },
         { href: '/gallery', label: 'Gallery' },
