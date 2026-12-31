@@ -1,0 +1,60 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { getCurrentSessionUser } from '@/lib/auth';
+import { generateStoryboardWithGemini } from '@/lib/gemini-director';
+import { saveJobAsync } from '@/lib/job-store';
+import { warmSnowCatalogFromS3 } from '@/lib/snow-catalog';
+import { PlanRequestSchema, type StudioJob } from '@/lib/schemas';
+import { safeId } from '@/lib/utils';
+
+export const runtime = 'nodejs';
+
+export async function POST(req: NextRequest) {
+  try {
+    const user = await getCurrentSessionUser();
+    const body = await req.json();
+    const parsed = PlanRequestSchema.safeParse(body);
+    if (!parsed.success) {
+      return NextResponse.json(
+        { error: parsed.error.issues[0]?.message || 'Invalid request payload.' },
+        { status: 400 }
+      );
+    }
+
+    await warmSnowCatalogFromS3();
+    const input = parsed.data;
+    const { storyboard, usedFallbackPlanner, notice } =
+      await generateStoryboardWithGemini(input);
+
+    const now = new Date().toISOString();
+    const job: StudioJob = {
+      id: safeId('job'),
+      createdAt: now,
+      updatedAt: now,
+      status: 'planned',
+      stageMessage: usedFallbackPlanner
+        ? 'Local preview storyboard ready (connect GEMINI_API_KEY for live Gemini direction).'
+        : 'Storyboard directed with Gemini.',
+      progress: 100,
+      renderEngine: input.renderEngine,
+      resolution: input.resolution,
+      includeNarration: input.includeNarration,
+      ttsVoice: input.ttsVoice,
+      prompt: input.prompt,
+      resources: input.resources,
+      storyboard,
+      usedFallbackPlanner,
+      isPublic: true,
+      ownerId: user?.id,
+      ownerName: user?.name || 'Snow Creator',
+      views: 0,
+      likes: 0,
+      comments: [],
+    };
+
+    await saveJobAsync(job);
+    return NextResponse.json({ job, notice });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : 'Failed to create storyboard.';
+    return NextResponse.json({ error: msg }, { status: 500 });
+  }
+}

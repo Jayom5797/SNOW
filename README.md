@@ -1,138 +1,73 @@
-# SNOW
+# Snow Studio
 
-SNOW turns a public GitHub repository into a narrated explainer video. A helper reads the code and plans the video, the creator reads and changes the plan, each scene is built from what the code and the repository's own pictures really say, and the result is a video that can be edited, voiced, published as a link and exported as an MP4.
+Turn prompts and uploaded resources into **editable, component-based 30s to 90s videos** powered by **Google AI Studio Free Tier** (`gemini-3.8-flash` + `gemini-3.8-flash-tts`), **266 Snow Visual Styles**, **295 Snow Production Skills**, **250 attributed Prompt Motion video references**, and **AWS Amplify Gen 3**.
 
-Live: https://snow.amplify.app
+---
 
-Built for the AWS Builder Center hackathon "Amplify Your Ideas" (category `#personal-expression`) by **Utsav Singh**.
+## Features
 
-## What it does
+- **Landing Page (`/`)** — Product overview with live Public Gallery showcase and direct entry into the public **Sample Editor**.
+- **Create Studio (`/studio`, login required)** — Enter a prompt, upload resources (images, PDFs, Markdown, code, JSON), pick duration (`30s`–`90s`), aspect ratio (`16:9` / `9:16`), video type, and Snow visual theme (or leave on **Auto** for Gemini to decide).
+- **Snow Studio Component Editor (`/snow-studio`, public sample visible to all)** — Remotion Studio–inspired 4-pane editor:
+  - **Preview / Edit modes**: click to play in `Preview`, click or **drag components directly on the canvas** in `Edit`.
+  - **Individual Visual Layers (`.tsx`)**: `PirateShip.tsx`, `Moon.tsx`, `Lighthouse.tsx`, `OceanWaves.tsx`, `CompassRose.tsx`, `Stars.tsx`, `TitleText.tsx`, `Captions.tsx`, `Background.tsx`.
+  - **Live selection bounding boxes**, **style lock/unlock**, **right-click context menu**, **Apply Timing / Layout to All Scenes**, **live `PirateShip.tsx` / `Overlay.tsx` code overrides**, **standalone Remotion `.tsx` export**, and **AI Edit** powered by Gemini.
+- **Public Gallery (`/gallery`)** — Community showcase of public creator videos with search, theme filters, views, and likes.
+- **Personal Gallery / Dashboard (`/dashboard`, login required)** — Manage private/public videos, stats, edit, watch, export, and delete.
+- **YouTube-Style Watch & Export Page (`/export/[id]`)** — Theater player, clickable chapters, likes, share link, Public/Private toggle, persistent comments, Up Next sidebar, and MP4 download.
+- **Skills & Video Reference Library (`/library`)** — Searchable catalog of **266 Snow visual styles**, **295 Snow production skills**, and **250 attributed [prompt-motion.com](https://prompt-motion.com) video references** (streamed from source CDN with creator credit; no third-party MP4s are redistributed in this repo).
 
-1. **Import.** Paste a public GitHub repository address. A worker reads it (no token, public repositories only), keeps the text files and pictures, and finds the functions, classes and calls (Python in depth, eleven other languages by name).
-2. **Plan.** On `/create` the creator writes a brief. The helper reads the README, the code and the pictures and proposes an outline: a title scene, diagrams, a code scene, pictures, result and statistic cards, an end scene. It says what the brief asked for and the repository cannot show. The creator edits the outline and confirms it.
-3. **Build.** Each scene is built on its own from the outline. Every number on screen has to appear in a file the helper read. Every box in a diagram points at real lines. A picture is chosen by looking at it. The checks are code, not a prompt, and a scene that fails them is sent back.
-4. **Design (optional).** A figure scene can be laid out by a model as its own designed scene, written as code and run in a sandbox with no network.
-5. **Voice.** An AI voice (Amazon Polly) reads each scene's script and is labelled as AI, or the creator records their own voice in the editor with a pointer, pen and camera.
-6. **Edit.** A full studio: timeline, diagram editor, layers (text, pictures, shapes), motion, transitions, captions that follow the spoken words, undo and redo.
-7. **Share and export.** Publishing makes an immutable version with a link that needs no account. Export makes an MP4 (H.264 and AAC) through a Lambda that renders the same scenes frame by frame.
+---
 
-Nothing the helper makes is published or exported without the creator pressing a button.
+## Free Tier Gemini Models
 
-## Architecture
+| Stage | Model | Tier |
+| --- | --- | --- |
+| Storyboard Director & AI Code Edit | `gemini-3.8-flash` | Google AI Studio **Free Tier** |
+| Narration Voiceover (TTS) | `gemini-3.8-flash-tts` | Google AI Studio **Free Tier** |
+| Optional Native Video Clips | `gemini-omni-1.2-flash` | Optional Paid Tier |
+| Local Export | **FFmpeg 9.1** (or browser WebM fallback on serverless) | Local / Browser (**\$0**) |
 
-```mermaid
-flowchart LR
-  Browser["Browser<br/>React, Remotion player, studio"]
-  subgraph Amplify["AWS Amplify Gen 3 (one app)"]
-    Static["React build from the CDN"]
-    API["Express /api<br/>presigned URLs, start jobs"]
-    Backend["Amplify backend<br/>Better Auth, Data API,<br/>PostgreSQL with row level security"]
-  end
-  S3[("S3<br/>code snapshots, recordings,<br/>pictures, exports")]
-  Worker["Worker Lambda<br/>import, agents, voices,<br/>transcripts, designs"]
-  Checker["SceneChecker Lambda<br/>isolated VPC, no route out"]
-  Exporter["Exporter Lambda<br/>Remotion, Chromium, ffmpeg"]
-  AI["Amazon Bedrock<br/>Claude, Nova, Kimi"]
-  Voices["Amazon Polly<br/>Amazon Transcribe"]
+---
 
-  Browser --> Static
-  Browser --> Backend
-  Browser --> API
-  API -->|job file| S3
-  S3 -->|event| Worker
-  Worker --> Backend
-  Worker --> AI
-  Worker --> Voices
-  Worker --> Checker
-  API --> Exporter
-  Exporter --> S3
-  Worker --> S3
-```
-
-- Long work (imports, agent runs, voices, designs, exports) runs in Lambda functions started through a job file in S3, because Amplify server code stops after 60 seconds.
-- The database, sign-in and data access stay on Amplify. Every table has row level security. Viewers of a published link have no account and no table access.
-- Code written by a model (designed scenes) is never run in the page: it runs in a sandboxed frame with no network, and a checker Lambda in an isolated VPC draws it and measures it first.
-- The infrastructure beyond Amplify is in `infra/` (AWS CDK, TypeScript): the worker and exporter stacks for preview and production, alarms, and a monthly budget alert.
-
-## Folders
-
-| Folder | What is in it |
-|---|---|
-| `frontend/` | React 19 and Vite: the studio, the Create flow, the player, the dashboard and the Library |
-| `backend/` | Express API on Amplify and the browser and access-rule tests |
-| `worker/` | The worker Lambda: import, code analysis, agents, voices, designs |
-| `exporter/` | The Lambda image that renders MP4 files and checks designed scenes |
-| `video/` | The Remotion scenes and the kit used by the editor stage and the export |
-| `shared/` | Code used by every part: the tour format, the checks, the voices |
-| `infra/` | CDK stacks |
-| `migrations/` | Database migrations |
-| `.kiro/` | The project notes: requirements, design, tasks and the current state |
-
-## Development
-
-Install dependencies:
+## Local Development
 
 ```bash
 npm install
+cp .env.example .env.local
+# Paste your Google AI Studio API key into GEMINI_API_KEY= in .env.local
+npm run dev
 ```
 
-Start Docker Desktop, then start the local Amplify backend (database and sign-in) together with the React frontend and Express API:
+Open **http://localhost:3000**.
 
-```bash
-aws amplifygen3 local run
-```
+### Demo Accounts (Auto-Seeded)
+| Name | Email | Password |
+| --- | --- | --- |
+| Maya Lin | `maya@snowstudio.dev` | `snow1234` |
+| Kai Drake | `kai@snowstudio.dev` | `pirate123` |
+| Alex Mercer | `alex@snowstudio.dev` | `demo1234` |
 
-- App: http://localhost:3000 (the backend only trusts this origin)
-- Local Amplify console: http://localhost:54323
-- Mail catcher for verification emails: http://localhost:8025
+---
 
-`aws amplifygen3 local stop` stops the backend and keeps its data. Plain `npm run dev` starts the frontend on http://localhost:5173 and the API on port 5000, without the backend.
+## Deploy on AWS Amplify Gen 3
 
-### Tests
+1. Authenticate AWS CLI (`aws login --profile snow` or your SSO profile).
+2. Create the Amplify Gen 3 app:
+   ```bash
+   aws amplifygen3 create --name snow-studio --profile snow
+   ```
+3. Store your Gemini API key securely as a server-side secret:
+   ```bash
+   aws amplifygen3 var set GEMINI_API_KEY --secret --profile snow
+   ```
+4. Deploy preview:
+   ```bash
+   aws amplifygen3 deploy --profile snow
+   ```
+5. After verifying preview, deploy production:
+   ```bash
+   aws amplifygen3 deploy -e production --profile snow
+   ```
 
-```bash
-npm test                                        # unit tests of every package
-npx vitest run shared worker --exclude "**/cdk.out/**"   # shared and worker
-node backend/test/run-all.local.js              # every browser suite (needs `local run`)
-```
-
-The browser suites drive the installed Chrome through `playwright-core`, create temporary users and delete them. The deployed checks create a temporary user on a real environment and refuse production unless `ALLOW_PRODUCTION=1`:
-
-```bash
-node backend/test/import.preview.js <site> <backend>               # import, tour, recording, publish
-node backend/test/create.preview.js <site> <backend> <out dir>     # the Create flow with real model calls
-```
-
-A test never contains a password, token or key as text: they are made at run time, and a test fails if one comes back.
-
-## Deployment
-
-SNOW deploys to AWS Amplify Gen 3 as one app. `amplify.jsonc` holds the build settings.
-
-- A push to `main` deploys production.
-- A push to any other branch deploys preview.
-- The worker and exporter are CDK stacks (`SnowWorkerPreview`, `SnowWorkerProduction`). After a change to `worker/`, `shared/` or `video/`, deploy them from `infra/`:
-
-```bash
-aws sso login --profile snow
-cd infra
-$env:AWS_PROFILE = "snow"
-npx cdk deploy SnowWorkerPreview --require-approval never
-```
-
-A new client-side route needs a rewrite in the `routes` block of `amplify.jsonc`.
-
-## Branch workflow
-
-- Develop on `utsav`. Pushing it deploys the preview environment.
-- `utsav` goes into `main` as one squash commit, then `utsav` is realigned with `main`. Details are in `.kiro/steering/git-workflow.md`.
-
-## Cost and limits
-
-- Models are run through Amazon Bedrock and paid for with AWS credits. Each agent run is limited in steps and tokens, and each person is limited in runs per day.
-- A scene build costs a few cents in the runs measured so far. The cost of a whole video (plan, scenes, designs, voices, export) is measured during the pilot and written in the notes.
-- Public repositories only, 5,000 text files and 300 pictures per import.
-
-## Project notes
-
-For the current state, decisions and the list of what is left, read `.kiro/steering/snow-state.md` and `.kiro/specs/snow-v1/tasks.md`.
+> Built for the **AWS Builder Center "Amplify Your Ideas" Hackathon** using the AWS Amplify Gen 3 agent skill.

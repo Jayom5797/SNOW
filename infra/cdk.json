@@ -1,8 +1,8 @@
 {
-  "app": "npx tsx bin/app.ts",
-  "build": "node ../worker/scripts/build.mjs",
-  "watch": { "include": ["**"], "exclude": ["node_modules", "cdk.out", "**/*.d.ts"] },
+  "app": "npx tsx bin/snow-studio.ts",
   "context": {
-    "@aws-cdk/aws-lambda:recognizeLayerVersion": true
+    "@aws-cdk/aws-lambda:recognizeLayerVersion": true,
+    "@aws-cdk/core:checkSecretUsage": true,
+    "@aws-cdk/core:target-partitions": ["aws"]
   }
 }

@@ -1,1 +1,22 @@
-{"name":"@snow/infra","version":"0.1.0","private":true,"type":"module","scripts":{"synth":"cdk synth --strict","diff":"cdk diff","test":"vitest run"},"dependencies":{"@aws-amplifygen3/backend-client-js":"^1.0.0","@aws-sdk/client-s3":"^3.1186.0","@aws-sdk/credential-providers":"^3.1186.0","aws-cdk-lib":"^2.278.0","constructs":"^10.8.1"},"devDependencies":{"@types/node":"^26.6.11","aws-cdk":"^2.1149.0","esbuild":"^0.28.2","tsx":"^4.23.15","typescript":"^7.0.2","vitest":"^5.1.2"}}
+{
+  "name": "snow-studio-infra",
+  "version": "0.1.0",
+  "private": true,
+  "scripts": {
+    "build": "tsc --noEmit",
+    "synth": "cdk synth --strict",
+    "diff": "cdk diff",
+    "deploy:preview": "cdk deploy SnowStudioWorkerPreview",
+    "deploy:prod": "cdk deploy SnowStudioWorkerProduction"
+  },
+  "dependencies": {
+    "aws-cdk-lib": "^2.210.0",
+    "constructs": "^10.4.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "aws-cdk": "^2.1153.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0"
+  }
+}

@@ -1,0 +1,83 @@
+name: Deploy Snow Studio to AWS Amplify
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: Target Amplify Gen 3 environment
+        required: true
+        default: preview
+        type: choice
+        options:
+          - preview
+          - production
+
+permissions:
+  id-token: write
+  contents: read
+
+concurrency:
+  group: amplify-deploy-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify-and-deploy:
+    name: Build & Deploy (Amplify Gen 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      AWS_REGION: us-east-1
+      TARGET_ENV: ${{ inputs.environment || 'preview' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type-check
+        run: npx tsc --noEmit
+
+      - name: Build Next.js app
+        run: npm run build
+
+      - name: Check AWS OIDC role secret
+        id: check_aws
+        run: |
+          if [ -n "${{ secrets.AWS_DEPLOY_ROLE_ARN }}" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::AWS_DEPLOY_ROLE_ARN secret is not set yet. Build succeeded; skipping AWS deploy step."
+          fi
+
+      - name: Install latest AWS CLI v2 (with amplifygen3)
+        if: steps.check_aws.outputs.configured == 'true'
+        run: |
+          curl -fsSL "https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip" -o "$RUNNER_TEMP/awscliv2.zip"
+          unzip -q "$RUNNER_TEMP/awscliv2.zip" -d "$RUNNER_TEMP/awscli"
+          "$RUNNER_TEMP/awscli/aws/install" --bin-dir "$RUNNER_TEMP/bin" --install-dir "$RUNNER_TEMP/aws-cli" --update
+          echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/bin/aws" --version
+
+      - name: Configure AWS credentials via GitHub OIDC
+        if: steps.check_aws.outputs.configured == 'true'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+
+      - name: Deploy to AWS Amplify Gen 3
+        if: steps.check_aws.outputs.configured == 'true'
+        run: |
+          aws amplifygen3 deploy -e "$TARGET_ENV" --no-cli-pager
