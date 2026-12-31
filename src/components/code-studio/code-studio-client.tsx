@@ -35,6 +35,7 @@ import { ContactSheet, FxPanel, QaPanel, Waveform } from '@/components/snow-stud
 import { runQa } from '@/lib/studio/qa';
 import { SceneLayers } from '@/components/snow-studio/scene-layers';
 import { requestSceneDesign } from '@/lib/design-client';
+import { generationLabel } from '@/lib/generation-label';
 import { compileDraw } from '@/lib/studio/sandbox';
 import { ComponentInspector } from '@/components/snow-studio/component-inspector';
 import { componentBox, corners, drawSelection, hitComponent, type Box } from '@/lib/studio/art-edit';
@@ -245,6 +246,7 @@ export function CodeStudioClient() {
   const artDragRef = useRef<{ mode: 'move' | 'resize'; startX: number; startY: number; origin: ArtComponent; cx: number; cy: number; before: Storyboard; moved: boolean } | null>(null);
   const [artDraft, setArtDraft] = useState<string | null>(null);
   const [designing, setDesigning] = useState<string | null>(null);
+  const [chats, setChats] = useState<Record<string, string[]>>({});
   const [codeView, setCodeView] = useState<'overlay' | 'ship' | 'remotion'>('overlay');
 
   const [overlayCode, setOverlayCode] = useState('');
@@ -625,7 +627,7 @@ export function drawOverlay(ctx, state) {
     });
     if (res.ok) {
       setActiveJob((prev) => (prev ? { ...prev, isPublic: nextPublic } : prev));
-      setAiMsg(nextPublic ? 'Video is now Public in Gallery.' : 'Video set to Private.');
+      setAiMsg(nextPublic ? 'Published to the Gallery.' : 'Unpublished. Only you can see it.');
       setTimeout(() => setAiMsg(null), 2200);
     }
   };
@@ -764,9 +766,12 @@ export function drawOverlay(ctx, state) {
     try {
       // The server designs from the saved storyboard.
       await handleSave();
+      const used: string[] = [];
       for (const [n, sceneId] of sceneIds.entries()) {
-        setDesigning(`Designing scene ${n + 1} of ${sceneIds.length}...`);
-        const components = await requestSceneDesign(activeJob.id, storyboard, sceneId, instruction);
+        setDesigning(`Designing scene ${n + 1} of ${sceneIds.length}...${used.length ? ` (last: ${used[used.length - 1]})` : ''}`);
+        const components = await requestSceneDesign(activeJob.id, storyboard, sceneId, instruction, (info) =>
+          used.push(generationLabel(info))
+        );
         commitStoryboard((prev) => ({
           ...prev,
           studio: { ...prev.studio, art: { ...prev.studio?.art, [sceneId]: { components } } },
@@ -774,11 +779,35 @@ export function drawOverlay(ctx, state) {
       }
       setArtDraft(null);
       setAiPrompt('');
-      setAiMsg(`AI rewrote ${sceneIds.length === 1 ? 'this scene' : `${sceneIds.length} scenes`}.`);
+      setAiMsg(`AI rewrote ${sceneIds.length === 1 ? 'this scene' : `${sceneIds.length} scenes`}: ${used.join(' | ')}`);
     } catch (err) {
       setCodeError(err instanceof Error ? err.message : 'Scene design failed.');
     } finally {
       setDesigning(null);
+      setAiBusy(false);
+    }
+  };
+
+  /** Chat for one component: only its code is rewritten. */
+  const askComponent = async (name: string, request: string) => {
+    if (!activeJob || !storyboard || !selectedScene) return;
+    const sceneId = selectedScene.id;
+    const chatKey = `${sceneId}/${name}`;
+    const say = (line: string) => setChats((prev) => ({ ...prev, [chatKey]: [...(prev[chatKey] || []), line] }));
+    say(`You: ${request}`);
+    setAiBusy(true);
+    try {
+      await handleSave();
+      let used = '';
+      const components = await requestSceneDesign(activeJob.id, storyboard, sceneId, request, (info) => (used = generationLabel(info)), name);
+      commitStoryboard((prev) => ({
+        ...prev,
+        studio: { ...prev.studio, art: { ...prev.studio?.art, [sceneId]: { components } } },
+      }));
+      say(`AI: updated (${used}). Undo reverts it.`);
+    } catch (err) {
+      say(`AI: ${err instanceof Error ? err.message : 'could not change it.'}`);
+    } finally {
       setAiBusy(false);
     }
   };
@@ -946,7 +975,7 @@ export function drawOverlay(ctx, state) {
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#090D13] text-[#EDF2F7]">
+    <div className="flex min-h-screen flex-col bg-[#090D13] text-[#EDF2F7] lg:h-screen lg:overflow-hidden">
       <WorkspaceBar title="Snow Studio" />
 
       {/* Top Studio Action Bar (Remotion Studio style) */}
@@ -957,7 +986,7 @@ export function drawOverlay(ctx, state) {
             SNOW STUDIO
           </span>
           <span className="rounded-md border border-[#E9AD52]/40 bg-[#E9AD52]/12 px-2 py-1 font-mono-code text-[10px] font-semibold text-[#E9AD52]">
-            SAMPLE · VISIBLE TO ALL
+            {activeJob.isPublic !== false ? 'PUBLISHED' : 'DRAFT'}
           </span>
           <select
             value={activeJob.id}
@@ -1048,7 +1077,7 @@ export function drawOverlay(ctx, state) {
                 : 'border-[#243245] bg-[#121A26] text-[#9FB3C8]'
             }`}
           >
-            {activeJob.isPublic !== false ? 'Public' : 'Private'}
+            {activeJob.isPublic !== false ? 'Published ✓' : 'Publish'}
           </button>
 
           <a
@@ -1080,7 +1109,7 @@ export function drawOverlay(ctx, state) {
       </div>
 
       {/* Main 3-Column IDE Workspace */}
-      <div className="grid flex-1 grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_350px]">
+      <div className="grid flex-1 grid-cols-1 lg:min-h-0 lg:grid-cols-[220px_minmax(0,1fr)_320px] lg:grid-rows-[minmax(0,1fr)]">
         {/* LEFT PANE: Component Tree */}
         <aside className="border-b border-[#1D2736] bg-[#0B1018] lg:relative lg:border-r lg:border-b-0">
           {/* Absolute on desktop so long lists scroll here and never push the preview. */}
@@ -1313,7 +1342,7 @@ export function drawOverlay(ctx, state) {
         </aside>
 
         {/* CENTER PANE: Frame-Accurate Preview Stage */}
-        <main className="flex min-w-0 flex-col bg-[#060A0F]">
+        <main className="flex min-h-0 min-w-0 flex-col bg-[#060A0F]">
           {activeJob.narrationAudioUrl && (
             <audio
               ref={audioRef}
@@ -1323,7 +1352,7 @@ export function drawOverlay(ctx, state) {
             />
           )}
 
-          <div className="flex flex-1 flex-col items-center justify-center gap-2 p-4 sm:p-6">
+          <div className="flex min-h-0 flex-1 flex-col items-center gap-2 p-3">
             <div className="flex w-full max-w-[920px] items-center justify-between px-1 font-mono-code text-[10.5px]">
               {editorMode === 'edit' ? (
                 <span className="text-[#E9AD52]">
@@ -1340,12 +1369,11 @@ export function drawOverlay(ctx, state) {
                 </span>
               )}
             </div>
-            <div
-              className={`overflow-hidden rounded-xl border bg-black shadow-2xl ${
-                editorMode === 'edit' ? 'border-[#E9AD52]/45' : 'border-[#1E2B3C]'
-              } ${portrait ? 'h-[480px]' : 'w-full max-w-[920px]'}`}
-            >
+            {/* The canvas takes whatever height is left, keeping its shape. */}
+            <div className="flex w-full items-center justify-center lg:min-h-0 lg:flex-1 lg:[container-type:size]">
               <canvas
+                style={{ width: `min(100%, ${canvasW}px, ${(canvasW / canvasH) * 100}cqh)`, aspectRatio: `${canvasW} / ${canvasH}` }}
+                className={`rounded-xl border bg-black shadow-2xl ${editorMode === 'edit' ? 'border-[#E9AD52]/45' : 'border-[#1E2B3C]'}`}
                 ref={canvasRef}
                 width={canvasW}
                 height={canvasH}
@@ -1509,9 +1537,6 @@ export function drawOverlay(ctx, state) {
                   handleSelectLayer(hit);
                   setContextMenu({ x: e.clientX, y: e.clientY, layer: hit });
                 }}
-                className={`${
-                  portrait ? 'h-full w-auto' : 'aspect-video w-full'
-                } ${editorMode === 'edit' ? 'cursor-crosshair' : 'cursor-pointer'}`}
               />
             </div>
           </div>
@@ -1666,6 +1691,9 @@ export function drawOverlay(ctx, state) {
             {inspectorTab === 'props' && !selectedLayer && artComponents?.[artIndex] && (
               <div className="mb-3 border-b border-[#1D2736] pb-3">
                 <ComponentInspector
+                  chat={chats[`${selectedScene?.id}/${artComponents[artIndex].name}`] || []}
+                  busy={aiBusy}
+                  onAsk={(request) => void askComponent(artComponents[artIndex].name, request)}
                   component={artComponents[artIndex]}
                   index={artIndex}
                   total={artComponents.length}
@@ -2860,7 +2888,7 @@ export function drawOverlay(ctx, state) {
       </div>
 
       {/* BOTTOM PANE: Remotion-Style Multi-Track Sequence Timeline */}
-      <footer className="border-t border-[#1D2736] bg-[#0B1018] px-4 py-3">
+      <footer className="shrink-0 border-t border-[#1D2736] bg-[#0B1018] px-4 py-2">
         <div className="mb-1.5 flex items-center justify-between font-mono-code text-[10px] text-[#7890A8]">
           <span>SEQUENCE TIMELINE ({totalDuration}s · {totalFrames} FRAMES @ {fps} FPS)</span>
           <span>Click or drag ruler to scrub · Click any clip to inspect</span>
@@ -2870,7 +2898,6 @@ export function drawOverlay(ctx, state) {
           {/* Track labels */}
           <div className="hidden w-28 shrink-0 space-y-1.5 pt-5 font-mono-code text-[10px] text-[#7C93AA] sm:block">
             <div className="flex h-8 items-center">Sequences</div>
-            <div className="flex h-6 items-center">FX / Overlay</div>
             <div className="flex h-6 items-center">Audio (TTS)</div>
           </div>
 
@@ -2923,11 +2950,6 @@ export function drawOverlay(ctx, state) {
                   </button>
                 );
               })}
-            </div>
-
-            {/* Track 2: Atmosphere / Overlay */}
-            <div className="mb-1.5 flex h-6 w-full items-center rounded border border-[#243245] bg-[#132030] px-2 font-mono-code text-[10px] text-[#9BC4DC]">
-              Atmosphere: {fx.atmosphere === 'auto' ? 'auto-matched' : fx.atmosphere} · drawOverlay() active
             </div>
 
             {/* Track 3: Audio Track */}

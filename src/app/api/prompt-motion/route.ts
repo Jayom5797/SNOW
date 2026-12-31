@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
+import { promptMotionEnabled } from '@/lib/features';
 import { getObjectJson, isS3Enabled } from '@/lib/storage';
 
 export const runtime = 'nodejs';
@@ -87,6 +88,7 @@ function withImported(item: PromptMotionRef, entry: ImportedEntry | undefined) {
 }
 
 export async function GET(req: NextRequest) {
+  if (!promptMotionEnabled()) return NextResponse.json({ enabled: false, total: 0, tags: [], items: [] });
   const sp = req.nextUrl.searchParams;
   const q = (sp.get('q') || '').trim().toLowerCase();
   const tag = (sp.get('tag') || '').trim().toLowerCase();

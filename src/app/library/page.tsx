@@ -45,6 +45,18 @@ export default function LibraryPage() {
     setTimeout(() => setCopiedSlug(null), 1500);
   };
 
+  // The video references exist only where the feature is switched on.
+  const [refsEnabled, setRefsEnabled] = useState(false);
+  useEffect(() => {
+    fetch('/api/prompt-motion?limit=12')
+      .then((r) => r.json())
+      .then((d) => {
+        setRefsEnabled(d.enabled !== false);
+        if (typeof d.total === 'number') setRefTotal(d.total);
+      })
+      .catch(() => undefined);
+  }, []);
+
   const [guideTitle, setGuideTitle] = useState('');
   const [guideMd, setGuideMd] = useState<string | null>(null);
   const [guideLoading, setGuideLoading] = useState(false);
@@ -140,8 +152,8 @@ export default function LibraryPage() {
               Snow Skills & Reference Library
             </h1>
             <p className="mt-1 text-sm text-[var(--fg-muted)]">
-              {counts.styleCount} visual styles, {counts.productionCount} production skills, and{' '}
-              {refTotal} attributed Prompt Motion video references.
+              {counts.styleCount} visual styles and {counts.productionCount} production skills
+              {refsEnabled ? `, plus ${refTotal} attributed Prompt Motion video references` : ''}.
             </p>
           </div>
 
@@ -168,17 +180,17 @@ export default function LibraryPage() {
             >
               Production ({counts.productionCount})
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('refs')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                tab === 'refs'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" /> Video Refs ({refTotal})
-            </button>
+            {refsEnabled && (
+              <button
+                type="button"
+                onClick={() => setTab('refs')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  tab === 'refs' ? 'bg-[var(--accent)] text-[var(--accent-fg)]' : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                <Film className="h-3.5 w-3.5" /> Video Refs ({refTotal})
+              </button>
+            )}
           </div>
         </div>
 

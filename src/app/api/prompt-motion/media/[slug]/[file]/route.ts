@@ -1,6 +1,7 @@
 import { GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { NextRequest, NextResponse } from 'next/server';
+import { promptMotionEnabled } from '@/lib/features';
 import { getS3BucketName, getS3Prefix, getS3Region, isS3Enabled } from '@/lib/storage';
 
 export const runtime = 'nodejs';
@@ -11,7 +12,7 @@ let client: S3Client | null = null;
 /** Redirects to a short-lived S3 link, so large videos do not stream through the app. */
 export async function GET(_req: NextRequest, context: { params: Promise<{ slug: string; file: string }> }) {
   const { slug, file } = await context.params;
-  if (!isS3Enabled() || !/^[a-zA-Z0-9_-]+$/.test(slug) || !FILES.has(file)) {
+  if (!promptMotionEnabled() || !isS3Enabled() || !/^[a-zA-Z0-9_-]+$/.test(slug) || !FILES.has(file)) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
   client ??= new S3Client({ region: getS3Region() });

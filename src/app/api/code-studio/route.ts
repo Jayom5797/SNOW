@@ -235,7 +235,7 @@ ${currentCode}`;
   } catch (err) {
     if ((err as { status?: number }).status === 429) {
       return NextResponse.json(
-        { error: 'Gemini quota is used up. Try again after it resets.' },
+        { error: err instanceof Error ? err.message : 'Gemini quota is used up.' },
         { status: 429 }
       );
     }

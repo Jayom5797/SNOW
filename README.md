@@ -68,15 +68,14 @@ Workflow file: [`.github/workflows/deploy-amplify.yml`](./.github/workflows/depl
 
 ```bash
 npm install
-cp .env.example .env.local
-# Add GEMINI_API_KEY in .env.local
+# Create .env.local and add GEMINI_API_KEY (or GEMINI_API_KEYS=key1,key2,...)
 npm run dev
 ```
 
 Open `http://localhost:3000`. Without `BUCKET_NAME`, SNOW automatically reads and writes inside `./generated/` and bundled `./src/data/*.json`.
 
 ### Key Environment Variables
-See [`.env.example`](./.env.example):
+Set these in `.env.local`:
 - `GEMINI_API_KEY`, `GEMINI_TEXT_MODEL`, `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE`
 - `SNOW_SESSION_SECRET`, `APP_URL`
 - `BUCKET_NAME`, `BUCKET_REGION`, `S3_PREFIX` (auto-injected by Amplify Gen 3 S3 integration)

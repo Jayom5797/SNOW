@@ -5,6 +5,7 @@ import { putObjectBuffer } from '@/lib/storage';
 import { getProviderStatus, synthesizeWithPolly } from '@/lib/ai-providers';
 import { generateStoryboardNarration } from '@/lib/gemini-video';
 import { requireOwnedJob } from '@/lib/access';
+import { withVideoKey } from '@/lib/gemini-keys';
 import { keepAliveJson } from '@/lib/keep-alive';
 import { updateJobAsync } from '@/lib/job-store';
 
@@ -64,11 +65,9 @@ export async function POST(
       error: undefined,
     });
 
-    const { wavPath, publicUrl } = await generateStoryboardNarration({
-      jobId: id,
-      storyboard: job.storyboard,
-      voice,
-    });
+    const { wavPath, publicUrl, keyNumber } = await withVideoKey(job.keyNumber, () =>
+      generateStoryboardNarration({ jobId: id, storyboard: job.storyboard, voice })
+    );
 
     const aligned = alignNarration(parseWav(fs.readFileSync(wavPath)), job.storyboard.scenes);
     const track = Buffer.from(encodeWav(aligned.pcm));
@@ -86,7 +85,7 @@ export async function POST(
       error: undefined,
     });
 
-    return { job: updated, audioUrl: publicUrl, provider: 'gemini' };
+    return { job: updated, audioUrl: publicUrl, provider: 'gemini', keyNumber };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'TTS narration failed.';
     const updated = await updateJobAsync(id, {

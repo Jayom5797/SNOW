@@ -153,6 +153,26 @@ export const PlanRequestSchema = z.object({
   includeNarration: z.boolean().default(true),
   ttsVoice: z.string().default('Kore'),
   pastedContext: z.string().optional(),
+  /** The user-approved direction from the review step. */
+  direction: z
+    .object({
+      title: z.string().max(120),
+      themeId: z.string().max(80),
+      productionIds: z.array(z.string().max(80)).max(4),
+      palette: z.object({
+        background: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        surface: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        text: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        muted: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        accent: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+        accentAlt: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+      }),
+      tone: z.string().max(200),
+      audience: z.string().max(200),
+      outline: z.array(z.object({ title: z.string().max(120), idea: z.string().max(400) })).max(9),
+      reason: z.string().max(400),
+    })
+    .optional(),
 });
 
 export type PlanRequest = z.infer<typeof PlanRequestSchema>;
@@ -186,6 +206,8 @@ export interface ExportReport {
 }
 
 export interface StudioJob {
+  /** Position of the API key this video is generated with. */
+  keyNumber?: number;
   id: string;
   createdAt: string;
   updatedAt: string;

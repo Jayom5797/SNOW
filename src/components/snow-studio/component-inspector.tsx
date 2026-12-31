@@ -1,6 +1,7 @@
 'use client';
 
-import { ArrowDown, ArrowUp, Copy, Lock, Trash2, Unlock } from 'lucide-react';
+import { ArrowDown, ArrowUp, Copy, Lock, Sparkles, Trash2, Unlock } from 'lucide-react';
+import { useState } from 'react';
 import { codeColors } from '@/lib/studio/art-edit';
 import type { ArtComponent } from '@/lib/studio/scene-art';
 import { ColorField } from './color-field';
@@ -16,6 +17,9 @@ export function ComponentInspector({
   onMove,
   onDuplicate,
   onDelete,
+  chat,
+  busy,
+  onAsk,
 }: {
   component: ArtComponent;
   index: number;
@@ -24,7 +28,12 @@ export function ComponentInspector({
   onMove: (direction: -1 | 1) => void;
   onDuplicate: () => void;
   onDelete: () => void;
+  /** Earlier requests and replies for this component. */
+  chat: string[];
+  busy: boolean;
+  onAsk: (request: string) => void;
 }) {
+  const [ask, setAsk] = useState('');
   const locked = Boolean(component.locked);
   const sliders = [
     { key: 'x', label: 'Horizontal position', min: -1, max: 1, step: 0.005, fallback: 0 },
@@ -43,6 +52,36 @@ export function ComponentInspector({
           {locked ? 'Locked' : 'Lock'}
         </button>
       </div>
+
+      <form
+        className="space-y-1.5 rounded-lg border border-[#2B3B50] bg-[#0D141F] p-2"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (!ask.trim() || busy || locked) return;
+          onAsk(ask.trim());
+          setAsk('');
+        }}
+      >
+        <div className="text-[11px] font-semibold text-white">Ask AI to change only this component</div>
+        {chat.length > 0 && (
+          <ul aria-label="Component chat" className="max-h-24 space-y-1 overflow-y-auto text-[11px] text-[#9FB3C8]">
+            {chat.map((line, i) => (
+              <li key={i}>{line}</li>
+            ))}
+          </ul>
+        )}
+        <textarea
+          rows={2}
+          aria-label="Change request for this component"
+          value={ask}
+          onChange={(e) => setAsk(e.target.value)}
+          placeholder={`Example: make the ${component.name} bigger wings and golden`}
+          className="w-full rounded border border-[#243245] bg-[#101824] p-1.5 text-[11px] text-white"
+        />
+        <button type="submit" className={`${button} w-full`} disabled={busy || locked || !ask.trim()}>
+          <Sparkles className="h-3 w-3" /> {busy ? 'Rewriting...' : 'Regenerate this component'}
+        </button>
+      </form>
 
       <label className="flex items-center gap-2 text-[#9FB3C8]">
         <input type="checkbox" checked={!component.hidden} disabled={locked} onChange={(e) => onChange({ hidden: !e.target.checked })} />

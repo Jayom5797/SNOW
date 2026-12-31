@@ -13,7 +13,8 @@ import {
   type StoryboardScene,
   StoryboardSchema,
 } from './schemas';
-import { withGemini } from './gemini-keys';
+import { AllKeysSpentError, withGemini } from './gemini-keys';
+import { textModels } from './gemini-limits';
 import { loadPlanGuides, planSkillsWithNova } from './skill-planner';
 import { safeId } from './utils';
 
@@ -453,16 +454,35 @@ function buildFallbackStoryboard(
 
 const PLANNING_BUDGET_MS = 45_000;
 
+export interface Generator {
+  model: string;
+  modelIndex: number;
+  keyNumber: number;
+}
+
 export async function generateStoryboardWithGemini(
   request: PlanRequest
-): Promise<{ storyboard: Storyboard; usedFallbackPlanner: boolean; notice?: string }> {
+): Promise<{ storyboard: Storyboard; usedFallbackPlanner: boolean; notice?: string; generator?: Generator }> {
   const env = getEnv();
 
   // The function limit is 60s, so planning works to a fixed deadline.
   const deadline = Date.now() + PLANNING_BUDGET_MS;
 
   // Step 1: Nova picks the skills. Its style then drives the palette and the prompt.
-  const plan = await planSkillsWithNova(request);
+  const approved = request.direction;
+  const plan = approved
+    ? {
+        styleId: approved.themeId,
+        productionIds: approved.productionIds,
+        reason: approved.reason || 'Approved by you.',
+        plan: [
+          `Title: ${approved.title}`,
+          `Tone: ${approved.tone}. Audience: ${approved.audience}.`,
+          `Use exactly these ${approved.outline.length} scenes in order:`,
+          ...approved.outline.map((o, i) => `${i + 1}. ${o.title}: ${o.idea}`),
+        ].join('\n'),
+      }
+    : await planSkillsWithNova(request);
   const req = plan ? { ...request, themeId: plan.styleId } : request;
   if (!env.hasApiKey) {
     return {
@@ -511,42 +531,49 @@ export async function generateStoryboardWithGemini(
   }
 
   // The preferred model is often overloaded or out of free quota, so try the others in turn.
-  const models = [
-    ...new Set([
-      env.textModel,
-      ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-3.6-flash,gemini-3.5-flash-lite')
-        .split(',')
-        .map((m) => m.trim())
-        .filter(Boolean),
-    ]),
-  ];
+  const models = textModels(env.textModel);
   let jsonText = '';
   let reason: 'quota' | 'busy' = 'busy';
+  let generator: Generator | undefined;
+  const spent: AllKeysSpentError[] = [];
   for (const [i, model] of models.entries()) {
     // Share what is left so that later models still get a turn.
     const remaining = deadline - Date.now();
     if (remaining < 4_000) break;
     const timeout = Math.min(remaining, Math.max(12_000, remaining - 12_000 * (models.length - 1 - i)));
     try {
-      const resp = await withGemini(model, (ai) =>
-        ai.models.generateContent({
-          model,
-          contents,
-          config: {
-            responseMimeType: 'application/json',
-            responseJsonSchema: RESPONSE_JSON_SCHEMA,
-            abortSignal: AbortSignal.timeout(timeout),
-          },
-        })
+      let keyNumber = 0;
+      const resp = await withGemini(
+        model,
+        (ai) =>
+          ai.models.generateContent({
+            model,
+            contents,
+            config: {
+              responseMimeType: 'application/json',
+              responseJsonSchema: RESPONSE_JSON_SCHEMA,
+              abortSignal: AbortSignal.timeout(timeout),
+            },
+          }),
+        undefined,
+        { retries: 1, deadline: Date.now() + timeout, onKey: (n) => (keyNumber = n) }
       );
       jsonText = resp.text ?? '';
-      if (jsonText) break;
+      if (jsonText) {
+        generator = { model, modelIndex: i, keyNumber };
+        break;
+      }
     } catch (err) {
       const { status, name } = err as { status?: number; name?: string };
+      if (err instanceof AllKeysSpentError) spent.push(err);
       if (status === 429) reason = 'quota';
-      else if (status !== 503 && status !== 404 && name !== 'AbortError' && name !== 'TimeoutError') throw err;
+      else if (status !== 500 && status !== 503 && status !== 504 && status !== 404 && name !== 'AbortError' && name !== 'TimeoutError') throw err;
       console.error(`Storyboard model ${model} unavailable (${status ?? name}).`);
     }
+  }
+  // Every key is out of quota for every model: say so instead of returning a template.
+  if (!jsonText && spent.length === models.length) {
+    throw spent.reduce((a, b) => (a.earliest < b.earliest ? a : b));
   }
   if (!jsonText) {
     const template = buildFallbackStoryboard(req, reason);
@@ -683,5 +710,9 @@ export async function generateStoryboardWithGemini(
     scenes: normalizedScenes,
   });
 
-  return { storyboard, usedFallbackPlanner: false };
+  // Colors and title chosen on the review step win over the model's own.
+  const reviewed = approved
+    ? { ...storyboard, palette: approved.palette, projectTitle: approved.title || storyboard.projectTitle }
+    : storyboard;
+  return { storyboard: reviewed, usedFallbackPlanner: false, generator };
 }

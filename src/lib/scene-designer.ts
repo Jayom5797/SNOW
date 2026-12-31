@@ -1,7 +1,8 @@
 /** Asks an AI model to write the drawing components for one scene, guided by its SKILL.md files. */
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { getEnv } from './env';
-import { withGemini } from './gemini-keys';
+import { AllKeysSpentError, withGemini } from './gemini-keys';
+import { textModels } from './gemini-limits';
 import type { Storyboard } from './schemas';
 import { loadSnowGuide } from './snow-catalog';
 import { compileDraw } from './studio/sandbox';
@@ -60,18 +61,22 @@ function parseComponents(raw: string): ArtComponent[] {
   return components;
 }
 
-async function askGemini(model: string, prompt: string, timeout: number): Promise<string> {
-  const resp = await withGemini(model, (ai) =>
-    ai.models.generateContent({
-      model,
-      contents: prompt,
-      config: {
-        responseMimeType: 'application/json',
-        // Long reasoning does not fit the request limit.
-        thinkingConfig: { thinkingLevel: 'LOW' as never },
-        abortSignal: AbortSignal.timeout(timeout),
-      },
-    })
+async function askGemini(model: string, prompt: string, timeout: number, onKey: (n: number) => void): Promise<string> {
+  const resp = await withGemini(
+    model,
+    (ai) =>
+      ai.models.generateContent({
+        model,
+        contents: prompt,
+        config: {
+          responseMimeType: 'application/json',
+          // Long reasoning does not fit the request limit.
+          thinkingConfig: { thinkingLevel: 'LOW' as never },
+          abortSignal: AbortSignal.timeout(timeout),
+        },
+      }),
+    undefined,
+    { retries: 1, deadline: Date.now() + timeout, onKey }
   );
   return resp.text ?? '';
 }
@@ -95,8 +100,10 @@ export async function designScene(options: {
   prompt: string;
   instruction?: string;
   current?: ArtComponent[];
-}): Promise<{ components: ArtComponent[]; model: string }> {
-  const { storyboard, sceneIndex, instruction, current } = options;
+  /** Rewrite only this component. */
+  only?: string;
+}): Promise<{ components: ArtComponent[]; model: string; modelIndex: number; keyNumber: number }> {
+  const { storyboard, sceneIndex, instruction, current, only } = options;
   const scene = storyboard.scenes[sceneIndex];
   const deadline = Date.now() + 52_000;
 
@@ -127,14 +134,15 @@ All scenes (keep one consistent art style): ${storyboard.scenes.map((s, i) => `$
 THIS SCENE (${sceneIndex + 1} of ${storyboard.scenes.length}, ${scene.durationSec}s):
 ${JSON.stringify({ layout: scene.layout, headline: scene.headline, subline: scene.subline, bullets: scene.bullets, stat: scene.statValue, nodes: scene.diagramNodes, narration: scene.narration, visualIdea: scene.visualPrompt })}
 ${current?.length && instruction ? `\nCURRENT COMPONENTS (change them as the user asks, keep what they did not mention):\n${JSON.stringify(current)}` : ''}
-${instruction ? `\nUSER EDIT REQUEST (most important):\n${instruction.slice(0, 1000)}` : ''}`;
+${instruction ? `\nUSER EDIT REQUEST (most important):\n${instruction.slice(0, 1000)}` : ''}${only ? `\n\nREWRITE ONLY the component "${only}". Return JSON with exactly ONE component named "${only}". The others stay as they are, so match their style and do not redraw what they draw. Keep it in the same area unless asked to move it.` : ''}`;
 
   const env = getEnv();
+  let keyNumber = 0;
   const attempts: Array<{ name: string; run: (p: string, ms: number) => Promise<string>; max: number }> = [];
-  if (env.hasApiKey) {
-    for (const [model, max] of [[env.textModel, 40_000], ['gemini-3.6-flash', 30_000], ['gemini-3.5-flash-lite', 25_000]] as const) {
-      attempts.push({ name: model, max, run: (p, ms) => askGemini(model, p, ms) });
-    }
+  const models = env.hasApiKey ? textModels(env.textModel) : [];
+  const limits = [40_000, 30_000, 25_000];
+  for (const [i, model] of models.entries()) {
+    attempts.push({ name: model, max: limits[i] ?? 25_000, run: (p, ms) => askGemini(model, p, ms, (n) => (keyNumber = n)) });
   }
   const nova = process.env.BEDROCK_MODEL_ID?.trim();
   if (nova) attempts.push({ name: nova, max: 30_000, run: (p, ms) => askBedrock(nova, p, ms) });
@@ -142,6 +150,7 @@ ${instruction ? `\nUSER EDIT REQUEST (most important):\n${instruction.slice(0, 1
 
   let lastProblem = 'the models did not answer';
   let feedback = '';
+  const spent: AllKeysSpentError[] = [];
   for (const [i, attempt] of attempts.entries()) {
     const remaining = deadline - Date.now();
     if (remaining < 8_000) break;
@@ -151,12 +160,16 @@ ${instruction ? `\nUSER EDIT REQUEST (most important):\n${instruction.slice(0, 1
       const raw = await attempt.run(request + feedback, Math.min(attempt.max, Math.max(10_000, remaining - reserve)));
       const components = parseComponents(raw);
       validate(components);
-      return { components, model: attempt.name };
+      if (only && components.length !== 1) throw new DesignError(`Return exactly one component named ${only}.`);
+      // Models are numbered M0, M1, ...; only Gemini calls use a numbered key.
+      return { components, model: attempt.name, modelIndex: i, keyNumber: i < models.length ? keyNumber : 0 };
     } catch (err) {
+      if (err instanceof AllKeysSpentError) spent.push(err);
       lastProblem = err instanceof Error ? err.message.slice(0, 200) : 'failed';
       if (err instanceof DesignError) feedback = `\n\nA previous attempt was rejected: ${lastProblem}. Fix that.`;
       console.error(`Scene design with ${attempt.name} failed: ${lastProblem}`);
     }
   }
+  if (spent.length && spent.length === models.length) throw spent[0];
   throw new Error(`Could not design this scene (${lastProblem}). Try again.`);
 }

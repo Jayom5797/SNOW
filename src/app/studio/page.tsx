@@ -1,549 +1,358 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import {
-  AlertCircle,
-  Clapperboard,
-  FolderOpen,
-  Layers,
-  SlidersHorizontal,
-} from 'lucide-react';
-import { WorkspaceBar } from '@/components/layout/workspace-bar';
-import { requestSceneDesign } from '@/lib/design-client';
+import { useRouter } from 'next/navigation';
+import { useEffect, useState } from 'react';
+import { Loader2, Sparkles, X } from 'lucide-react';
 import { AuthGate } from '@/components/layout/auth-gate';
-import { VideoStage } from '@/components/player/video-stage';
-import { PipelineDiagram } from '@/components/studio/pipeline-diagram';
-import { StoryboardBoard } from '@/components/studio/storyboard-board';
-import { ThemeDrawer } from '@/components/studio/theme-drawer';
-import { DurationSlider } from '@/components/ui/duration-slider';
-import { ResourceDropzone } from '@/components/ui/resource-dropzone';
-import { ThinkingOrb } from '@/components/ui/thinking-orb';
-import { estimateGenerationCost } from '@/lib/cost';
-import type {
-  AspectRatio,
-  RenderEngine,
-  Resolution,
-  ResourceItem,
-  Storyboard,
-  StudioJob,
-  VideoType,
-} from '@/lib/schemas';
-import { buildSceneTimings } from '@/lib/scene-renderer';
+import { WorkspaceBar } from '@/components/layout/workspace-bar';
+import { ColorField } from '@/components/snow-studio/color-field';
+import type { Suggestion } from '@/lib/brief';
+import { requestSceneDesign } from '@/lib/design-client';
+import { generationLabel } from '@/lib/generation-label';
+import type { ResourceItem, StudioJob, StudioPalette } from '@/lib/schemas';
 
-const VIDEO_TYPES: Array<{ id: VideoType; label: string }> = [
-  { id: 'auto', label: 'Auto (Gemini decides)' },
-  { id: 'explainer', label: 'Explainer' },
-  { id: 'product-launch', label: 'Product Launch' },
-  { id: 'architecture-walkthrough', label: 'Architecture / Technical' },
-  { id: 'data-story', label: 'Data Story' },
-  { id: 'news-brief', label: 'News / Update Brief' },
-  { id: 'visual-narrative', label: 'Visual Narrative' },
-];
+type Step = 'brief' | 'review' | 'generate';
 
-const VOICES = ['Kore', 'Puck', 'Charon', 'Fenrir', 'Aoede'];
+const field = 'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm';
+const primary = 'inline-flex items-center justify-center gap-2 rounded-lg bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-fg)] disabled:opacity-50';
+const secondary = 'rounded-lg border border-[var(--border)] px-4 py-2 text-sm';
 
-export default function StudioPage() {
-  const [hasApiKey, setHasApiKey] = useState(false);
-  const [ffmpegReady, setFfmpegReady] = useState(false);
-  const [catalogCounts, setCatalogCounts] = useState({ styleCount: 266, productionCount: 295 });
+async function api<T>(path: string, body: unknown, method = 'POST'): Promise<T> {
+  const res = await fetch(path, { method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  const data = await res.json().catch(() => ({ error: 'The request was cut off. Try again.' }));
+  if (!res.ok || data.error) throw new Error(data.error || 'Request failed.');
+  return data as T;
+}
 
+async function upload(files: File[]): Promise<ResourceItem[]> {
+  const form = new FormData();
+  files.forEach((f) => form.append('files', f));
+  const res = await fetch('/api/upload', { method: 'POST', body: form });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error || 'Upload failed.');
+  return data.resources;
+}
+
+/** Takes still frames from a reference video in the browser, so the video itself is never uploaded. */
+async function videoFrames(file: File, count = 6): Promise<File[]> {
+  const video = document.createElement('video');
+  video.muted = true;
+  video.src = URL.createObjectURL(file);
+  const once = (event: string) =>
+    new Promise<void>((resolve, reject) => {
+      video.addEventListener(event, () => resolve(), { once: true });
+      video.addEventListener('error', () => reject(new Error(`Could not read ${file.name}.`)), { once: true });
+    });
+  try {
+    await once('loadeddata');
+    const canvas = document.createElement('canvas');
+    canvas.width = 640;
+    canvas.height = Math.round((640 * video.videoHeight) / Math.max(1, video.videoWidth));
+    const frames: File[] = [];
+    for (let i = 0; i < count; i++) {
+      const seeked = once('seeked');
+      video.currentTime = ((i + 0.5) / count) * video.duration;
+      await seeked;
+      canvas.getContext('2d')!.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const blob = await new Promise<Blob>((resolve) => canvas.toBlob((b) => resolve(b!), 'image/jpeg', 0.8));
+      frames.push(new File([blob], `video-frame-${i + 1}.jpg`, { type: 'image/jpeg' }));
+    }
+    return frames;
+  } finally {
+    URL.revokeObjectURL(video.src);
+  }
+}
+
+export default function CreatePage() {
+  const router = useRouter();
+  const [step, setStep] = useState<Step>('brief');
   const [prompt, setPrompt] = useState('');
-  const [pastedContext, setPastedContext] = useState('');
-  const [resources, setResources] = useState<ResourceItem[]>([]);
-  const [videoType, setVideoType] = useState<VideoType>('auto');
-  const [themeId, setThemeId] = useState('auto');
-  const [themeLabel, setThemeLabel] = useState('Auto (Gemini picks)');
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
+  const [links, setLinks] = useState('');
+  const [files, setFiles] = useState<File[]>([]);
   const [durationSec, setDurationSec] = useState(45);
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('16:9');
-  const [renderEngine, setRenderEngine] = useState<RenderEngine>('free-motion');
-  const [resolution, setResolution] = useState<Resolution>('720p');
-  const [includeNarration, setIncludeNarration] = useState(true);
-  const [ttsVoice, setTtsVoice] = useState('Kore');
+  const [aspectRatio, setAspectRatio] = useState<'16:9' | '9:16'>('16:9');
+  const [voiceover, setVoiceover] = useState(true);
+  const [resources, setResources] = useState<ResourceItem[]>([]);
+  const [suggestion, setSuggestion] = useState<Suggestion | null>(null);
+  const [busy, setBusy] = useState('');
+  const [error, setError] = useState('');
+  const [log, setLog] = useState<string[]>([]);
+  const [jobId, setJobId] = useState('');
 
-  const [planning, setPlanning] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [job, setJob] = useState<StudioJob | null>(null);
-  const [activeTime, setActiveTime] = useState(0);
-
+  // Old links to an existing video open it in the editor.
   useEffect(() => {
-    fetch('/api/status')
-      .then((r) => r.json())
-      .then((data) => {
-        setHasApiKey(Boolean(data.hasApiKey));
-        setFfmpegReady(Boolean(data.ffmpegReady));
-        if (data.catalog) {
-          setCatalogCounts({
-            styleCount: data.catalog.styleCount,
-            productionCount: data.catalog.productionCount,
-          });
-        }
-      })
-      .catch(() => undefined);
+    const id = new URLSearchParams(window.location.search).get('job');
+    if (id) router.replace(`/snow-studio?job=${encodeURIComponent(id)}`);
+  }, [router]);
 
-    const sp = new URLSearchParams(window.location.search);
-    const loadJobId = sp.get('job');
-    if (loadJobId) {
-      fetch(`/api/jobs/${encodeURIComponent(loadJobId)}`)
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (data?.job) {
-            setJob(data.job as StudioJob);
-            setActiveTime(0);
-          }
-        })
-        .catch(() => undefined);
-    }
-  }, []);
+  const direction = suggestion?.direction;
+  const edit = (patch: Partial<Suggestion['direction']>) =>
+    setSuggestion((s) => (s ? { ...s, direction: { ...s.direction, ...patch } } : s));
 
-  const cost = useMemo(
-    () => estimateGenerationCost(durationSec, renderEngine, resolution),
-    [durationSec, renderEngine, resolution]
-  );
-
-  const activeSceneIndex = useMemo(() => {
-    if (!job) return 0;
-    const timings = buildSceneTimings(job.storyboard);
-    const found = timings.findIndex((t) => activeTime >= t.startSec && activeTime < t.endSec);
-    return found >= 0 ? found : Math.max(0, timings.length - 1);
-  }, [job, activeTime]);
-
-  const handlePlan = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (prompt.trim().length < 3) {
-      setError('Please describe the video you want to generate.');
-      return;
-    }
-
-    setPlanning(true);
-    setError(null);
-    setNotice(null);
-
+  const analyze = async () => {
+    setError('');
     try {
-      const res = await fetch('/api/plan', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          prompt: prompt.trim(),
-          pastedContext: pastedContext.trim() || undefined,
-          resources,
-          videoType,
-          themeId,
-          durationSec,
-          aspectRatio,
-          renderEngine,
-          resolution,
-          includeNarration,
-          ttsVoice,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) throw new Error(data.error || 'Failed to generate storyboard.');
-      let created = data.job as StudioJob;
-      setJob(created);
-      setActiveTime(0);
-      if (data.notice) setNotice(data.notice);
-
-      // Have the AI draw each scene. A scene that fails keeps the standard layout.
-      let failed = 0;
-      for (const [i, scene] of created.storyboard.scenes.entries()) {
-        setNotice(`Designing scene ${i + 1} of ${created.storyboard.scenes.length}...`);
-        try {
-          const components = await requestSceneDesign(created.id, created.storyboard, scene.id);
-          const studio = created.storyboard.studio ?? {};
-          created = {
-            ...created,
-            storyboard: { ...created.storyboard, studio: { ...studio, art: { ...studio.art, [scene.id]: { components } } } },
-          };
-          setJob(created);
-        } catch {
-          failed += 1;
-        }
+      setBusy('Reading your references...');
+      const images: File[] = [];
+      const others: File[] = [];
+      for (const file of files) {
+        if (file.type.startsWith('video/')) images.push(...(await videoFrames(file)));
+        else others.push(file);
       }
-      setNotice(failed ? `${failed} scene(s) could not be designed and use the standard layout. Retry them in Snow Studio.` : data.notice || null);
+      // Small batches stay under the platform's request size limit.
+      const all = [...others, ...images];
+      const uploaded: ResourceItem[] = [];
+      for (let i = 0; i < all.length; i += 3) uploaded.push(...(await upload(all.slice(i, i + 3))));
+      setResources(uploaded);
+      setBusy('Analyzing and suggesting a direction...');
+      const result = await api<Suggestion>('/api/analyze', {
+        prompt: prompt.trim(),
+        resources: uploaded,
+        links: links.split(/\s+/).filter(Boolean),
+        durationSec,
+        aspectRatio,
+      });
+      setSuggestion(result);
+      setStep('review');
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Planning failed.');
+      setError(err instanceof Error ? err.message : 'Analysis failed.');
     } finally {
-      setPlanning(false);
+      setBusy('');
     }
   };
 
-  const handleSaveStoryboard = async (next: Storyboard) => {
-    if (!job) return;
-    const res = await fetch(`/api/jobs/${job.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ storyboard: next }),
-    });
-    const data = await res.json();
-    if (res.ok && data.job) {
-      setJob(data.job as StudioJob);
+  const generate = async () => {
+    if (!suggestion) return;
+    setError('');
+    setLog([]);
+    setStep('generate');
+    const say = (line: string) => setLog((prev) => [...prev, line]);
+    try {
+      setBusy('Writing the storyboard...');
+      const planned = await api<{ job: StudioJob; notice?: string; generator?: Parameters<typeof generationLabel>[0] }>('/api/plan', {
+        prompt: prompt.trim(),
+        pastedContext: suggestion.context || undefined,
+        resources,
+        videoType: suggestion.direction.videoType,
+        themeId: suggestion.direction.themeId,
+        durationSec,
+        aspectRatio,
+        includeNarration: voiceover,
+        ttsVoice: 'Charon',
+        direction: suggestion.direction,
+      });
+      let job = planned.job;
+      setJobId(job.id);
+      say(`Storyboard: ${planned.generator ? generationLabel(planned.generator) : 'template'}`);
+      if (planned.notice) say(planned.notice);
+
+      const scenes = job.storyboard.scenes;
+      for (const [i, scene] of scenes.entries()) {
+        setBusy(`Designing scene ${i + 1} of ${scenes.length}...`);
+        try {
+          let used = '';
+          const components = await requestSceneDesign(job.id, job.storyboard, scene.id, undefined, (info) => (used = generationLabel(info)));
+          const studio = job.storyboard.studio ?? {};
+          job = { ...job, storyboard: { ...job.storyboard, studio: { ...studio, art: { ...studio.art, [scene.id]: { components } } } } };
+          say(`Scene ${i + 1}: ${used}`);
+        } catch (err) {
+          say(`Scene ${i + 1}: ${err instanceof Error ? err.message : 'failed'} (standard layout used)`);
+        }
+      }
+      if (voiceover) {
+        setBusy('Recording the voiceover...');
+        try {
+          const voiced = await api<{ keyNumber?: number }>(`/api/jobs/${job.id}/voice`, {});
+          say(`Voiceover: done${voiced.keyNumber ? ` · key No ${voiced.keyNumber}` : ''}`);
+        } catch (err) {
+          say(`Voiceover: ${err instanceof Error ? err.message : 'failed'}`);
+        }
+      }
+      router.push(`/snow-studio?job=${encodeURIComponent(job.id)}`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Generation failed.');
+    } finally {
+      setBusy('');
     }
   };
 
   return (
-    <AuthGate
-      title="Sign in to Create Videos"
-      description="Create Studio and AI generation are available after login. Try the public Sample Editor or browse the Gallery anytime."
-    >
+    <AuthGate title="Sign in to Create Videos" description="Creating videos needs an account. You can still try the Sample Editor or browse the Gallery.">
       <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-      <WorkspaceBar title="Create Studio" />
+        <WorkspaceBar title="Create" />
+        <main className="mx-auto max-w-3xl space-y-4 px-4 py-6">
+          <ol className="flex gap-2 text-xs font-semibold" aria-label="Steps">
+            {(['brief', 'review', 'generate'] as const).map((s, i) => (
+              <li key={s} aria-current={step === s ? 'step' : undefined} className={`flex-1 rounded-lg border px-3 py-2 ${step === s ? 'border-[var(--accent)] text-[var(--accent)]' : 'border-[var(--border)] text-[var(--fg-muted)]'}`}>
+                {i + 1}. {s === 'brief' ? 'Your brief' : s === 'review' ? 'Review direction' : 'Generate'}
+              </li>
+            ))}
+          </ol>
+          {error && <p role="alert" className="rounded-lg border border-[var(--danger)] px-3 py-2 text-sm text-[var(--danger)]">{error}</p>}
 
-      <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
-        {/* Intro bar */}
-        <section className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
-          <div>
-            <h1 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
-              Direct a 30s to 90s video from your prompt and resources
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-sm text-[var(--fg-muted)]">
-              Uses Google AI Studio free tier (<span className="font-mono-code">gemini-3.8-flash</span>{' '}
-              and <span className="font-mono-code">gemini-3.8-flash-tts</span>),{' '}
-              {catalogCounts.styleCount} Snow visual styles, {catalogCounts.productionCount}{' '}
-              production skills, and local FFmpeg MP4 export.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2 font-mono-code text-xs">
-            <span className="rounded-md border border-[var(--border)] bg-[var(--surface)] px-2.5 py-1 text-[var(--fg-muted)]">
-              FFmpeg: {ffmpegReady ? 'Ready' : 'Not detected'}
-            </span>
-            <span className="rounded-md border border-[var(--ok)]/30 bg-[var(--ok-soft)] px-2.5 py-1 text-[var(--ok)]">
-              Default: Free Tier ($0)
-            </span>
-          </div>
-        </section>
-
-        <div className="grid gap-6 lg:grid-cols-[420px_minmax(0,1fr)]">
-          {/* Left Composer */}
-          <form
-            onSubmit={handlePlan}
-            className="h-fit space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5"
-          >
-            <div className="space-y-2">
-              <label htmlFor="video-prompt" className="text-sm font-medium text-[var(--fg)]">
-                Video prompt
+          {step === 'brief' && (
+            <section className="space-y-3">
+              <label className="block text-sm font-semibold">
+                What should the video be about?
+                <textarea className={`${field} mt-1 h-32 font-normal`} value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder="Example: a 45 second launch video for my app, playful and bright" />
               </label>
-              <textarea
-                id="video-prompt"
-                rows={4}
-                value={prompt}
-                onChange={(e) => setPrompt(e.target.value)}
-                placeholder="Example: Explain how our REST API routes requests through authentication, caching, and Postgres using a clear diagram walkthrough."
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2.5 text-sm text-[var(--fg)] placeholder:text-[var(--fg-muted)]"
-              />
-            </div>
-
-            <div className="space-y-2">
-              <label htmlFor="pasted-context" className="text-sm font-medium text-[var(--fg)]">
-                Optional notes or pasted data
+              <label className="block text-sm font-semibold">
+                GitHub links (optional)
+                <input className={`${field} mt-1 font-normal`} value={links} onChange={(e) => setLinks(e.target.value)} placeholder="https://github.com/owner/repo" />
               </label>
-              <textarea
-                id="pasted-context"
-                rows={2}
-                value={pastedContext}
-                onChange={(e) => setPastedContext(e.target.value)}
-                placeholder="Paste specs, bullet points, metrics, or code snippets..."
-                className="w-full rounded-xl border border-[var(--border)] bg-[var(--bg)] px-3.5 py-2 text-xs text-[var(--fg)] placeholder:text-[var(--fg-muted)]"
-              />
-            </div>
-
-            <ResourceDropzone
-              resources={resources}
-              onUploaded={(items) => setResources((prev) => [...prev, ...items])}
-              onRemove={(id) => setResources((prev) => prev.filter((r) => r.id !== id))}
-              disabled={planning}
-            />
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <label className="space-y-1.5 text-sm">
-                <span className="font-medium text-[var(--fg)]">Video type</span>
-                <select
-                  value={videoType}
-                  onChange={(e) => setVideoType(e.target.value as VideoType)}
-                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm text-[var(--fg)]"
-                >
-                  {VIDEO_TYPES.map((t) => (
-                    <option key={t.id} value={t.id}>
-                      {t.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              <div className="space-y-1.5 text-sm">
-                <span className="font-medium text-[var(--fg)]">Visual theme</span>
-                <button
-                  type="button"
-                  onClick={() => setDrawerOpen(true)}
-                  className="flex min-h-[42px] w-full items-center justify-between gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-left text-sm text-[var(--fg)] hover:border-[var(--accent)]"
-                >
-                  <span className="truncate">{themeLabel}</span>
-                  <SlidersHorizontal className="h-3.5 w-3.5 shrink-0 text-[var(--accent)]" />
-                </button>
-              </div>
-            </div>
-
-            <DurationSlider value={durationSec} onChange={setDurationSec} disabled={planning} />
-
-            <div className="grid gap-3 sm:grid-cols-2">
-              <div className="space-y-1.5">
-                <span className="text-sm font-medium text-[var(--fg)]">Aspect ratio</span>
-                <div className="grid grid-cols-2 gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--bg)] p-1">
-                  {(['16:9', '9:16'] as AspectRatio[]).map((ratio) => (
-                    <button
-                      key={ratio}
-                      type="button"
-                      onClick={() => setAspectRatio(ratio)}
-                      className={`rounded-md py-1.5 font-mono-code text-xs font-medium transition-colors ${
-                        aspectRatio === ratio
-                          ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                          : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
-                      }`}
-                    >
-                      {ratio}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <label className="space-y-1.5 text-sm">
-                <span className="font-medium text-[var(--fg)]">TTS Voice</span>
-                <select
-                  value={ttsVoice}
-                  onChange={(e) => setTtsVoice(e.target.value)}
-                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-sm text-[var(--fg)]"
-                >
-                  {VOICES.map((v) => (
-                    <option key={v} value={v}>
-                      {v}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
-
-            {/* Engine selection */}
-            <div className="space-y-2 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)]/45 p-3">
-              <div className="flex items-center justify-between text-xs">
-                <span className="font-medium text-[var(--fg)]">Render engine</span>
-                <span className="font-mono-code font-semibold text-[var(--accent)]">
-                  {cost.tierLabel}
-                </span>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <button
-                  type="button"
-                  onClick={() => setRenderEngine('free-motion')}
-                  className={`rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${
-                    renderEngine === 'free-motion'
-                      ? 'border-[var(--accent)] bg-[var(--accent-soft)] text-[var(--fg)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)]'
-                  }`}
-                >
-                  <div className="font-semibold">Free Studio</div>
-                  <div className="opacity-80">Snow Motion + FFmpeg</div>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setRenderEngine('paid-omni')}
-                  className={`rounded-lg border px-2.5 py-2 text-left text-xs transition-colors ${
-                    renderEngine === 'paid-omni'
-                      ? 'border-[var(--warn)] bg-[var(--warn-soft)] text-[var(--fg)]'
-                      : 'border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)]'
-                  }`}
-                >
-                  <div className="font-semibold">Omni 1.2 Flash</div>
-                  <div className="opacity-80">Paid tier video model</div>
-                </button>
-              </div>
-
-              {renderEngine === 'paid-omni' && (
-                <div className="flex items-center justify-between pt-1 text-xs">
-                  <select
-                    value={resolution}
-                    onChange={(e) => setResolution(e.target.value as Resolution)}
-                    className="rounded border border-[var(--border)] bg-[var(--surface)] px-2 py-1 text-xs"
-                  >
-                    <option value="360p">360p Draft ($0.023/s)</option>
-                    <option value="720p">720p Standard ($0.07/s)</option>
-                    <option value="1080p">1080p HD ($0.104/s)</option>
-                  </select>
-                  <span className="font-mono-code font-medium text-[var(--warn)]">
-                    Est. ${cost.totalUsd.toFixed(2)}
-                  </span>
-                </div>
-              )}
-
-              <label className="flex items-center gap-2 pt-1 text-xs text-[var(--fg-muted)]">
+              <label className="block text-sm font-semibold">
+                Reference images, video or files (optional)
                 <input
-                  type="checkbox"
-                  checked={includeNarration}
-                  onChange={(e) => setIncludeNarration(e.target.checked)}
-                  className="h-4 w-4 accent-[var(--accent)]"
+                  type="file"
+                  multiple
+                  accept="image/*,video/*,.pdf,.md,.txt,.json,.ts,.js,.py"
+                  className={`${field} mt-1 font-normal`}
+                  onChange={(e) => {
+                    setFiles((prev) => [...prev, ...Array.from(e.target.files ?? [])].slice(0, 6));
+                    e.target.value = '';
+                  }}
                 />
-                Include narration captions (and Gemini TTS audio when exported)
               </label>
-            </div>
-
-            {error && (
-              <div className="flex items-start gap-2 rounded-lg bg-[var(--danger-soft)] px-3 py-2.5 text-xs text-[var(--danger)]">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{error}</span>
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={planning}
-              className="flex min-h-[46px] w-full items-center justify-center gap-2.5 rounded-xl bg-[var(--accent)] px-4 py-3 text-sm font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90 disabled:opacity-60"
-            >
-              {planning ? (
-                <>
-                  <ThinkingOrb state="planning" size={20} />
-                  <span>Directing storyboard...</span>
-                </>
-              ) : (
-                <>
-                  <Clapperboard className="h-4 w-4" />
-                  <span>Generate Storyboard & Preview</span>
-                </>
+              {files.length > 0 && (
+                <ul className="flex flex-wrap gap-2 text-xs">
+                  {files.map((f, i) => (
+                    <li key={`${f.name}-${i}`} className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1">
+                      {f.name}
+                      <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, n) => n !== i))}>
+                        <X className="h-3 w-3" />
+                      </button>
+                    </li>
+                  ))}
+                </ul>
               )}
-            </button>
-          </form>
-
-          {/* Right Stage */}
-          <section className="space-y-5">
-            {notice && (
-              <div className="rounded-xl border border-[var(--warn)]/35 bg-[var(--warn-soft)] px-4 py-3 text-xs text-[var(--warn)]">
-                {notice}
+              <p className="text-xs text-[var(--fg-muted)]">A reference video is sampled into still frames in your browser. Its sound is not analyzed.</p>
+              <div className="flex flex-wrap items-center gap-3 text-sm">
+                <label>
+                  Length{' '}
+                  <select className={secondary} value={durationSec} onChange={(e) => setDurationSec(Number(e.target.value))}>
+                    {[30, 45, 60, 90].map((n) => (
+                      <option key={n} value={n}>{n}s</option>
+                    ))}
+                  </select>
+                </label>
+                <label>
+                  Shape{' '}
+                  <select className={secondary} value={aspectRatio} onChange={(e) => setAspectRatio(e.target.value as '16:9' | '9:16')}>
+                    <option value="16:9">16:9</option>
+                    <option value="9:16">9:16</option>
+                  </select>
+                </label>
+                <label className="flex items-center gap-2">
+                  <input type="checkbox" checked={voiceover} onChange={(e) => setVoiceover(e.target.checked)} /> AI voiceover
+                </label>
               </div>
-            )}
+              <button type="button" className={primary} disabled={Boolean(busy) || prompt.trim().length < 3} onClick={() => void analyze()}>
+                {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Sparkles className="h-4 w-4" />}
+                {busy || 'Analyze and suggest'}
+              </button>
+            </section>
+          )}
 
-            {planning ? (
-              <div className="feral-stage-bg flex min-h-[460px] flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--border)] p-8 text-center">
-                <ThinkingOrb state="analyzing" size={64} />
-                <div className="space-y-1">
-                  <h2 className="font-display text-lg font-semibold text-[var(--fg)]">
-                    Analyzing prompt and matching Snow skills
-                  </h2>
-                  <p className="max-w-md text-sm text-[var(--fg-muted)]">
-                    Building a {durationSec}-second storyboard with timed beats, editorial SVG
-                    diagrams, camera cues, and narration scripts.
-                  </p>
+          {step === 'review' && suggestion && direction && (
+            <section className="space-y-4">
+              <p className="text-xs text-[var(--fg-muted)]">
+                Suggested by {suggestion.analyzedBy}. {direction.reason} Change anything before generating.
+              </p>
+              {suggestion.notes.map((n) => (
+                <p key={n} className="text-xs text-[var(--fg-muted)]">{n}</p>
+              ))}
+              <label className="block text-sm font-semibold">
+                Title
+                <input className={`${field} mt-1 font-normal`} value={direction.title} onChange={(e) => edit({ title: e.target.value })} />
+              </label>
+              <label className="block text-sm font-semibold">
+                Theme
+                <select className={`${field} mt-1 font-normal`} value={direction.themeId} onChange={(e) => edit({ themeId: e.target.value })}>
+                  {suggestion.themes.map((t) => (
+                    <option key={t.id} value={t.id}>{t.title}</option>
+                  ))}
+                </select>
+                <span className="mt-1 block text-xs font-normal text-[var(--fg-muted)]">{suggestion.themes.find((t) => t.id === direction.themeId)?.description}</span>
+              </label>
+              <fieldset>
+                <legend className="text-sm font-semibold">Skill guides (up to 4)</legend>
+                <div className="mt-1 grid gap-1 sm:grid-cols-2">
+                  {suggestion.skills.map((s) => {
+                    const on = direction.productionIds.includes(s.id);
+                    return (
+                      <label key={s.id} className="flex items-center gap-2 text-sm">
+                        <input
+                          type="checkbox"
+                          checked={on}
+                          disabled={!on && direction.productionIds.length >= 4}
+                          onChange={() => edit({ productionIds: on ? direction.productionIds.filter((x) => x !== s.id) : [...direction.productionIds, s.id] })}
+                        />
+                        {s.title}
+                      </label>
+                    );
+                  })}
                 </div>
+              </fieldset>
+              <fieldset className="rounded-lg border border-[var(--border)] bg-[#0D131D] p-3">
+                <legend className="px-1 text-sm font-semibold">Colors</legend>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {(Object.keys(direction.palette) as Array<keyof StudioPalette>).map((key) => (
+                    <ColorField key={key} label={key} value={direction.palette[key]} fallback={direction.palette[key]} onChange={(v) => v && edit({ palette: { ...direction.palette, [key]: v } })} />
+                  ))}
+                </div>
+              </fieldset>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block text-sm font-semibold">
+                  Tone
+                  <input className={`${field} mt-1 font-normal`} value={direction.tone} onChange={(e) => edit({ tone: e.target.value })} />
+                </label>
+                <label className="block text-sm font-semibold">
+                  Audience
+                  <input className={`${field} mt-1 font-normal`} value={direction.audience} onChange={(e) => edit({ audience: e.target.value })} />
+                </label>
               </div>
-            ) : !job ? (
-              <div className="feral-stage-bg flex min-h-[460px] flex-col items-center justify-center gap-5 rounded-2xl border border-[var(--border)] p-8 text-center">
-                <ThinkingOrb state="idle" size={56} />
-                <div className="max-w-lg space-y-2">
-                  <h2 className="font-display text-xl font-semibold text-[var(--fg)]">
-                    Ready to direct your first video
-                  </h2>
-                  <p className="text-sm text-[var(--fg-muted)]">
-                    Describe what you want to explain or showcase on the left, attach optional
-                    docs, code, or images, and choose a duration between 30 and 90 seconds.
-                  </p>
-                </div>
-                <div className="grid w-full max-w-xl gap-3 text-left sm:grid-cols-3">
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 p-3">
-                    <Layers className="mb-2 h-4 w-4 text-[var(--accent)]" />
-                    <div className="text-xs font-semibold text-[var(--fg)]">Auto Style Match</div>
-                    <div className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
-                      Matches 1 of {catalogCounts.styleCount} Snow visual themes automatically.
-                    </div>
+              <fieldset className="space-y-2">
+                <legend className="text-sm font-semibold">Scene outline</legend>
+                {direction.outline.map((o, i) => (
+                  <div key={i} className="grid gap-2 sm:grid-cols-[200px_1fr]">
+                    <input aria-label={`Scene ${i + 1} title`} className={field} value={o.title} onChange={(e) => edit({ outline: direction.outline.map((x, n) => (n === i ? { ...x, title: e.target.value } : x)) })} />
+                    <input aria-label={`Scene ${i + 1} visual idea`} className={field} value={o.idea} placeholder="What should be shown" onChange={(e) => edit({ outline: direction.outline.map((x, n) => (n === i ? { ...x, idea: e.target.value } : x)) })} />
                   </div>
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 p-3">
-                    <FolderOpen className="mb-2 h-4 w-4 text-[var(--accent)]" />
-                    <div className="text-xs font-semibold text-[var(--fg)]">Resource-Aware</div>
-                    <div className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
-                      Pulls real code snippets, diagrams, and images into your scenes.
-                    </div>
-                  </div>
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)]/80 p-3">
-                    <Clapperboard className="mb-2 h-4 w-4 text-[var(--accent)]" />
-                    <div className="mt-0.5 text-xs font-semibold text-[var(--fg)]">Free MP4 Export</div>
-                    <div className="mt-0.5 text-[11px] text-[var(--fg-muted)]">
-                      Renders deterministic frames and encodes H.264 locally via FFmpeg.
-                    </div>
-                  </div>
-                </div>
+                ))}
+              </fieldset>
+              <div className="flex gap-2">
+                <button type="button" className={secondary} onClick={() => setStep('brief')}>Back</button>
+                <button type="button" className={primary} onClick={() => void generate()}>
+                  <Sparkles className="h-4 w-4" /> Confirm and generate
+                </button>
               </div>
-            ) : (
-              <>
-                <VideoStage
-                  job={job}
-                  activeTime={activeTime}
-                  onTimeChange={setActiveTime}
-                  onJobUpdated={(updated) => setJob(updated)}
-                  hasApiKey={hasApiKey}
-                />
+            </section>
+          )}
 
-                {/* Selection rationale */}
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
-                    <div className="font-mono-code text-[10px] uppercase tracking-wider text-[var(--accent)]">
-                      Selected theme · {job.storyboard.selectedThemeId}
-                    </div>
-                    <div className="mt-1 font-display text-sm font-semibold text-[var(--fg)]">
-                      {job.storyboard.selectedThemeTitle} ({job.storyboard.selectedLook})
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                      {job.storyboard.selectedThemeReason}
-                    </p>
-                  </div>
-                  <div className="rounded-xl border border-[var(--border)] bg-[var(--surface)] p-3.5">
-                    <div className="font-mono-code text-[10px] uppercase tracking-wider text-[var(--accent)]">
-                      Format & production skills
-                    </div>
-                    <div className="mt-1 font-display text-sm font-semibold text-[var(--fg)]">
-                      {job.storyboard.selectedType}
-                    </div>
-                    <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                      {job.storyboard.selectedTypeReason}
-                    </p>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {job.storyboard.selectedProductionSkillIds.map((sid) => (
-                        <span
-                          key={sid}
-                          className="rounded bg-[var(--surface-muted)] px-2 py-0.5 font-mono-code text-[10px] text-[var(--fg-muted)]"
-                        >
-                          {sid}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
+          {step === 'generate' && (
+            <section className="space-y-3">
+              {busy && (
+                <p className="flex items-center gap-2 text-sm font-semibold">
+                  <Loader2 className="h-4 w-4 animate-spin" /> {busy}
+                </p>
+              )}
+              <ul aria-label="Generation log" className="space-y-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 font-mono-code text-xs text-[var(--fg-muted)]">
+                {log.map((line, i) => (
+                  <li key={i}>{line}</li>
+                ))}
+              </ul>
+              {!busy && (
+                <div className="flex gap-2">
+                  <button type="button" className={secondary} onClick={() => setStep('review')}>Back to direction</button>
+                  {jobId && (
+                    <button type="button" className={primary} onClick={() => router.push(`/snow-studio?job=${encodeURIComponent(jobId)}`)}>Open in editor</button>
+                  )}
                 </div>
-
-                <PipelineDiagram
-                  storyboard={job.storyboard}
-                  activeSceneIndex={activeSceneIndex}
-                  onSelectScene={(_idx, startSec) => setActiveTime(startSec)}
-                />
-
-                <StoryboardBoard
-                  storyboard={job.storyboard}
-                  activeSceneIndex={activeSceneIndex}
-                  onSelectScene={(_idx, startSec) => setActiveTime(startSec)}
-                  onSaveStoryboard={handleSaveStoryboard}
-                />
-              </>
-            )}
-          </section>
-        </div>
-      </main>
-
-      <ThemeDrawer
-        open={drawerOpen}
-        selectedId={themeId}
-        onClose={() => setDrawerOpen(false)}
-        onSelect={(id, label) => {
-          setThemeId(id);
-          setThemeLabel(label);
-        }}
-      />
+              )}
+              <p className="text-xs text-[var(--fg-muted)]">Keep this page open. The editor opens when everything is ready.</p>
+            </section>
+          )}
+        </main>
       </div>
     </AuthGate>
   );

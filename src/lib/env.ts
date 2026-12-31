@@ -1,10 +1,10 @@
 import path from 'node:path';
+import { geminiKeys } from './gemini-list';
 import fs from 'node:fs';
 
 export function getEnv() {
-  // Any of GEMINI_API_KEY, GEMINI_API_KEY1, ... (see gemini-keys.ts for rotation).
-  const apiKey =
-    Object.entries(process.env).find(([name, value]) => /^GEMINI_API_KEY\d*$/.test(name) && value?.trim())?.[1]?.trim() ?? '';
+  // First configured key; calls rotate through all of them (see gemini-keys.ts).
+  const apiKey = geminiKeys()[0] ?? '';
   const textModel = process.env.GEMINI_TEXT_MODEL?.trim() || 'gemini-3.8-flash';
   const ttsModel = process.env.GEMINI_TTS_MODEL?.trim() || 'gemini-3.8-flash-tts';
   const ttsVoice = process.env.GEMINI_TTS_VOICE?.trim() || 'Kore';
