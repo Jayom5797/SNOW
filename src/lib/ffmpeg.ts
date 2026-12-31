@@ -61,7 +61,8 @@ export async function encodeFramesToMp4(options: {
     '-c:v',
     'libx264',
     '-preset',
-    'medium',
+    // Deployments have little CPU and a tight request limit.
+    process.env.AMPLIFY_ENVIRONMENT || process.env.AWS_EXECUTION_ENV ? 'veryfast' : 'medium',
     '-crf',
     '21',
     '-pix_fmt',

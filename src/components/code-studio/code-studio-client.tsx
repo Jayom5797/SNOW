@@ -33,6 +33,7 @@ import { WorkspaceBar } from '@/components/layout/workspace-bar';
 import { ColorField } from '@/components/snow-studio/color-field';
 import { ContactSheet, FxPanel, QaPanel, Waveform } from '@/components/snow-studio/studio-panels';
 import { runQa } from '@/lib/studio/qa';
+import { finalizeExport } from '@/lib/export-client';
 import { LAYER_COLORS } from '@/lib/studio/settings';
 import { ThinkingOrb } from '@/components/ui/thinking-orb';
 import { generateRemotionReactExport, stripExportsForEval } from '@/lib/react-video-codegen';
@@ -840,13 +841,7 @@ export function drawOverlay(ctx, state) {
       await flush();
       setExportPct(92);
       setExportMsg('Muxing H.264 MP4 with FFmpeg 9.1...');
-      const fin = await fetch(`/api/jobs/${activeJob.id}/export`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'finalize', fps, totalDurationSec: totalDuration }),
-      });
-      const finData = await fin.json();
-      if (!fin.ok) throw new Error(finData.error || 'FFmpeg encode failed.');
+      const finData = await finalizeExport(activeJob.id, { fps, totalDurationSec: totalDuration });
       setDownloadUrl(finData.videoUrl);
       setExportPct(100);
       setExportMsg('Export complete.');

@@ -16,6 +16,7 @@ import {
   Share2,
   ThumbsUp,
 } from 'lucide-react';
+import { finalizeExport } from '@/lib/export-client';
 import { AppHeader } from '@/components/layout/app-header';
 import { ThinkingOrb } from '@/components/ui/thinking-orb';
 import { buildSceneTimings, renderStoryboardFrame } from '@/lib/scene-renderer';
@@ -245,14 +246,8 @@ export default function ExportWatchPage() {
       await flush();
       setExportPct(92);
       setExportMsg('Encoding H.264 MP4 via FFmpeg 9.1...');
-      const fin = await fetch(`/api/jobs/${job.id}/export`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'finalize', fps, totalDurationSec: totalDuration }),
-      });
-      const data = await fin.json();
-      if (!fin.ok) throw new Error(data.error || 'Export failed.');
-      setJob(data.job as StudioJob);
+      const data = await finalizeExport(job.id, { fps, totalDurationSec: totalDuration });
+      setJob(data.job);
       setExportPct(100);
       setExportMsg('MP4 ready!');
     } catch (err) {

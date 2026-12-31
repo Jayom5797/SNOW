@@ -1,7 +1,8 @@
 import { execFile } from 'node:child_process';
 import path from 'node:path';
 import { promisify } from 'node:util';
-import { detectFfmpegPath } from './env';
+import fs from 'node:fs';
+import { bundledBinary, detectFfmpegPath } from './env';
 import type { ExportReport } from './schemas';
 
 /** Verifies an exported MP4 against what was requested. Returns null if ffprobe is missing. */
@@ -11,7 +12,9 @@ export async function probeExport(
 ): Promise<ExportReport | null> {
   const ffmpeg = detectFfmpegPath();
   if (!ffmpeg) return null;
-  const ffprobe = path.join(path.dirname(ffmpeg), path.basename(ffmpeg).replace('ffmpeg', 'ffprobe'));
+  const sibling = path.join(path.dirname(ffmpeg), path.basename(ffmpeg).replace('ffmpeg', 'ffprobe'));
+  const ffprobe = fs.existsSync(sibling) ? sibling : bundledBinary('ffprobe');
+  if (!ffprobe) return null;
   try {
     const { stdout } = await promisify(execFile)(ffprobe, ['-v', 'quiet', '-print_format', 'json', '-show_format', '-show_streams', file], { windowsHide: true });
     const data = JSON.parse(stdout) as {

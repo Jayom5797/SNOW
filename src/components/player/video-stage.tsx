@@ -22,6 +22,7 @@ import {
   type PalettePreset,
   type SceneFxOptions,
 } from '@/lib/scene-renderer';
+import { finalizeExport } from '@/lib/export-client';
 import { ThinkingOrb } from '@/components/ui/thinking-orb';
 import { formatTimecode } from '@/lib/utils';
 
@@ -270,17 +271,10 @@ export function VideoStage({
 
       setExportPct(90);
       setExportMsg('Encoding H.264 MP4 with local FFmpeg 9.1...');
-      const fin = await fetch(`/api/jobs/${job.id}/export`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'finalize',
-          fps,
-          totalDurationSec: totalDuration,
-        }),
-      });
-      const finData = await fin.json();
-      if (!fin.ok) {
+      const finData = await finalizeExport(job.id, { fps, totalDurationSec: totalDuration }).catch(
+        () => null
+      );
+      if (!finData) {
         // Serverless fallback (e.g., AWS Amplify without FFmpeg): record WebM directly in browser!
         setExportMsg('Recording WebM directly in browser (no server FFmpeg)...');
         const stream = offscreen.captureStream(fps);
@@ -322,7 +316,7 @@ export function VideoStage({
 
       setExportPct(100);
       setExportMsg('MP4 ready.');
-      if (finData.job) onJobUpdated(finData.job as StudioJob);
+      onJobUpdated(finData.job);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'MP4 export failed.');
     } finally {

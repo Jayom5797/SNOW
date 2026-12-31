@@ -44,6 +44,29 @@ export function ensureDir(dir: string) {
   }
 }
 
+/** Static binaries shipped with the app, used where no system FFmpeg exists (deployments). */
+export function bundledBinary(name: 'ffmpeg' | 'ffprobe'): string | null {
+  const exe = process.platform === 'win32' ? `${name}.exe` : name;
+  const modules = path.join(/*turbopackIgnore: true*/ process.cwd(), 'node_modules');
+  const file =
+    name === 'ffmpeg'
+      ? path.join(modules, 'ffmpeg-static', exe)
+      : path.join(modules, '@ffprobe-installer', `${process.platform}-${process.arch}`, exe);
+  if (!fs.existsSync(file)) return null;
+  try {
+    fs.accessSync(file, fs.constants.X_OK);
+    return file;
+  } catch {
+    // Packaging can drop the executable bit; run a copy from the writable temp folder.
+    const copy = path.join('/tmp', exe);
+    if (!fs.existsSync(copy)) {
+      fs.copyFileSync(file, copy);
+      fs.chmodSync(copy, 0o755);
+    }
+    return copy;
+  }
+}
+
 export function detectFfmpegPath(): string | null {
   const configured = process.env.FFMPEG_PATH?.trim();
   if (configured && fs.existsSync(configured)) return configured;
@@ -79,5 +102,5 @@ export function detectFfmpegPath(): string | null {
     if (fs.existsSync(p)) candidates.push(p);
   }
 
-  return candidates[0] ?? null;
+  return candidates[0] ?? bundledBinary('ffmpeg');
 }
