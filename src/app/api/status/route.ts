@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getProviderStatus } from '@/lib/ai-providers';
+import { isAmplifyAuthEnabled } from '@/lib/amplify-auth';
 import { detectFfmpegPath, getEnv } from '@/lib/env';
 import { getCatalogStats, warmSnowCatalogFromS3 } from '@/lib/snow-catalog';
 import { getS3BucketName, isS3Enabled } from '@/lib/storage';
@@ -23,6 +24,7 @@ export async function GET() {
     ffmpegPath: ffmpegPath ? 'detected' : null,
     storageMode: isS3Enabled() ? 's3' : 'local',
     s3BucketConfigured: Boolean(getS3BucketName()),
+    authMode: isAmplifyAuthEnabled() ? 'amplify-managed' : 'local',
     sesConfigured: Boolean(process.env.SES_FROM_EMAIL?.trim()),
     githubOAuthConfigured: Boolean(
       process.env.GITHUB_CLIENT_ID?.trim() &&

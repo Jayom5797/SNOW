@@ -32,6 +32,7 @@ function LoginContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const urlError = searchParams.get('error');
+  const verifiedParam = searchParams.get('verified') === '1';
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -41,8 +42,8 @@ function LoginContent() {
     urlError ? ERROR_MESSAGES[urlError] || 'Sign-in error.' : null
   );
 
-  // Email verification OTP step
-  const [verifyMode, setVerifyMode] = useState(false);
+  // Verification step (Amplify confirmation link or local OTP fallback)
+  const [verifyMode, setVerifyMode] = useState<'none' | 'link' | 'otp'>('none');
   const [verifyEmail, setVerifyEmail] = useState('');
   const [code, setCode] = useState('');
   const [mailNote, setMailNote] = useState<string | null>(null);
@@ -63,7 +64,7 @@ function LoginContent() {
       const data = await res.json();
 
       if (res.status === 403 && data.needsVerification) {
-        setVerifyMode(true);
+        setVerifyMode(data.verificationMode === 'otp' ? 'otp' : 'link');
         setVerifyEmail(data.email || email);
         setMailNote(data.note || null);
         setDevCode(data.devCode || null);
@@ -113,16 +114,18 @@ function LoginContent() {
         body: JSON.stringify({ email: verifyEmail, action: 'resend' }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to resend code.');
+      if (!res.ok) throw new Error(data.error || 'Failed to resend email.');
       setMailNote(data.note || null);
       setDevCode(data.devCode || null);
       setResendMessage(
-        data.deliveredViaSes
-          ? 'A new 6-digit verification code was sent to your email.'
-          : 'Generated a fresh 6-digit code (SES sandbox fallback shown below).'
+        data.deliveredViaAmplify
+          ? `We sent a new confirmation link to ${verifyEmail}.`
+          : data.deliveredViaSes
+            ? 'A new 6-digit verification code was sent to your email.'
+            : 'Generated a fresh verification code.'
       );
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Failed to resend code.');
+      setError(err instanceof Error ? err.message : 'Failed to resend.');
     } finally {
       setBusy(false);
     }
@@ -143,7 +146,7 @@ function LoginContent() {
             key={acc.email}
             type="button"
             onClick={() => {
-              setVerifyMode(false);
+              setVerifyMode('none');
               setError(null);
               setEmail(acc.email);
               setPassword(acc.pass);
@@ -160,7 +163,63 @@ function LoginContent() {
     </div>
   );
 
-  if (verifyMode) {
+  if (verifyMode === 'link') {
+    return (
+      <AuthLayout
+        title="Check your email"
+        intro={`We sent a confirmation link to ${verifyEmail}. Open it to finish verifying your account, then sign in.`}
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              setVerifyMode('none');
+              setError(null);
+              setResendMessage(null);
+            }}
+            className="auth-link"
+          >
+            Back to sign in
+          </button>
+        }
+      >
+        <div className="auth-form">
+          <div className="flex items-center gap-2 text-xs text-[var(--color-flame)]">
+            <MailCheck className="h-4 w-4 shrink-0" />
+            <span>Sent by AWS Amplify Gen 3 Managed Auth</span>
+          </div>
+
+          {mailNote && (
+            <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-ink)] px-3 py-2 text-xs text-[var(--color-muted)]">
+              {mailNote}
+            </div>
+          )}
+
+          {error && (
+            <div className="flex items-center gap-2 rounded-lg border border-[#f87171]/35 bg-[#f87171]/10 px-3 py-2 text-xs text-[#fecaca]">
+              <AlertCircle className="h-4 w-4 shrink-0" /> {error}
+            </div>
+          )}
+
+          {resendMessage && (
+            <div className="flex items-center gap-2 rounded-lg border border-[#86efac]/35 bg-[#86efac]/10 px-3 py-2 text-xs text-[#86efac]">
+              <CheckCircle2 className="h-4 w-4 shrink-0" /> {resendMessage}
+            </div>
+          )}
+
+          <button
+            type="button"
+            onClick={() => void handleResend()}
+            disabled={busy}
+            className="auth-button auth-button--ghost w-full text-sm"
+          >
+            <RefreshCw className="h-3.5 w-3.5" /> Resend confirmation link
+          </button>
+        </div>
+      </AuthLayout>
+    );
+  }
+
+  if (verifyMode === 'otp') {
     return (
       <AuthLayout
         title="Verify your email"
@@ -169,7 +228,7 @@ function LoginContent() {
           <button
             type="button"
             onClick={() => {
-              setVerifyMode(false);
+              setVerifyMode('none');
               setCode('');
               setError(null);
               setResendMessage(null);
@@ -181,11 +240,6 @@ function LoginContent() {
         }
       >
         <form onSubmit={handleVerify} className="auth-form">
-          <div className="flex items-center gap-2 text-xs text-[var(--color-flame)]">
-            <MailCheck className="h-4 w-4 shrink-0" />
-            <span>Email verification required</span>
-          </div>
-
           {mailNote && (
             <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-ink)] px-3 py-2 text-xs text-[var(--color-muted)]">
               {mailNote}
@@ -194,9 +248,7 @@ function LoginContent() {
 
           {devCode && (
             <div className="rounded-lg border border-[var(--color-flame)]/40 bg-[var(--color-flame)]/10 px-3 py-2.5 text-xs">
-              <div className="font-medium text-[var(--color-flame)]">
-                SES Sandbox / Dev Verification Code
-              </div>
+              <div className="font-medium text-[var(--color-flame)]">Dev Verification Code</div>
               <div className="mt-1 font-mono-code text-lg font-bold tracking-[0.25em] text-[var(--color-core)]">
                 {devCode}
               </div>
@@ -262,6 +314,13 @@ function LoginContent() {
         </>
       }
     >
+      {verifiedParam && (
+        <div className="mt-5 flex items-center gap-2 rounded-lg border border-[#86efac]/35 bg-[#86efac]/10 px-3 py-2.5 text-xs text-[#86efac]">
+          <CheckCircle2 className="h-4 w-4 shrink-0" />
+          Email verified! You can sign in now.
+        </div>
+      )}
+
       <a href="/api/auth/github" className="auth-button auth-button--ghost mt-6 w-full">
         <GithubMark className="h-4 w-4" /> Continue with GitHub
       </a>
