@@ -215,6 +215,13 @@ export function scenesOfStory({ lines, signature, journey = [], vibe = "notebook
       plan: { idea: `${part.idea} The mood is ${look.look}.`.slice(0, 400), skills: look.skills, facts, metaphor: part.metaphor, signature: part.signature },
     });
   }
+  // The planned lengths stay within the 90 second limit: the longest scene gives up a second at a time, none below 5 seconds.
+  const total = () => scenes.reduce((sum, scene) => sum + scene.duration_ms, 0);
+  while (total() > STORY_LIMITS.maxSeconds * 1000) {
+    const longest = scenes.reduce((a, b) => (b.duration_ms > a.duration_ms ? b : a));
+    if (longest.duration_ms <= 5000) break;
+    longest.duration_ms -= 1000;
+  }
   return scenes;
 }
 

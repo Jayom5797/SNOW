@@ -71,3 +71,13 @@ describe("the video of a story", () => {
     expect(checkPublicStory({ vibe: "notebook", audience: "family", answers: {} }).map((error) => error.path)).toContain("story.answers");
   });
 });
+
+describe("the length of a story video", () => {
+  it("never plans more than 90 seconds", () => {
+    const long = "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty ".repeat(3);
+    const lines = ["opening", "why", "bug", "claim", "proud", "change", "next"].map((part) => ({ part, text: long, source: { kind: "creator" } }));
+    const scenes = scenesOfStory({ lines, signature: { name: "A" }, journey: [long, long] });
+    expect(scenes.reduce((sum, scene) => sum + scene.duration_ms, 0)).toBeLessThanOrEqual(90000);
+    expect(Math.min(...scenes.map((scene) => scene.duration_ms))).toBeGreaterThanOrEqual(5000);
+  });
+});
