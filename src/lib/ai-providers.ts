@@ -15,7 +15,7 @@ export type TtsProvider = 'gemini' | 'polly';
 
 export interface ProviderStatus {
   generationProvider: GenerationProvider;
-  bedrockEnabled: false;
+  bedrockEnabled: boolean;
   bedrockNote: string;
   ttsProvider: TtsProvider;
   pollyVoiceId: string;
@@ -27,9 +27,10 @@ export function getProviderStatus(): ProviderStatus {
   const ttsProvider: TtsProvider = ttsRaw === 'polly' ? 'polly' : 'gemini';
   return {
     generationProvider: 'gemini',
-    bedrockEnabled: false,
-    bedrockNote:
-      'Amazon Bedrock is intentionally disabled for the current state. Google AI Studio Free Tier handles generation, planning, voice, edits, and suggestions.',
+    bedrockEnabled: Boolean(process.env.BEDROCK_MODEL_ID?.trim()),
+    bedrockNote: process.env.BEDROCK_MODEL_ID?.trim()
+      ? 'Amazon Nova selects skills and plans; Google Gemini generates the storyboard, voice and edits.'
+      : 'BEDROCK_MODEL_ID is not set, so skills are matched by keywords. Google Gemini handles generation.',
     ttsProvider,
     pollyVoiceId: process.env.POLLY_VOICE_ID?.trim() || 'Matthew',
     transcribeEnabled:

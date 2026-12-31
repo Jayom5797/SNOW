@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { getEnv } from './env';
-import { getObjectJson, isS3Enabled } from './storage';
+import { getObjectBuffer, getObjectJson, isS3Enabled } from './storage';
 import { extractHexColors } from './utils';
 import type { StudioPalette } from './schemas';
 
@@ -118,6 +118,21 @@ export function readSnowGuideMarkdown(
   if (!fullPath.startsWith(path.resolve(base))) return null;
   if (!fs.existsSync(fullPath)) return null;
   return fs.readFileSync(fullPath, 'utf8');
+}
+
+/** Guide text from S3 (deployments), falling back to the sibling skill folders (local). */
+export async function loadSnowGuide(
+  collection: 'style' | 'production',
+  id: string
+): Promise<string | null> {
+  if (!/^snow-[a-z0-9-]+$/.test(id)) return null;
+  try {
+    const stored = await getObjectBuffer(`skills/guides/${collection}/${id}.md`);
+    if (stored) return stored.toString('utf8');
+  } catch (err) {
+    console.error('Guide read failed:', err instanceof Error ? err.message : err);
+  }
+  return readSnowGuideMarkdown(collection, id);
 }
 
 const STYLE_PALETTE_OVERRIDES: Record<string, StudioPalette> = {

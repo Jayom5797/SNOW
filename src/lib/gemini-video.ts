@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { GoogleGenAI } from '@google/genai';
 import { ensureDir, getEnv } from './env';
+import { withGemini } from './gemini-keys';
 import { concatWavFiles, extractLastFramePng } from './ffmpeg';
 import { putObjectBuffer } from './storage';
 import type { AspectRatio, Storyboard } from './schemas';
@@ -34,22 +34,19 @@ export async function generateVoiceoverWavForScript(options: {
   jobId: string;
   scriptText: string;
   voice?: string;
-}): Promise<{ wavPath: string; publicUrl: string }> {
+}): Promise<{ wavPath: string; publicUrl: string; keyNumber: number }> {
   const env = getEnv();
   if (!env.hasApiKey) {
     throw new Error('GEMINI_API_KEY is not configured in video-studio/.env.local');
   }
 
   ensureDir(env.audioDir);
-  const ai = new GoogleGenAI({
-    apiKey: env.apiKey,
-    httpOptions: { apiVersion: 'v1beta' },
-  });
+  let keyNumber = 0;
   const voice = options.voice || env.ttsVoice || 'Kore';
 
-  const interaction = await (ai as unknown as {
+  const interaction = await withGemini(env.ttsModel, (ai) => (ai as unknown as {
     interactions: {
-      create: (args: Record<string, unknown>) => Promise<{
+      create: (args: Record<string, unknown>, options?: Record<string, unknown>) => Promise<{
         output_audio?: { data?: string; mime_type?: string };
         outputs?: Array<{ type?: string; data?: string }>;
         steps?: Array<{ type?: string; content?: Array<{ type?: string; data?: string }> }>;
@@ -80,7 +77,7 @@ export async function generateVoiceoverWavForScript(options: {
     generation_config: {
       speech_config: [{ voice }],
     },
-  });
+  }, { retries: { strategy: 'none' } }), { httpOptions: { apiVersion: 'v1beta' } }, { onKey: (n) => (keyNumber = n) });
 
   const stepAudio = interaction.steps
     ?.filter((s) => s.type === 'model_output')
@@ -108,6 +105,7 @@ export async function generateVoiceoverWavForScript(options: {
   return {
     wavPath,
     publicUrl: `/api/media/audio/${filename}`,
+    keyNumber,
   };
 }
 
@@ -115,7 +113,7 @@ export async function generateStoryboardNarration(options: {
   jobId: string;
   storyboard: Storyboard;
   voice?: string;
-}): Promise<{ wavPath: string; publicUrl: string }> {
+}): Promise<{ wavPath: string; publicUrl: string; keyNumber: number }> {
   const fullScript = options.storyboard.scenes
     .map((s) => s.narration.trim())
     .filter(Boolean)
@@ -133,6 +131,7 @@ export async function generateStoryboardNarration(options: {
       voice: options.voice,
     });
   } catch (err) {
+    if ((err as { status?: number }).status === 429) throw err;
     // If single call hits length limit on 90s scripts, fall back to concatenating halves
     if (options.storyboard.scenes.length >= 4) {
       const mid = Math.ceil(options.storyboard.scenes.length / 2);
@@ -169,6 +168,7 @@ export async function generateStoryboardNarration(options: {
       return {
         wavPath: merged,
         publicUrl: `/api/media/audio/${path.basename(merged)}`,
+        keyNumber: partB.keyNumber,
       };
     }
     throw err;
@@ -188,8 +188,6 @@ export async function generateOmniClipSegment(options: {
   }
 
   ensureDir(path.dirname(options.outputPath));
-  const ai = new GoogleGenAI({ apiKey: env.apiKey });
-
   const clampedDuration = Math.max(3, Math.min(15, Math.round(options.durationSec)));
   const input: unknown =
     options.referenceImagePath && fs.existsSync(options.referenceImagePath)
@@ -203,9 +201,9 @@ export async function generateOmniClipSegment(options: {
         ]
       : options.prompt;
 
-  const interaction = await (ai as unknown as {
+  const interaction = await withGemini(env.videoModel, (ai) => (ai as unknown as {
     interactions: {
-      create: (args: Record<string, unknown>) => Promise<{
+      create: (args: Record<string, unknown>, options?: Record<string, unknown>) => Promise<{
         output_video?: { data?: string };
       }>;
     };
@@ -217,7 +215,7 @@ export async function generateOmniClipSegment(options: {
       duration: `${clampedDuration}s`,
       aspect_ratio: options.aspectRatio,
     },
-  });
+  }, { retries: { strategy: 'none' } }));
 
   const data = interaction.output_video?.data;
   if (!data) {

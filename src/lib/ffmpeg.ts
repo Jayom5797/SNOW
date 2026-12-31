@@ -55,11 +55,14 @@ export async function encodeFramesToMp4(options: {
     args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
   }
 
+  if (hasAudio) args.push('-af', 'loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '44100');
+
   args.push(
     '-c:v',
     'libx264',
     '-preset',
-    'medium',
+    // Deployments have little CPU and a tight request limit.
+    process.env.AMPLIFY_ENVIRONMENT || process.env.AWS_EXECUTION_ENV ? 'veryfast' : 'medium',
     '-crf',
     '21',
     '-pix_fmt',

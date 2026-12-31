@@ -16,6 +16,7 @@ import {
   Share2,
   ThumbsUp,
 } from 'lucide-react';
+import { finalizeExport } from '@/lib/export-client';
 import { AppHeader } from '@/components/layout/app-header';
 import { ThinkingOrb } from '@/components/ui/thinking-orb';
 import { buildSceneTimings, renderStoryboardFrame } from '@/lib/scene-renderer';
@@ -245,14 +246,8 @@ export default function ExportWatchPage() {
       await flush();
       setExportPct(92);
       setExportMsg('Encoding H.264 MP4 via FFmpeg 9.1...');
-      const fin = await fetch(`/api/jobs/${job.id}/export`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ action: 'finalize', fps, totalDurationSec: totalDuration }),
-      });
-      const data = await fin.json();
-      if (!fin.ok) throw new Error(data.error || 'Export failed.');
-      setJob(data.job as StudioJob);
+      const data = await finalizeExport(job.id, { fps, totalDurationSec: totalDuration });
+      setJob(data.job);
       setExportPct(100);
       setExportMsg('MP4 ready!');
     } catch (err) {
@@ -295,6 +290,17 @@ export default function ExportWatchPage() {
       <main className="mx-auto grid max-w-[1440px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* Main YouTube-style Theater Column */}
         <section className="space-y-4">
+          {job.exportReport && (
+            <p className="font-mono-code text-xs text-[var(--fg-muted)]">
+              <span className={job.exportReport.status === 'pass' ? 'text-[var(--ok)]' : 'text-[var(--danger)]'}>
+                Export check: {job.exportReport.status.toUpperCase()}
+              </span>{' '}
+              · {job.exportReport.width}x{job.exportReport.height} · {job.exportReport.videoCodec}/{job.exportReport.audioCodec} ·{' '}
+              {job.exportReport.fps} fps · {job.exportReport.durationSec.toFixed(1)}s ·{' '}
+              {(job.exportReport.sizeBytes / 1048576).toFixed(1)} MB
+              {job.exportReport.problems.length > 0 && ` · ${job.exportReport.problems.join(', ')}`}
+            </p>
+          )}
           <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-black">
             {job.outputVideoUrl ? (
               <video

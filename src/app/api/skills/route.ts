@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   CURATED_THEME_PRESETS,
   getCatalogStats,
-  readSnowGuideMarkdown,
+  loadSnowGuide,
   searchSnowProduction,
   searchSnowStyles,
   warmSnowCatalogFromS3,
@@ -17,7 +17,7 @@ export async function GET(req: NextRequest) {
   const kind = sp.get('type') === 'production' ? 'production' : 'style';
 
   if (guideId) {
-    const markdown = readSnowGuideMarkdown(kind, guideId);
+    const markdown = await loadSnowGuide(kind, guideId);
     if (!markdown) {
       return NextResponse.json({ error: 'Guide not found' }, { status: 404 });
     }

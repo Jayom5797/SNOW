@@ -5,7 +5,17 @@ import { ensureDir, getEnv } from '@/lib/env';
 import { encodeFramesToMp4 } from '@/lib/ffmpeg';
 import { requireOwnedJob } from '@/lib/access';
 import { updateJobAsync } from '@/lib/job-store';
-import { getObjectBuffer, isS3Enabled, putObjectBuffer } from '@/lib/storage';
+import {
+  deleteObjectKey,
+  getObjectBuffer,
+  isS3Enabled,
+  listObjectKeys,
+  putObjectBuffer,
+} from '@/lib/storage';
+import { probeExport } from '@/lib/ffprobe';
+import { keepAliveJson } from '@/lib/keep-alive';
+import { encodeWav, parseWav } from '@/lib/studio/audio';
+import { mixSoundtrack } from '@/lib/studio/sfx';
 
 export const runtime = 'nodejs';
 
@@ -25,6 +35,7 @@ export async function POST(
 
   const env = getEnv();
   const framesDir = path.join(env.clipsDir, `frames-${id}`);
+  const framePrefix = `clips/frames-${id}/`;
   const contentType = req.headers.get('content-type') || '';
 
   try {
@@ -38,15 +49,21 @@ export async function POST(
 
       const frames = form.getAll('frames');
       let savedCount = 0;
+      if (reset && isS3Enabled()) {
+        await Promise.all((await listObjectKeys(framePrefix)).map(deleteObjectKey));
+      }
+      const uploads: Array<Promise<void>> = [];
       for (const entry of frames) {
         if (!(entry instanceof File)) continue;
         const rawName = path.basename(entry.name);
         if (!/^frame_\d{5}\.jpg$/.test(rawName)) continue;
         const buf = Buffer.from(await entry.arrayBuffer());
-        fs.writeFileSync(path.join(framesDir, rawName), buf);
+        if (isS3Enabled()) uploads.push(putObjectBuffer(`${framePrefix}${rawName}`, buf, 'image/jpeg'));
+        else fs.writeFileSync(path.join(framesDir, rawName), buf);
         savedCount += 1;
       }
 
+      await Promise.all(uploads);
       return NextResponse.json({ ok: true, savedCount });
     }
 
@@ -55,7 +72,8 @@ export async function POST(
       const fps = Math.max(12, Math.min(30, Number(body.fps) || 24));
       const totalDurationSec = Number(body.totalDurationSec) || job.storyboard.totalDurationSec;
 
-      if (!fs.existsSync(framesDir)) {
+      const storedFrames = isS3Enabled() ? await listObjectKeys(framePrefix) : [];
+      if (!storedFrames.length && !fs.existsSync(framesDir)) {
         return NextResponse.json(
           { error: 'No rendered frames found for export.' },
           { status: 400 }
@@ -64,26 +82,33 @@ export async function POST(
 
       await updateJobAsync(id, {
         status: 'muxing',
-        stageMessage: 'Encoding H.264 MP4 with local FFmpeg 9.1...',
+        stageMessage: 'Encoding H.264 MP4 with FFmpeg...',
         progress: 90,
         error: undefined,
       });
 
-      let audioPath: string | undefined;
-      if (job.includeNarration && job.narrationAudioUrl) {
-        if (job.narrationAudioPath && fs.existsSync(job.narrationAudioPath)) {
-          audioPath = job.narrationAudioPath;
-        } else if (isS3Enabled()) {
-          const audioName = path.basename(job.narrationAudioUrl);
-          const buf = await getObjectBuffer(`audio/${audioName}`);
-          if (buf) {
-            ensureDir(env.audioDir);
-            const localWav = path.join(env.audioDir, audioName);
-            fs.writeFileSync(localWav, buf);
-            audioPath = localWav;
-          }
-        }
+      return keepAliveJson(async () => {
+      try {
+      ensureDir(framesDir);
+      for (let i = 0; i < storedFrames.length; i += 32) {
+        await Promise.all(
+          storedFrames.slice(i, i + 32).map(async (key) => {
+            const frame = await getObjectBuffer(key);
+            if (frame) fs.writeFileSync(path.join(framesDir, path.basename(key)), frame);
+          })
+        );
       }
+
+      // Narration (if any) plus synthesized effects, rendered to one full-length track.
+      let voice = null;
+      if (job.includeNarration && job.narrationAudioUrl) {
+        const buf = await getObjectBuffer(`audio/${path.basename(job.narrationAudioUrl)}`);
+        if (buf && buf.subarray(0, 4).toString('ascii') === 'RIFF') voice = parseWav(buf);
+      }
+      ensureDir(env.audioDir);
+      const audioPath = path.join(env.audioDir, `${id}-mix.wav`);
+      fs.writeFileSync(audioPath, encodeWav(mixSoundtrack(job.storyboard, voice)));
+      const videoSeconds = job.storyboard.scenes.reduce((sum, s) => sum + Math.max(4, s.durationSec), 0);
 
       ensureDir(env.outputsDir);
       const outFilename = `${id}.mp4`;
@@ -96,12 +121,20 @@ export async function POST(
         outputPath,
         totalDurationSec,
       });
+      const portrait = job.storyboard.aspectRatio === '9:16';
+      const exportReport = await probeExport(outputPath, {
+        durationSec: videoSeconds,
+        width: portrait ? 720 : 1280,
+        height: portrait ? 1280 : 720,
+        fps,
+      });
 
       if (isS3Enabled() && fs.existsSync(outputPath)) {
         await putObjectBuffer(`outputs/${outFilename}`, fs.readFileSync(outputPath), 'video/mp4');
       }
 
       // Clean up temporary JPEG frame sequence to save disk space
+      await Promise.all(storedFrames.map(deleteObjectKey)).catch(() => undefined);
       try {
         fs.rmSync(framesDir, { recursive: true, force: true });
       } catch {
@@ -115,10 +148,17 @@ export async function POST(
         progress: 100,
         outputVideoPath: outputPath,
         outputVideoUrl: videoUrl,
+        exportReport: exportReport ?? undefined,
         error: undefined,
       });
 
-      return NextResponse.json({ ok: true, videoUrl, job: updated });
+      return { ok: true, videoUrl, job: updated, exportReport };
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : 'MP4 export failed.';
+        await updateJobAsync(id, { status: 'failed', stageMessage: msg, error: msg });
+        return { error: msg };
+      }
+      });
     }
 
     return NextResponse.json({ error: 'Unknown export action.' }, { status: 400 });

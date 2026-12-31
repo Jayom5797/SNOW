@@ -1,7 +1,12 @@
-import { NextRequest, NextResponse } from 'next/server';
+import fs from 'node:fs';
+import { NextRequest } from 'next/server';
+import { alignNarration, encodeWav, parseWav } from '@/lib/studio/audio';
+import { putObjectBuffer } from '@/lib/storage';
 import { getProviderStatus, synthesizeWithPolly } from '@/lib/ai-providers';
 import { generateStoryboardNarration } from '@/lib/gemini-video';
 import { requireOwnedJob } from '@/lib/access';
+import { withVideoKey } from '@/lib/gemini-keys';
+import { keepAliveJson } from '@/lib/keep-alive';
 import { updateJobAsync } from '@/lib/job-store';
 
 export const runtime = 'nodejs';
@@ -13,9 +18,10 @@ export async function POST(
   const { id } = await context.params;
   const { job, denied } = await requireOwnedJob(id);
   if (denied) return denied;
+  const body = await req.json().catch(() => ({}));
 
+  return keepAliveJson(async () => {
   try {
-    const body = await req.json().catch(() => ({}));
     const requestedProvider = String(body.provider || '').toLowerCase();
     const usePolly =
       requestedProvider === 'polly' ||
@@ -49,7 +55,7 @@ export async function POST(
         narrationAudioUrl: polly.audioUrl,
         error: undefined,
       });
-      return NextResponse.json({ job: updated, audioUrl: polly.audioUrl, provider: 'polly' });
+      return { job: updated, audioUrl: polly.audioUrl, provider: 'polly' };
     }
 
     await updateJobAsync(id, {
@@ -59,13 +65,17 @@ export async function POST(
       error: undefined,
     });
 
-    const { wavPath, publicUrl } = await generateStoryboardNarration({
-      jobId: id,
-      storyboard: job.storyboard,
-      voice,
-    });
+    const { wavPath, publicUrl, keyNumber } = await withVideoKey(job.keyNumber, () =>
+      generateStoryboardNarration({ jobId: id, storyboard: job.storyboard, voice })
+    );
+
+    const aligned = alignNarration(parseWav(fs.readFileSync(wavPath)), job.storyboard.scenes);
+    const track = Buffer.from(encodeWav(aligned.pcm));
+    fs.writeFileSync(wavPath, track);
+    await putObjectBuffer(`audio/${publicUrl.split('/').pop()}`, track, 'audio/wav');
 
     const updated = await updateJobAsync(id, {
+      storyboard: { ...job.storyboard, studio: { ...job.storyboard.studio, words: aligned.words } },
       status: 'planned',
       stageMessage: 'Voiceover generated and synced.',
       progress: 100,
@@ -75,7 +85,7 @@ export async function POST(
       error: undefined,
     });
 
-    return NextResponse.json({ job: updated, audioUrl: publicUrl, provider: 'gemini' });
+    return { job: updated, audioUrl: publicUrl, provider: 'gemini', keyNumber };
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'TTS narration failed.';
     const updated = await updateJobAsync(id, {
@@ -83,6 +93,7 @@ export async function POST(
       stageMessage: `Voiceover skipped: ${msg}`,
       error: msg,
     });
-    return NextResponse.json({ error: msg, job: updated }, { status: 500 });
+    return { error: msg, job: updated };
   }
+  });
 }

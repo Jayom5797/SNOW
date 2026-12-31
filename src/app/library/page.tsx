@@ -17,6 +17,11 @@ interface PromptMotionRef {
   preview: string;
   video: string;
   sourceUrl: string;
+  prompts?: string[];
+  install?: string | null;
+  note?: string | null;
+  translation?: string | null;
+  originalPost?: string | null;
 }
 
 export default function LibraryPage() {
@@ -27,10 +32,30 @@ export default function LibraryPage() {
   const [production, setProduction] = useState<SnowProductionEntry[]>([]);
   const [refs, setRefs] = useState<PromptMotionRef[]>([]);
   const [refTags, setRefTags] = useState<string[]>([]);
-  const [refTotal, setRefTotal] = useState(250);
+  const [refTotal, setRefTotal] = useState(245);
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
   const [counts, setCounts] = useState({ styleCount: 266, productionCount: 295 });
   const [loading, setLoading] = useState(true);
+
+  const [openRef, setOpenRef] = useState<PromptMotionRef | null>(null);
+  const [copiedSlug, setCopiedSlug] = useState<string | null>(null);
+  const copyPrompt = async (item: PromptMotionRef) => {
+    await navigator.clipboard.writeText(item.prompts?.length ? item.prompts.join('\n\n') : item.install || '');
+    setCopiedSlug(item.slug);
+    setTimeout(() => setCopiedSlug(null), 1500);
+  };
+
+  // The video references exist only where the feature is switched on.
+  const [refsEnabled, setRefsEnabled] = useState(false);
+  useEffect(() => {
+    fetch('/api/prompt-motion?limit=12')
+      .then((r) => r.json())
+      .then((d) => {
+        setRefsEnabled(d.enabled !== false);
+        if (typeof d.total === 'number') setRefTotal(d.total);
+      })
+      .catch(() => undefined);
+  }, []);
 
   const [guideTitle, setGuideTitle] = useState('');
   const [guideMd, setGuideMd] = useState<string | null>(null);
@@ -90,6 +115,36 @@ export default function LibraryPage() {
     <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
       <AppHeader />
 
+      {openRef && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 p-4" role="dialog" aria-label={openRef.title}>
+          <div className="flex max-h-[90vh] w-full max-w-3xl flex-col gap-3 overflow-y-auto rounded-xl border border-[var(--border)] bg-[var(--surface)] p-4">
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <h2 className="font-display text-base font-semibold">{openRef.title}</h2>
+                <p className="text-xs text-[var(--fg-muted)]">
+                  by @{openRef.handle} · {openRef.model} ·{' '}
+                  <a href={openRef.originalPost || openRef.sourceUrl} target="_blank" rel="noreferrer" className="underline">
+                    original post
+                  </a>
+                </p>
+              </div>
+              <button type="button" onClick={() => setOpenRef(null)} aria-label="Close">
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            {openRef.video && <video src={openRef.video} poster={openRef.poster} controls playsInline className="w-full rounded-lg bg-black" />}
+            {(openRef.prompts?.length ? openRef.prompts : [openRef.install || '']).map((text, i) => (
+              <pre key={i} className="whitespace-pre-wrap rounded-lg bg-[var(--surface-muted)] p-3 text-xs">{text}</pre>
+            ))}
+            {openRef.translation && <pre className="whitespace-pre-wrap rounded-lg bg-[var(--surface-muted)] p-3 text-xs">{openRef.translation}</pre>}
+            {openRef.note && <p className="text-xs text-[var(--fg-muted)]">{openRef.note}</p>}
+            <button type="button" onClick={() => void copyPrompt(openRef)} className="self-start rounded-lg bg-[var(--accent)] px-4 py-2 text-xs font-semibold text-[var(--accent-fg)]">
+              {copiedSlug === openRef.slug ? 'Copied' : 'Copy prompt'}
+            </button>
+          </div>
+        </div>
+      )}
+
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
         <div className="mb-6 flex flex-wrap items-end justify-between gap-4 border-b border-[var(--border)] pb-5">
           <div>
@@ -97,8 +152,8 @@ export default function LibraryPage() {
               Snow Skills & Reference Library
             </h1>
             <p className="mt-1 text-sm text-[var(--fg-muted)]">
-              {counts.styleCount} visual styles, {counts.productionCount} production skills, and{' '}
-              {refTotal} attributed Prompt Motion video references.
+              {counts.styleCount} visual styles and {counts.productionCount} production skills
+              {refsEnabled ? `, plus ${refTotal} attributed Prompt Motion video references` : ''}.
             </p>
           </div>
 
@@ -125,17 +180,17 @@ export default function LibraryPage() {
             >
               Production ({counts.productionCount})
             </button>
-            <button
-              type="button"
-              onClick={() => setTab('refs')}
-              className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
-                tab === 'refs'
-                  ? 'bg-[var(--accent)] text-[var(--accent-fg)]'
-                  : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
-              }`}
-            >
-              <Film className="h-3.5 w-3.5" /> Video Refs ({refTotal})
-            </button>
+            {refsEnabled && (
+              <button
+                type="button"
+                onClick={() => setTab('refs')}
+                className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-xs font-semibold transition-colors ${
+                  tab === 'refs' ? 'bg-[var(--accent)] text-[var(--accent-fg)]' : 'text-[var(--fg-muted)] hover:text-[var(--fg)]'
+                }`}
+              >
+                <Film className="h-3.5 w-3.5" /> Video Refs ({refTotal})
+              </button>
+            )}
           </div>
         </div>
 
@@ -188,7 +243,7 @@ export default function LibraryPage() {
 
         {tab === 'refs' && (
           <p className="mb-4 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs text-[var(--fg-muted)]">
-            Previews stream directly from{' '}
+            Videos and prompts from{' '}
             <a
               href="https://prompt-motion.com"
               target="_blank"
@@ -196,8 +251,8 @@ export default function LibraryPage() {
               className="font-medium text-[var(--accent)] underline"
             >
               prompt-motion.com
-            </a>{' '}
-            with full creator attribution (no third-party videos are redistributed inside this repository). Hover a card to play.
+            </a>
+            . Each belongs to the creator credited on its card. Hover a card to play.
           </p>
         )}
 
@@ -265,6 +320,22 @@ export default function LibraryPage() {
                       </div>
                     </div>
 
+                    {(item.prompts?.length || item.install) && (
+                      <div className="mt-3 space-y-2">
+                        <p className="line-clamp-3 rounded bg-[var(--surface-muted)] px-2 py-1.5 font-mono-code text-[11px] text-[var(--fg-muted)]">
+                          {item.prompts?.[0] || item.install}
+                        </p>
+                        <div className="flex gap-3 text-xs font-medium text-[var(--accent)]">
+                          <button type="button" onClick={() => setOpenRef(item)} className="hover:underline">
+                            {item.prompts?.length ? 'Full prompt' : 'Install command'}
+                          </button>
+                          <button type="button" onClick={() => void copyPrompt(item)} className="hover:underline">
+                            {copiedSlug === item.slug ? 'Copied' : 'Copy'}
+                          </button>
+                        </div>
+                      </div>
+                    )}
+
                     <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--border)] pt-3 text-xs">
                       <a
                         href={item.sourceUrl}
@@ -272,7 +343,7 @@ export default function LibraryPage() {
                         rel="noreferrer"
                         className="inline-flex items-center gap-1 font-medium text-[var(--accent)] hover:underline"
                       >
-                        <ExternalLink className="h-3.5 w-3.5" /> Prompt & Source
+                        <ExternalLink className="h-3.5 w-3.5" /> Source
                       </a>
                       <Link
                         href={`/studio`}

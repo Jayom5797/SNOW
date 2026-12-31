@@ -3,7 +3,6 @@
 **SNOW** turns prompts, code, and uploaded resources into editable **30s to 90s** narrated videos with live component editing, timelines, a public gallery, and MP4 export.
 
 - **Production:** https://snow.amplify.app
-- **Preview (`utsav` branch):** https://preview-z73y--snow.amplify.app
 - **Repository:** https://github.com/Utsav-Singh-35/SNOW
 - **Legacy v1 Snapshot Tag:** `legacy-snow-v1` (original pre-Studio commit `0f680cd`)
 
@@ -22,11 +21,13 @@
 
 ## AWS Services Used
 
-Generation currently uses **Google AI Studio Free Tier (`gemini-3.8-flash` + `gemini-3.8-flash-tts`)** with **Amazon Bedrock intentionally disabled (`BEDROCK_ENABLED=false`)**.
+Generation is two steps: **Amazon Nova 2 Lite (Bedrock)** picks the skills and drafts a plan from `skill-index.json`, then **Gemini** writes the storyboard from the selected skill guides. Without `BEDROCK_MODEL_ID`, skills are matched by keywords.
+
+Publish the skills to a bucket with `node scripts/build-skill-index.mjs` then `node scripts/upload-skills.mjs` (needs `BUCKET_NAME`, `S3_PREFIX` and AWS credentials).
 
 | AWS Service | What SNOW Uses It For | Status |
 | --- | --- | --- |
-| **AWS Amplify (Gen 3)** | Hosts the Next.js 16 app + API routes, provides managed sign-in, PostgreSQL database (23 preserved migrations), and Data API | **Active** (`snow.amplify.app` + `preview-z73y--snow.amplify.app`) |
+| **AWS Amplify (Gen 3)** | Hosts the Next.js 16 app + API routes, provides managed sign-in, PostgreSQL database (23 preserved migrations), and Data API | **Active** (`snow.amplify.app` and a preview environment) |
 | **Amazon S3** | Skills catalog, accounts, storyboards, TSX code, audio WAVs, exported MP4s, and uploaded resources (`snow-studio/` prefix isolation) | **Active** (`snow_production_data` / `snow_preview_data`) |
 | **Amazon SES v2** | Sends 6-digit email verification OTP codes on signup/login (graceful sandbox fallback while unverified) | **Configured** (`us-east-1`) |
 | **Amazon Polly** | Optional neural AI narration voices (`TTS_PROVIDER=polly`) | Adapter ready (`src/lib/ai-providers.ts`) |
@@ -40,7 +41,7 @@ Generation currently uses **Google AI Studio Free Tier (`gemini-3.8-flash` + `ge
 | **AWS Budgets** | Monthly spending alert (`snow-monthly-50-usd`, \$50/mo limit, excluding Kiro) | **Active** |
 | **AWS IAM (OIDC)** | Least-privilege execution roles + keyless GitHub Actions OIDC deploy role (`SnowGithubDeploy`, zero stored AWS keys) | **Active** |
 | **AWS CDK & CloudFormation** | Defines and deploys the worker, exporter, scene-checker, VPC, alarms, and cleanup stacks | Active (`infra/`, `SnowCi`, `SnowBudget`, `CDKToolkit`) |
-| **Amazon Bedrock** | Optional future provider for planning, voice, modification, or suggestions | **Disabled** (`BEDROCK_ENABLED=false`) |
+| **Amazon Bedrock** | Nova 2 Lite selects skills and plans each video | Enabled where the `snow_nova` integration is connected (`BEDROCK_MODEL_ID`) |
 
 ### Cost Separation (for Hackathon Submission)
 1. **Amplify Gen 3 Basic Plan (Free):** site hosting, sign-in, managed PostgreSQL database, Data API.
@@ -55,7 +56,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full architecture diagram and u
 
 All development follows a two-stage pipeline:
 
-1. **Commit & push to `utsav`** → runs `npm ci`, `npx tsc --noEmit`, `npm run build`, and deploys **`preview`** (`https://preview-z73y--snow.amplify.app`).
+1. **Commit & push to `utsav`** → runs `npm ci`, `npx tsc --noEmit`, `npm run build`, and deploys **`preview`**.
 2. **Verify `preview`**, then **merge `utsav` → `main`** (PR runs build & typecheck checks first!) → deploys **`production`** (`https://snow.amplify.app`).
 
 Workflow file: [`.github/workflows/deploy-amplify.yml`](./.github/workflows/deploy-amplify.yml) (uses GitHub OIDC `id-token: write` with secret `AWS_DEPLOY_ROLE_ARN` = `arn:aws:iam::025066242516:role/SnowGithubDeploy`).
@@ -66,15 +67,14 @@ Workflow file: [`.github/workflows/deploy-amplify.yml`](./.github/workflows/depl
 
 ```bash
 npm install
-cp .env.example .env.local
-# Add GEMINI_API_KEY in .env.local
+# Create .env.local and add GEMINI_API_KEY (or GEMINI_API_KEYS=key1,key2,...)
 npm run dev
 ```
 
 Open `http://localhost:3000`. Without `BUCKET_NAME`, SNOW automatically reads and writes inside `./generated/` and bundled `./src/data/*.json`.
 
 ### Key Environment Variables
-See [`.env.example`](./.env.example):
+Set these in `.env.local`:
 - `GEMINI_API_KEY`, `GEMINI_TEXT_MODEL`, `GEMINI_TTS_MODEL`, `GEMINI_TTS_VOICE`
 - `SNOW_SESSION_SECRET`, `APP_URL`
 - `BUCKET_NAME`, `BUCKET_REGION`, `S3_PREFIX` (auto-injected by Amplify Gen 3 S3 integration)
