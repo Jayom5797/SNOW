@@ -25,7 +25,9 @@ export async function GET() {
     s3BucketConfigured: Boolean(getS3BucketName()),
     sesConfigured: Boolean(process.env.SES_FROM_EMAIL?.trim()),
     githubOAuthConfigured: Boolean(
-      process.env.GITHUB_CLIENT_ID?.trim() && process.env.GITHUB_CLIENT_SECRET?.trim()
+      process.env.GITHUB_CLIENT_ID?.trim() &&
+        (process.env.GITHUB_OAUTH_CLIENT_SECRET?.trim() ||
+          process.env.GITHUB_CLIENT_SECRET?.trim())
     ),
     providers,
     catalog: stats,

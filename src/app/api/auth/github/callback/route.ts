@@ -15,10 +15,19 @@ export async function GET(req: NextRequest) {
   const expectedState = req.cookies.get('snow_gh_state')?.value;
 
   const clientId = process.env.GITHUB_CLIENT_ID?.trim() || '';
-  const clientSecret = process.env.GITHUB_CLIENT_SECRET?.trim() || '';
+  const clientSecret =
+    process.env.GITHUB_OAUTH_CLIENT_SECRET?.trim() ||
+    process.env.GITHUB_CLIENT_SECRET?.trim() ||
+    '';
 
-  if (!code || !state || !expectedState || state !== expectedState || !clientId || !clientSecret) {
-    return NextResponse.redirect(new URL('/login?error=github_oauth_failed', origin));
+  if (!clientId || !clientSecret) {
+    return NextResponse.redirect(new URL('/login?error=github_missing_secret', origin));
+  }
+  if (!code) {
+    return NextResponse.redirect(new URL('/login?error=github_missing_code', origin));
+  }
+  if (!state || !expectedState || state !== expectedState) {
+    return NextResponse.redirect(new URL('/login?error=github_state_mismatch', origin));
   }
 
   try {

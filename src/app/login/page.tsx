@@ -16,7 +16,13 @@ function GithubMark({ className }: { className?: string }) {
 
 const ERROR_MESSAGES: Record<string, string> = {
   github_not_configured:
-    'GitHub OAuth is not configured yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Amplify env vars or .env.local.',
+    'GitHub OAuth Client ID is missing. Add GITHUB_CLIENT_ID in Amplify env vars or .env.local.',
+  github_missing_secret:
+    'GitHub OAuth Client Secret is not readable at runtime (the existing GITHUB_CLIENT_SECRET is in BACKEND scope). Set GITHUB_OAUTH_CLIENT_SECRET in ALL scope and redeploy.',
+  github_missing_code:
+    'GitHub did not return an authorization code. Check that the OAuth App callback URL matches this domain.',
+  github_state_mismatch:
+    'GitHub sign-in session check failed (state cookie missing or expired). Please try again.',
   github_oauth_failed: 'GitHub sign-in failed or was cancelled. Please try again.',
   github_token_failed:
     'Could not exchange the GitHub authorization code. Check your Client Secret and callback URL.',
