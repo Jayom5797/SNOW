@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 
-const VERTEX_SHADER = `#version 300 es
+const vertexShader = `#version 300 es
 in vec2 position;
 out vec2 vUv;
 void main() {
@@ -10,7 +10,7 @@ void main() {
   gl_Position = vec4(position, 0.0, 1.0);
 }`;
 
-const FRAGMENT_SHADER = `#version 300 es
+const fragmentShader = `#version 300 es
 precision highp float;
 in vec2 vUv;
 out vec4 outColor;
@@ -61,39 +61,35 @@ function createTexture(gl: WebGL2RenderingContext, image: HTMLImageElement, unit
 }
 
 function loadImage(source: string): Promise<HTMLImageElement> {
-  return new Promise((resolve, reject) => {
-    const image = new window.Image();
-    image.src = source;
-    image
-      .decode()
-      .then(() => resolve(image))
-      .catch(reject);
-  });
+  const image = new window.Image();
+  image.src = source;
+  return image.decode().then(() => image);
 }
 
 export function Clouds() {
+  const imageRef = useRef<HTMLImageElement | null>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
+    const image = imageRef.current;
     const canvas = canvasRef.current;
-    const root = canvas?.closest('[data-sky]') as HTMLElement | null;
+    const root = canvas?.closest('[data-sky]');
     const gl = canvas?.getContext('webgl2', {
       antialias: false,
       premultipliedAlpha: false,
     });
-    if (!canvas || !root || !gl) return undefined;
-    if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return undefined;
+    if (!image || !canvas || !root || !gl) return undefined;
 
     let active = true;
     let frame = 0;
-    let visible = true;
+    let visible = false;
     let textures: HTMLImageElement[] = [];
-    const glTextures: (WebGLTexture | null)[] = [];
+    let glTextures: (WebGLTexture | null)[] = [];
     const pointer = { x: 0.5, y: 0.6, power: 0, tx: 0.5, ty: 0.6, target: 0 };
 
-    const vs = createShader(gl, gl.VERTEX_SHADER, VERTEX_SHADER);
-    const fs = createShader(gl, gl.FRAGMENT_SHADER, FRAGMENT_SHADER);
+    const vs = createShader(gl, gl.VERTEX_SHADER, vertexShader);
+    const fs = createShader(gl, gl.FRAGMENT_SHADER, fragmentShader);
     const program = gl.createProgram();
     if (!vs || !fs || !program) return undefined;
 
@@ -112,124 +108,137 @@ export function Clouds() {
     const position = gl.getAttribLocation(program, 'position');
     gl.enableVertexAttribArray(position);
     gl.vertexAttribPointer(position, 2, gl.FLOAT, false, 0, 0);
+
     gl.uniform3f(gl.getUniformLocation(program, 'uGlow'), 0.55, 0.82, 1);
 
-    const sunLoc = gl.getUniformLocation(program, 'uSun');
-    const timeLoc = gl.getUniformLocation(program, 'uTime');
-    const scaleLoc = gl.getUniformLocation(program, 'uScale');
-    const offsetLoc = gl.getUniformLocation(program, 'uOffset');
-    const aspectLoc = gl.getUniformLocation(program, 'uAspect');
+    const sunLocation = gl.getUniformLocation(program, 'uSun');
+    const timeLocation = gl.getUniformLocation(program, 'uTime');
+    let previousTime = 0;
 
     const resize = () => {
       if (!textures.length) return;
-      const ratio = Math.min(window.devicePixelRatio || 1, 1.25);
-      const width = canvas.offsetWidth || window.innerWidth;
-      const height = canvas.offsetHeight || window.innerHeight;
+      const ratio = Math.min(
+        window.devicePixelRatio || 1,
+        window.matchMedia('(pointer: coarse)').matches ? 1 : 1.25
+      );
+      const width = canvas.offsetWidth;
+      const height = canvas.offsetHeight;
+      if (!width || !height) return;
       canvas.width = Math.round(width * ratio);
       canvas.height = Math.round(height * ratio);
       gl.viewport(0, 0, canvas.width, canvas.height);
 
-      const aspect = width / Math.max(1, height);
+      const aspect = width / height;
       const imageAspect = textures[0].naturalWidth / Math.max(1, textures[0].naturalHeight);
       const scaleX = aspect > imageAspect ? 1 : aspect / imageAspect;
       const scaleY = aspect > imageAspect ? imageAspect / aspect : 1;
       const unit = 1 / 1.06;
-      gl.uniform2f(scaleLoc, scaleX * unit, scaleY * unit);
-      gl.uniform2f(offsetLoc, (1 - scaleX) * 0.5, (1 - scaleY) * 0.5);
-      gl.uniform1f(aspectLoc, aspect);
+      gl.uniform2f(gl.getUniformLocation(program, 'uScale'), scaleX * unit, scaleY * unit);
+      gl.uniform2f(
+        gl.getUniformLocation(program, 'uOffset'),
+        (1 - scaleX) * 0.5 + 0.5 * scaleX * (1 - unit),
+        (1 - scaleY) * 0.7 + 0.5 * scaleY * (1 - unit)
+      );
+      gl.uniform1f(gl.getUniformLocation(program, 'uAspect'), aspect);
     };
 
-    const draw = (now: number) => {
-      if (!active || !visible) {
-        frame = 0;
-        return;
+    const render = (time: number) => {
+      const moving =
+        Math.abs(pointer.tx - pointer.x) + Math.abs(pointer.ty - pointer.y) > 0.002 ||
+        Math.abs(pointer.target - pointer.power) > 0.01;
+      if (time - previousTime >= (moving ? 15 : 32)) {
+        previousTime = time;
+        pointer.x += (pointer.tx - pointer.x) * 0.1;
+        pointer.y += (pointer.ty - pointer.y) * 0.1;
+        pointer.power += (pointer.target - pointer.power) * 0.04;
+        gl.uniform3f(sunLocation, pointer.x, pointer.y, pointer.power);
+        gl.uniform1f(timeLocation, time / 1000);
+        gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
       }
-      pointer.x += (pointer.tx - pointer.x) * 0.08;
-      pointer.y += (pointer.ty - pointer.y) * 0.08;
-      pointer.power += (pointer.target - pointer.power) * 0.06;
-      gl.uniform3f(sunLoc, pointer.x, pointer.y, pointer.power);
-      gl.uniform1f(timeLoc, now * 0.001);
-      gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-      frame = window.requestAnimationFrame(draw);
+      frame = visible ? requestAnimationFrame(render) : 0;
     };
 
-    const onMove = (e: PointerEvent) => {
-      const rect = root.getBoundingClientRect();
-      pointer.tx = (e.clientX - rect.left) / Math.max(1, rect.width);
-      pointer.ty = (e.clientY - rect.top) / Math.max(1, rect.height);
-      pointer.target = 1;
+    const onPointerMove = (event: PointerEvent) => {
+      const bounds = canvas.getBoundingClientRect();
+      const inside = event.clientY >= bounds.top && event.clientY <= bounds.bottom;
+      pointer.tx = (event.clientX - bounds.left) / Math.max(1, bounds.width);
+      pointer.ty = (event.clientY - bounds.top) / Math.max(1, bounds.height);
+      pointer.target = Number(inside);
     };
-    const onLeave = () => {
+    const onPointerLeave = () => {
       pointer.target = 0;
     };
 
-    const observer = new IntersectionObserver((entries) => {
-      visible = entries[0]?.isIntersecting ?? true;
-      if (visible && textures.length && !frame) {
-        frame = window.requestAnimationFrame(draw);
-      }
+    const resizeObserver = new ResizeObserver(resize);
+    resizeObserver.observe(canvas);
+    const intersectionObserver = new IntersectionObserver(([entry]) => {
+      visible = Boolean(entry?.isIntersecting);
+      if (visible && textures.length && !frame) frame = requestAnimationFrame(render);
     });
-    observer.observe(root);
-    root.addEventListener('pointermove', onMove);
-    root.addEventListener('pointerleave', onLeave);
-    window.addEventListener('resize', resize);
+    intersectionObserver.observe(canvas);
 
-    Promise.all([loadImage('/media/clouds.webp'), loadImage('/media/clouds-depth.webp')])
-      .then((loaded) => {
-        if (!active) return;
-        textures = loaded;
-        glTextures.push(createTexture(gl, loaded[0], 0), createTexture(gl, loaded[1], 1));
-        gl.uniform1i(gl.getUniformLocation(program, 'uImage'), 0);
-        gl.uniform1i(gl.getUniformLocation(program, 'uDepth'), 1);
-        resize();
-        setReady(true);
-        frame = window.requestAnimationFrame(draw);
-      })
-      .catch(() => undefined);
+    window.addEventListener('pointermove', onPointerMove, { passive: true });
+    document.documentElement.addEventListener('pointerleave', onPointerLeave);
+
+    const load = async () => {
+      if (!image.complete) {
+        await new Promise((resolve) => image.addEventListener('load', resolve, { once: true }));
+      }
+      const images = await Promise.all([
+        loadImage(image.currentSrc || image.src),
+        loadImage('/media/clouds-depth.webp'),
+      ]).catch(() => null);
+      if (!active || !images) return;
+      textures = images;
+      gl.uniform1i(gl.getUniformLocation(program, 'uImage'), 0);
+      gl.uniform1i(gl.getUniformLocation(program, 'uDepth'), 1);
+      glTextures = [createTexture(gl, images[0], 0), createTexture(gl, images[1], 1)];
+      resize();
+      setReady(true);
+      if (visible && !frame) frame = requestAnimationFrame(render);
+    };
+    void load();
 
     return () => {
       active = false;
-      if (frame) window.cancelAnimationFrame(frame);
-      observer.disconnect();
-      root.removeEventListener('pointermove', onMove);
-      root.removeEventListener('pointerleave', onLeave);
-      window.removeEventListener('resize', resize);
-      glTextures.forEach((t) => t && gl.deleteTexture(t));
-      gl.deleteBuffer(buffer);
+      cancelAnimationFrame(frame);
+      resizeObserver.disconnect();
+      intersectionObserver.disconnect();
+      window.removeEventListener('pointermove', onPointerMove);
+      document.documentElement.removeEventListener('pointerleave', onPointerLeave);
       gl.deleteProgram(program);
+      gl.deleteBuffer(buffer);
+      glTextures.forEach((texture) => texture && gl.deleteTexture(texture));
     };
   }, []);
 
   return (
-    <div
-      aria-hidden="true"
-      className="pointer-events-none absolute inset-0 overflow-hidden"
-      style={{
-        maskImage: 'linear-gradient(to bottom, black 72%, transparent 100%)',
-        WebkitMaskImage: 'linear-gradient(to bottom, black 72%, transparent 100%)',
-      }}
-    >
-      <img
-        src="/media/clouds.webp"
-        alt=""
-        className="h-full w-full object-cover opacity-55"
-        style={{
-          filter: 'saturate(0.95) brightness(0.75)',
-        }}
-      />
-      <canvas
-        ref={canvasRef}
-        className={`absolute inset-0 h-full w-full transition-opacity duration-700 ${
-          ready ? 'opacity-65' : 'opacity-0'
-        }`}
-      />
-      <div
-        className="absolute inset-0"
-        style={{
-          background:
-            'radial-gradient(ellipse 65% 50% at 50% 24%, transparent 0%, rgba(16,16,15,0.45) 65%, #10100f 100%)',
-        }}
-      />
+    <div data-clouds="true" className="absolute inset-x-0 bottom-0 h-[48vh] min-h-[300px]">
+      <div className="absolute inset-0 [mask-image:linear-gradient(180deg,transparent_12%,black_50%)]">
+        <img
+          ref={imageRef}
+          alt=""
+          src="/media/clouds.webp"
+          className="scale-[1.06] object-cover object-[50%_70%]"
+          style={{
+            position: 'absolute',
+            height: '100%',
+            width: '100%',
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+            color: 'transparent',
+          }}
+        />
+        <canvas
+          ref={canvasRef}
+          aria-hidden="true"
+          className={`absolute inset-0 size-full transition-opacity duration-700 ${
+            ready ? 'opacity-100' : 'opacity-0'
+          }`}
+        />
+      </div>
     </div>
   );
 }
