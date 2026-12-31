@@ -86,7 +86,10 @@ export async function POST(req: NextRequest) {
       email: user.email,
       deliveredViaSes: mail.deliveredViaSes,
       note: mail.note,
-      devCode: mail.deliveredViaSes ? undefined : verificationCode,
+      devCode:
+        mail.deliveredViaSes || process.env.NODE_ENV === 'production'
+          ? undefined
+          : verificationCode,
     });
   } catch (err) {
     return NextResponse.json(

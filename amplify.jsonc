@@ -9,6 +9,9 @@
     "build": "npx @aws-amplifygen3/adapter-nextjs",
     "output_directory": ".amplify"
   },
+  "routes": {
+    "/404": { "to": "/404.html" }
+  },
   "backend": {
     // Preserve existing SNOW managed PostgreSQL database & auth config verbatim.
     "auth": {

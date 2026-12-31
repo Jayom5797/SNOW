@@ -126,7 +126,7 @@ export default function LandingPage() {
             >
               <span className="relative">View the repository</span>
             </a>
-            <Link href="/404" className="btn-sm button-quiet whitespace-nowrap">
+            <Link href="/sunken" className="btn-sm button-quiet whitespace-nowrap">
               <span className="relative">See the 404</span>
             </Link>
           </nav>

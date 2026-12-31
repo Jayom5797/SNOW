@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { canViewJob, isJobOwner, jobNotFound, requireOwnedJob } from '@/lib/access';
 import { getCurrentSessionUser } from '@/lib/auth';
 import { getJobAsync, saveJobAsync } from '@/lib/job-store';
 import { safeId } from '@/lib/utils';
@@ -11,7 +12,8 @@ export async function POST(
 ) {
   const { id } = await context.params;
   const job = await getJobAsync(id);
-  if (!job) return NextResponse.json({ error: 'Video not found.' }, { status: 404 });
+  const viewer = await getCurrentSessionUser();
+  if (!job || !canViewJob(job, viewer)) return jobNotFound();
 
   try {
     const body = await req.json();
@@ -30,6 +32,10 @@ export async function POST(
     }
 
     if (action === 'visibility') {
+      if (!isJobOwner(job, viewer)) {
+        const { denied } = await requireOwnedJob(id);
+        if (denied) return denied;
+      }
       job.isPublic = Boolean(body.isPublic);
       await saveJobAsync(job);
       return NextResponse.json({ isPublic: job.isPublic });

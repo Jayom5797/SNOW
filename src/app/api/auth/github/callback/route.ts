@@ -72,7 +72,7 @@ export async function GET(req: NextRequest) {
         primary: boolean;
         verified: boolean;
       }>;
-      const best = emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified) || emails[0];
+      const best = emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified);
       email = best?.email || `${ghUser.login || 'user'}@users.noreply.github.com`;
     }
 

@@ -1,6 +1,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
+import { loginRequired } from '@/lib/access';
+import { getCurrentSessionUser } from '@/lib/auth';
 import { ensureDir, getEnv } from '@/lib/env';
 import type { ResourceItem } from '@/lib/schemas';
 import { isS3Enabled, putObjectBuffer } from '@/lib/storage';
@@ -21,6 +23,7 @@ function classifyResource(name: string, mime: string): ResourceItem['kind'] {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await getCurrentSessionUser())) return loginRequired();
     const form = await req.formData();
     const files = form.getAll('files');
     if (!files.length) {

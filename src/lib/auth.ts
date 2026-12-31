@@ -12,6 +12,7 @@ export interface StoredUser {
   emailVerified?: boolean;
   verificationCode?: string;
   verificationExpiresAt?: string;
+  verificationAttempts?: number;
   githubId?: string;
   avatarUrl?: string;
   createdAt: string;
@@ -29,8 +30,12 @@ export interface PublicUser {
 
 const USERS_S3_KEY = 'accounts/users.json';
 const SESSION_COOKIE = 'snow_session';
-const SESSION_SECRET =
-  process.env.SNOW_SESSION_SECRET || 'snow-studio-local-dev-secret-change-in-prod';
+/** Fails closed in production: without a real secret no session is signed or accepted. */
+function getSessionSecret(): string | null {
+  const secret = process.env.SNOW_SESSION_SECRET?.trim();
+  if (secret) return secret;
+  return process.env.NODE_ENV === 'production' ? null : 'snow-studio-local-dev-only';
+}
 
 export const DEMO_USERS: ReadonlyArray<{ id: string; name: string; email: string; password: string }> = [];
 
@@ -107,8 +112,15 @@ export async function verifyUserEmailCode(
   const users = await readUsers();
   const user = users.find((u) => u.email === normEmail);
   if (!user) return null;
-  if (user.emailVerified) return toPublicUser(user);
-  if (!user.verificationCode || user.verificationCode !== code.trim()) return null;
+  // A code never signs in an account that is already verified; those use a password or GitHub.
+  if (user.emailVerified) return null;
+  if (!user.verificationCode) return null;
+  if (user.verificationCode !== code.trim()) {
+    user.verificationAttempts = (user.verificationAttempts || 0) + 1;
+    if (user.verificationAttempts >= 5) user.verificationCode = undefined;
+    await writeUsers(users);
+    return null;
+  }
   if (user.verificationExpiresAt && new Date(user.verificationExpiresAt).getTime() < Date.now()) {
     throw new Error('Verification code expired. Request a new code.');
   }
@@ -129,6 +141,7 @@ export async function issueNewVerificationCode(email: string): Promise<{
   if (!user) return null;
   const code = generateOtpCode();
   user.verificationCode = code;
+  user.verificationAttempts = 0;
   user.verificationExpiresAt = new Date(Date.now() + 30 * 60 * 1000).toISOString();
   await writeUsers(users);
   return { user: toPublicUser(user), code };
@@ -162,6 +175,13 @@ export async function upsertGithubUser(profile: {
   );
 
   if (found) {
+    if (found.emailVerified === false) {
+      // Whoever registered this address never proved ownership, so drop their password.
+      const reset = hashPassword(crypto.randomBytes(24).toString('hex'));
+      found.salt = reset.salt;
+      found.passwordHash = reset.hash;
+      found.verificationCode = undefined;
+    }
     found.githubId = profile.githubId;
     found.emailVerified = true;
     if (profile.avatarUrl) found.avatarUrl = profile.avatarUrl;
@@ -188,6 +208,8 @@ export async function upsertGithubUser(profile: {
 }
 
 export function signSessionToken(user: PublicUser): string {
+  const secret = getSessionSecret();
+  if (!secret) throw new Error('Sign-in is unavailable: SNOW_SESSION_SECRET is not configured.');
   const payload = Buffer.from(
     JSON.stringify({
       id: user.id,
@@ -199,15 +221,19 @@ export function signSessionToken(user: PublicUser): string {
     }),
     'utf8'
   ).toString('base64url');
-  const sig = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
+  const sig = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
   return `${payload}.${sig}`;
 }
 
 export function verifySessionToken(token: string | undefined): PublicUser | null {
   if (!token || !token.includes('.')) return null;
   const [payload, sig] = token.split('.');
-  const expected = crypto.createHmac('sha256', SESSION_SECRET).update(payload).digest('base64url');
-  if (sig !== expected) return null;
+  const secret = getSessionSecret();
+  if (!secret) return null;
+  const expected = crypto.createHmac('sha256', secret).update(payload).digest('base64url');
+  const given = Buffer.from(sig);
+  const wanted = Buffer.from(expected);
+  if (given.length !== wanted.length || !crypto.timingSafeEqual(given, wanted)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
       id: string;

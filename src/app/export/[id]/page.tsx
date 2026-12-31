@@ -216,7 +216,10 @@ export default function ExportWatchPage() {
         }
         batch.forEach((b) => form.append('frames', b.blob, b.name));
         const res = await fetch(`/api/jobs/${job.id}/export`, { method: 'POST', body: form });
-        if (!res.ok) throw new Error('Frame upload failed.');
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || 'Frame upload failed.');
+        }
         batch = [];
       };
 

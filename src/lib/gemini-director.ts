@@ -247,7 +247,10 @@ STORYBOARD DESIGN RULES (COMPONENT & MOTION FIRST):
 9. Return strict JSON matching the schema only.`;
 }
 
-function buildFallbackStoryboard(req: PlanRequest): Storyboard {
+function buildFallbackStoryboard(
+  req: PlanRequest,
+  reason: 'no-key' | 'quota' = 'no-key'
+): Storyboard {
   const { styles, production } = selectCandidateSkillsForPrompt(
     req.prompt,
     req.videoType,
@@ -408,9 +411,8 @@ function buildFallbackStoryboard(req: PlanRequest): Storyboard {
       durationSec: 7,
       layout: 'closing-cta',
       headline: 'Ready to refine or export',
-      subline: 'Add your GEMINI_API_KEY in .env.local for tailored Gemini storyboards and voiceover.',
-      narration:
-        'That wraps this preview. Connect your free Google AI Studio key in dot env local to generate custom Gemini scripts and narration.',
+      subline: 'Edit any scene, then export your video.',
+      narration: 'That wraps this preview. Refine any scene, then export when you are ready.',
       cameraMove: 'zoom-out',
       transition: 'iris',
       visualPrompt: 'Calm closing slate holding the main takeaway.',
@@ -422,7 +424,9 @@ function buildFallbackStoryboard(req: PlanRequest): Storyboard {
 
   return {
     projectTitle: shortTitle,
-    summary: `Preview storyboard generated locally because GEMINI_API_KEY is not set yet. Theme: ${chosenStyle?.title ?? 'Studio Default'}.`,
+    summary: `Template storyboard built without Gemini because ${
+      reason === 'quota' ? 'the Gemini quota is used up' : 'GEMINI_API_KEY is not set'
+    }. Theme: ${chosenStyle?.title ?? 'Studio Default'}.`,
     selectedType: inferredType,
     selectedTypeReason:
       req.videoType === 'auto'
@@ -523,14 +527,25 @@ export async function generateStoryboardWithGemini(
       }
     }
 
-    const resp = await ai.models.generateContent({
-      model: env.textModel,
-      contents: fallbackContents,
-      config: {
-        responseMimeType: 'application/json',
-      },
-    });
-    jsonText = resp.text ?? '';
+    try {
+      const resp = await ai.models.generateContent({
+        model: env.textModel,
+        contents: fallbackContents,
+        config: {
+          responseMimeType: 'application/json',
+          responseJsonSchema: RESPONSE_JSON_SCHEMA,
+        },
+      });
+      jsonText = resp.text ?? '';
+    } catch (err) {
+      if ((err as { status?: number }).status !== 429) throw err;
+      return {
+        storyboard: buildFallbackStoryboard(req, 'quota'),
+        usedFallbackPlanner: true,
+        notice:
+          'Gemini quota is used up, so this is a template storyboard. Try again after the quota resets.',
+      };
+    }
   }
 
   const cleaned = jsonText

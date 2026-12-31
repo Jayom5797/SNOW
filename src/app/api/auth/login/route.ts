@@ -82,7 +82,7 @@ export async function POST(req: NextRequest) {
           code: issued.code,
         });
         mailNote = mail.note;
-        if (!mail.deliveredViaSes) devCode = issued.code;
+        if (!mail.deliveredViaSes && process.env.NODE_ENV !== 'production') devCode = issued.code;
       }
       return NextResponse.json(
         {

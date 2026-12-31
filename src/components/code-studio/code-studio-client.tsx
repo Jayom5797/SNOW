@@ -353,7 +353,7 @@ export function drawOverlay(ctx, state) {
 }`;
       setOverlayCode(
         typeof data.code === 'string' && data.code.includes('drawOverlay')
-          ? data.code.slice(data.code.indexOf('export function drawOverlay'))
+          ? data.code.slice(data.code.lastIndexOf('export function drawOverlay'))
           : defaultOverlay
       );
       if (job) {
@@ -677,6 +677,10 @@ export function drawOverlay(ctx, state) {
       if (res.ok) {
         setSavedFlag(true);
         setTimeout(() => setSavedFlag(false), 1800);
+      } else {
+        const data = await res.json().catch(() => ({}));
+        setAiMsg(data.error || 'Save failed.');
+        setTimeout(() => setAiMsg(null), 2600);
       }
     } finally {
       setSaving(false);
@@ -732,7 +736,7 @@ export function drawOverlay(ctx, state) {
         }));
       }
       if (typeof data.code === 'string' && data.code.includes('drawOverlay')) {
-        setOverlayCode(data.code.slice(data.code.indexOf('export function drawOverlay')));
+        setOverlayCode(data.code.slice(data.code.lastIndexOf('export function drawOverlay')));
       }
       setAiPrompt('');
       setAiMsg('Updated components & overlay code with Gemini.');
@@ -771,7 +775,10 @@ export function drawOverlay(ctx, state) {
         }
         batch.forEach((item) => form.append('frames', item.blob, item.name));
         const res = await fetch(`/api/jobs/${activeJob.id}/export`, { method: 'POST', body: form });
-        if (!res.ok) throw new Error('Frame upload failed');
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          throw new Error(data.error || 'Frame upload failed');
+        }
         batch = [];
       };
 

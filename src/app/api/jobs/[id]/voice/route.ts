@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getProviderStatus, synthesizeWithPolly } from '@/lib/ai-providers';
 import { generateStoryboardNarration } from '@/lib/gemini-video';
-import { getJobAsync, updateJobAsync } from '@/lib/job-store';
+import { requireOwnedJob } from '@/lib/access';
+import { updateJobAsync } from '@/lib/job-store';
 
 export const runtime = 'nodejs';
 
@@ -10,10 +11,8 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const job = await getJobAsync(id);
-  if (!job) {
-    return NextResponse.json({ error: 'Job not found' }, { status: 404 });
-  }
+  const { job, denied } = await requireOwnedJob(id);
+  if (denied) return denied;
 
   try {
     const body = await req.json().catch(() => ({}));
