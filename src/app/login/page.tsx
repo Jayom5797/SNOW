@@ -131,38 +131,6 @@ function LoginContent() {
     }
   };
 
-  const demoAccountsBox = (
-    <div className="w-[min(400px,100%)] space-y-2 rounded-2xl border border-[var(--color-line)] bg-[var(--color-panel)]/70 p-4 text-xs">
-      <div className="font-mono-code text-[11px] font-semibold uppercase tracking-wider text-[var(--color-flame)]">
-        Demo Accounts (Pre-verified · Click to Fill)
-      </div>
-      <div className="space-y-1.5">
-        {[
-          { name: 'Maya Lin', email: 'maya@snowstudio.dev', pass: 'snow1234' },
-          { name: 'Kai Drake', email: 'kai@snowstudio.dev', pass: 'pirate123' },
-          { name: 'Alex Mercer', email: 'alex@snowstudio.dev', pass: 'demo1234' },
-        ].map((acc) => (
-          <button
-            key={acc.email}
-            type="button"
-            onClick={() => {
-              setVerifyMode('none');
-              setError(null);
-              setEmail(acc.email);
-              setPassword(acc.pass);
-            }}
-            className="flex w-full items-center justify-between rounded-lg border border-[var(--color-line)] bg-[var(--color-ink)] px-3 py-2 text-left transition-colors hover:border-[#ece4d455]"
-          >
-            <span className="font-medium text-[var(--color-text)]">{acc.name}</span>
-            <span className="font-mono-code text-[11px] text-[var(--color-muted)]">
-              {acc.email} / {acc.pass}
-            </span>
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-
   if (verifyMode === 'link') {
     return (
       <AuthLayout
@@ -307,7 +275,6 @@ function LoginContent() {
     <AuthLayout
       title="Welcome back"
       intro="Sign in to your SNOW account."
-      extra={demoAccountsBox}
       footer={
         <>
           New to SNOW? <Link href="/signup">Create an account</Link>

@@ -20,7 +20,12 @@ export async function GET(req: NextRequest) {
     const isPublic = job.isPublic !== false;
     if (mineOnly) {
       if (!user) return false;
-      return job.ownerId === user.id;
+      const matchesId = job.ownerId === user.id;
+      const matchesEmail =
+        Boolean(user.email) &&
+        Boolean(job.ownerEmail) &&
+        job.ownerEmail?.toLowerCase() === user.email.toLowerCase();
+      return matchesId || matchesEmail;
     }
     if (!isPublic) return false;
     if (theme && !job.storyboard.selectedThemeTitle.toLowerCase().includes(theme)) return false;

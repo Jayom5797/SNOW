@@ -59,15 +59,6 @@ export async function POST(req: NextRequest) {
         );
       }
 
-      // Check existing S3/demo accounts cleanly while transitioning off demo users
-      const legacy = await authenticateUser(email, password).catch(() => null);
-      if (legacy && !legacy.needsVerification) {
-        const token = signSessionToken(legacy.user);
-        const res = NextResponse.json({ user: legacy.user, provider: 'local' });
-        res.cookies.set(SESSION_COOKIE_NAME, token, SESSION_COOKIE_OPTIONS);
-        return res;
-      }
-
       return NextResponse.json(
         { error: 'Invalid email or password.' },
         { status: 401 }

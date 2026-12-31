@@ -194,6 +194,7 @@ export interface StudioJob {
   isPublic?: boolean;
   ownerId?: string;
   ownerName?: string;
+  ownerEmail?: string;
   views?: number;
   likes?: number;
   comments?: JobComment[];

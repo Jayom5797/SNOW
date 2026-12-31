@@ -32,11 +32,7 @@ const SESSION_COOKIE = 'snow_session';
 const SESSION_SECRET =
   process.env.SNOW_SESSION_SECRET || 'snow-studio-local-dev-secret-change-in-prod';
 
-export const DEMO_USERS = [
-  { id: 'usr-demo-maya', name: 'Maya Lin', email: 'maya@snowstudio.dev', password: 'snow1234' },
-  { id: 'usr-demo-kai', name: 'Kai Drake', email: 'kai@snowstudio.dev', password: 'pirate123' },
-  { id: 'usr-demo-alex', name: 'Alex Mercer', email: 'alex@snowstudio.dev', password: 'demo1234' },
-] as const;
+export const DEMO_USERS: ReadonlyArray<{ id: string; name: string; email: string; password: string }> = [];
 
 export function hashPassword(password: string, salt?: string): { salt: string; hash: string } {
   const useSalt = salt || crypto.randomBytes(16).toString('hex');
@@ -66,27 +62,7 @@ export function toPublicUser(u: StoredUser): PublicUser {
 }
 
 async function readUsers(): Promise<StoredUser[]> {
-  const existing = (await getObjectJson<StoredUser[]>(USERS_S3_KEY)) ?? [];
-  let changed = false;
-  for (const demo of DEMO_USERS) {
-    if (!existing.some((u) => u.email === demo.email)) {
-      const { salt, hash } = hashPassword(demo.password);
-      existing.push({
-        id: demo.id,
-        name: demo.name,
-        email: demo.email,
-        salt,
-        passwordHash: hash,
-        emailVerified: true,
-        createdAt: '2026-12-31T08:00:00.000Z',
-      });
-      changed = true;
-    }
-  }
-  if (changed) {
-    await putObjectJson(USERS_S3_KEY, existing);
-  }
-  return existing;
+  return (await getObjectJson<StoredUser[]>(USERS_S3_KEY)) ?? [];
 }
 
 async function writeUsers(users: StoredUser[]) {

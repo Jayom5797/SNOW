@@ -46,6 +46,7 @@ export async function POST(req: NextRequest) {
       isPublic: true,
       ownerId: user?.id,
       ownerName: user?.name || 'Snow Creator',
+      ownerEmail: user?.email,
       views: 0,
       likes: 0,
       comments: [],
