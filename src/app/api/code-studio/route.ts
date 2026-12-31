@@ -232,6 +232,12 @@ ${currentCode}`;
 
     return NextResponse.json({ error: 'Unknown action.' }, { status: 400 });
   } catch (err) {
+    if ((err as { status?: number }).status === 429) {
+      return NextResponse.json(
+        { error: 'Gemini quota is used up. Try again after it resets.' },
+        { status: 429 }
+      );
+    }
     return NextResponse.json(
       { error: err instanceof Error ? err.message : 'Code Studio error.' },
       { status: 500 }

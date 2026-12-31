@@ -38,7 +38,7 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
       status: 'planned',
       stageMessage: usedFallbackPlanner
-        ? 'Local preview storyboard ready (connect GEMINI_API_KEY for live Gemini direction).'
+        ? notice || 'Template storyboard ready.'
         : 'Storyboard directed with Gemini.',
       progress: 100,
       renderEngine: input.renderEngine,
