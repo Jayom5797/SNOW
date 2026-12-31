@@ -4,12 +4,8 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { LogOut, Moon, Sun } from 'lucide-react';
+import { BrandMark } from '@/components/snow/brand-mark';
 import { cn } from '@/lib/utils';
-
-interface StatusInfo {
-  hasApiKey: boolean;
-  textModel: string;
-}
 
 interface SessionUser {
   id: string;
@@ -17,11 +13,10 @@ interface SessionUser {
   email: string;
 }
 
-export function AppHeader() {
+export function AppHeader({ variant = 'site' }: { variant?: 'site' | 'hero' }) {
   const pathname = usePathname();
   const router = useRouter();
   const [dark, setDark] = useState(true);
-  const [status, setStatus] = useState<StatusInfo | null>(null);
   const [user, setUser] = useState<SessionUser | null>(null);
 
   useEffect(() => {
@@ -30,16 +25,22 @@ export function AppHeader() {
     setDark(isDark);
     document.documentElement.classList.toggle('dark', isDark);
 
-    fetch('/api/status')
-      .then((r) => r.json())
-      .then((d: StatusInfo) => setStatus(d))
-      .catch(() => undefined);
-
     fetch('/api/auth/me')
       .then((r) => r.json())
       .then((d: { user: SessionUser | null }) => setUser(d.user))
       .catch(() => undefined);
   }, [pathname]);
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const update = () => root.toggleAttribute('data-scrolled', window.scrollY > 8);
+    update();
+    window.addEventListener('scroll', update, { passive: true });
+    return () => {
+      window.removeEventListener('scroll', update);
+      root.removeAttribute('data-scrolled');
+    };
+  }, []);
 
   const toggleTheme = () => {
     const next = !dark;
@@ -63,133 +64,144 @@ export function AppHeader() {
         { href: '/library', label: 'Skills' },
       ]
     : [
+        { href: '/#docs', label: 'Docs' },
         { href: '/snow-studio', label: 'Sample Editor' },
         { href: '/gallery', label: 'Gallery' },
         { href: '/library', label: 'Skills' },
       ];
 
+  const isHero = variant === 'hero';
+
   return (
-    <header className="sticky top-0 z-40 border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur-md">
-      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 sm:px-6">
-        <div className="flex items-center gap-6">
-          <Link href="/" className="flex items-center gap-2.5 text-[var(--fg)]">
-            <span
-              className="flex h-7 w-7 items-center justify-center rounded-md border border-[var(--accent)]/40 bg-[var(--accent-soft)] font-mono-code text-xs font-semibold text-[var(--accent)]"
-              aria-hidden="true"
-            >
-              S
-            </span>
-            <span className="font-wordmark text-lg font-bold tracking-tight">
-              Snow Studio
-            </span>
-          </Link>
-
-          <nav aria-label="Primary" className="hidden items-center gap-1 md:flex">
-            {links.map((item) => {
-              const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  className={cn(
-                    'rounded-lg px-3 py-2 text-sm font-medium transition-colors',
-                    active
-                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                      : 'text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]'
-                  )}
-                >
-                  {item.label}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {status && (
-            <span
-              className={cn(
-                'hidden items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-medium lg:inline-flex',
-                status.hasApiKey
-                  ? 'border-[var(--ok)]/30 bg-[var(--ok-soft)] text-[var(--ok)]'
-                  : 'border-[var(--warn)]/30 bg-[var(--warn-soft)] text-[var(--warn)]'
-              )}
-            >
-              <span
-                className={cn(
-                  'h-1.5 w-1.5 rounded-full',
-                  status.hasApiKey ? 'bg-[var(--ok)]' : 'bg-[var(--warn)]'
-                )}
-              />
-              {status.hasApiKey ? `${status.textModel}` : 'Add API key'}
-            </span>
+    <header
+      className={cn(
+        'sticky top-0 z-50 isolate overflow-x-clip',
+        isHero
+          ? 'bg-transparent'
+          : 'border-b border-[var(--border)] bg-[var(--bg)]/90 backdrop-blur-md'
+      )}
+    >
+      <div className="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-4 md:px-8">
+        <Link
+          href="/"
+          className={cn(
+            'relative flex items-center gap-2.5 whitespace-nowrap text-[15px] font-semibold',
+            isHero ? 'text-white' : 'text-[var(--fg)]'
           )}
+        >
+          {isHero && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute -inset-x-14 -inset-y-7 -z-10 bg-[radial-gradient(closest-side,color-mix(in_srgb,var(--color-ink)_78%,transparent),color-mix(in_srgb,var(--color-ink)_40%,transparent)_60%,transparent)] opacity-0 backdrop-blur-md transition-opacity duration-500 ease-out [mask-image:radial-gradient(closest-side,black_40%,transparent)] in-data-scrolled:opacity-100"
+            />
+          )}
+          <BrandMark />
+          <span>SNOW</span>
+        </Link>
+
+        <nav
+          className="header-nav relative hidden items-center gap-1 text-sm md:flex"
+          aria-label="Primary"
+        >
+          {links.map((item) => {
+            const active =
+              item.href !== '/#docs' &&
+              (pathname === item.href || pathname.startsWith(`${item.href}/`));
+            return (
+              <Link
+                key={item.href}
+                href={item.href}
+                data-active={active ? 'true' : undefined}
+                className="nav-link"
+              >
+                {item.label}
+              </Link>
+            );
+          })}
 
           {user ? (
-            <div className="flex items-center gap-2">
+            <div className="ml-2 flex items-center gap-2">
               <Link
                 href="/dashboard"
-                className="flex h-9 items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-2.5 text-xs font-medium text-[var(--fg)] hover:bg-[var(--surface-muted)]"
+                className="flex h-10 items-center gap-2 rounded-lg border border-[var(--color-line)] bg-[var(--color-panel)]/85 px-2.5 text-xs font-medium text-[var(--color-text)] hover:border-[#ece4d433]"
               >
-                <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--accent)] text-[10px] font-bold text-[var(--accent-fg)]">
+                <span className="flex h-6 w-6 items-center justify-center rounded-full bg-[var(--color-flame)] text-[11px] font-bold text-[var(--color-ink)]">
                   {user.name.charAt(0).toUpperCase()}
                 </span>
-                <span className="hidden sm:inline">{user.name}</span>
+                <span className="max-w-[120px] truncate">{user.name}</span>
               </Link>
               <button
                 type="button"
                 onClick={() => void handleSignOut()}
                 aria-label="Sign out"
                 title="Sign out"
-                className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--fg-muted)] hover:text-[var(--danger)]"
+                className="flex h-10 w-10 items-center justify-center rounded-lg border border-[var(--color-line)] bg-[var(--color-panel)]/85 text-[var(--color-muted)] hover:text-[#ffb4a0]"
               >
                 <LogOut className="h-4 w-4" />
               </button>
             </div>
           ) : (
-            <div className="hidden items-center gap-1.5 sm:flex">
-              <Link
-                href="/login"
-                className="rounded-lg px-3 py-2 text-xs font-medium text-[var(--fg-muted)] hover:bg-[var(--surface-muted)] hover:text-[var(--fg)]"
-              >
-                Log in
+            <div className="ml-2 flex items-center gap-2">
+              <Link href="/login" className="nav-link">
+                Sign in
               </Link>
-              <Link
-                href="/signup"
-                className="rounded-lg bg-[var(--accent)] px-3 py-2 text-xs font-semibold text-[var(--accent-fg)] hover:opacity-90"
-              >
-                Sign up
+              <Link href="/signup" className="btn-sm button-cream whitespace-nowrap !min-h-[38px]">
+                <span className="relative">Sign up</span>
               </Link>
             </div>
           )}
 
-          <button
-            type="button"
-            onClick={toggleTheme}
-            aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
-          >
-            {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-          </button>
+          {!isHero && (
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label={dark ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="ml-1 flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border)] bg-[var(--surface)] text-[var(--fg)] transition-colors hover:bg-[var(--surface-muted)]"
+            >
+              {dark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
+            </button>
+          )}
+        </nav>
+
+        {/* Mobile auth/menu button */}
+        <div className="flex items-center gap-2 md:hidden">
+          {user ? (
+            <Link
+              href="/dashboard"
+              className="flex h-9 items-center gap-1.5 rounded-lg border border-[var(--color-line)] bg-[var(--color-panel)]/85 px-2.5 text-xs font-medium text-[var(--color-text)]"
+            >
+              <span className="flex h-5 w-5 items-center justify-center rounded-full bg-[var(--color-flame)] text-[10px] font-bold text-[var(--color-ink)]">
+                {user.name.charAt(0).toUpperCase()}
+              </span>
+              {user.name.split(' ')[0]}
+            </Link>
+          ) : (
+            <Link href="/login" className="btn-sm button-cream !min-h-[36px] !px-3.5 text-xs">
+              <span className="relative">Sign in</span>
+            </Link>
+          )}
         </div>
       </div>
 
       {/* Mobile nav strip */}
       <nav
         aria-label="Mobile primary"
-        className="flex items-center gap-1 overflow-x-auto border-t border-[var(--border)] px-3 py-2 md:hidden"
+        className={cn(
+          'flex items-center gap-1 overflow-x-auto px-3 py-1.5 md:hidden',
+          isHero ? 'bg-[#10100f]/45 backdrop-blur-sm' : 'border-t border-[var(--border)]'
+        )}
       >
         {links.map((item) => {
-          const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
+          const active =
+            item.href !== '/#docs' &&
+            (pathname === item.href || pathname.startsWith(`${item.href}/`));
           return (
             <Link
               key={item.href}
               href={item.href}
               className={cn(
                 'shrink-0 rounded-lg px-2.5 py-1.5 text-xs font-medium transition-colors',
-                active
-                  ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
-                  : 'text-[var(--fg-muted)]'
+                active ? 'text-[var(--color-flame)]' : 'text-[var(--color-muted)]'
               )}
             >
               {item.label}

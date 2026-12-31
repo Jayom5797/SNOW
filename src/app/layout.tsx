@@ -21,9 +21,13 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'Snow Studio | Prompt & Resource to Video',
+  title: 'SNOW | Your ideas, explained in motion',
   description:
-    'Turn prompts and uploaded resources into directed 30s to 90s videos using the Snow skill libraries and Google AI Studio free tier models.',
+    'Turn prompts, code, and uploaded resources into editable 30s to 90s videos with Snow Studio, component timelines, and Google AI Studio free tier models.',
+  icons: {
+    icon: '/brand/favicon.png',
+    apple: '/brand/favicon.png',
+  },
 };
 
 export default function RootLayout({

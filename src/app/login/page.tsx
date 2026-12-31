@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { Suspense, useState } from 'react';
 import { AlertCircle, CheckCircle2, MailCheck, RefreshCw } from 'lucide-react';
-import { AppHeader } from '@/components/layout/app-header';
+import { AuthLayout } from '@/components/snow/auth-layout';
 
 function GithubMark({ className }: { className?: string }) {
   return (
@@ -18,7 +18,8 @@ const ERROR_MESSAGES: Record<string, string> = {
   github_not_configured:
     'GitHub OAuth is not configured yet. Add GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in Amplify env vars or .env.local.',
   github_oauth_failed: 'GitHub sign-in failed or was cancelled. Please try again.',
-  github_token_failed: 'Could not exchange the GitHub authorization code. Check your Client Secret and callback URL.',
+  github_token_failed:
+    'Could not exchange the GitHub authorization code. Check your Client Secret and callback URL.',
 };
 
 function LoginContent() {
@@ -28,6 +29,7 @@ function LoginContent() {
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(
     urlError ? ERROR_MESSAGES[urlError] || 'Sign-in error.' : null
@@ -120,43 +122,85 @@ function LoginContent() {
     }
   };
 
-  return (
-    <main className="mx-auto flex max-w-md flex-col justify-center px-4 py-16">
-      {verifyMode ? (
-        <form
-          onSubmit={handleVerify}
-          className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6"
-        >
-          <div className="flex items-start gap-3">
-            <div className="rounded-xl bg-[var(--accent)]/15 p-2 text-[var(--accent)]">
-              <MailCheck className="h-5 w-5" />
-            </div>
-            <div>
-              <h1 className="font-display text-xl font-bold">Verify your email</h1>
-              <p className="mt-1 text-xs text-[var(--fg-muted)]">
-                Enter the 6-digit code sent to <span className="font-medium text-[var(--fg)]">{verifyEmail}</span>.
-              </p>
-            </div>
+  const demoAccountsBox = (
+    <div className="w-[min(400px,100%)] space-y-2 rounded-2xl border border-[var(--color-line)] bg-[var(--color-panel)]/70 p-4 text-xs">
+      <div className="font-mono-code text-[11px] font-semibold uppercase tracking-wider text-[var(--color-flame)]">
+        Demo Accounts (Pre-verified · Click to Fill)
+      </div>
+      <div className="space-y-1.5">
+        {[
+          { name: 'Maya Lin', email: 'maya@snowstudio.dev', pass: 'snow1234' },
+          { name: 'Kai Drake', email: 'kai@snowstudio.dev', pass: 'pirate123' },
+          { name: 'Alex Mercer', email: 'alex@snowstudio.dev', pass: 'demo1234' },
+        ].map((acc) => (
+          <button
+            key={acc.email}
+            type="button"
+            onClick={() => {
+              setVerifyMode(false);
+              setError(null);
+              setEmail(acc.email);
+              setPassword(acc.pass);
+            }}
+            className="flex w-full items-center justify-between rounded-lg border border-[var(--color-line)] bg-[var(--color-ink)] px-3 py-2 text-left transition-colors hover:border-[#ece4d455]"
+          >
+            <span className="font-medium text-[var(--color-text)]">{acc.name}</span>
+            <span className="font-mono-code text-[11px] text-[var(--color-muted)]">
+              {acc.email} / {acc.pass}
+            </span>
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+
+  if (verifyMode) {
+    return (
+      <AuthLayout
+        title="Verify your email"
+        intro={`Enter the 6-digit code sent to ${verifyEmail}.`}
+        footer={
+          <button
+            type="button"
+            onClick={() => {
+              setVerifyMode(false);
+              setCode('');
+              setError(null);
+              setResendMessage(null);
+            }}
+            className="auth-link"
+          >
+            Back to sign in
+          </button>
+        }
+      >
+        <form onSubmit={handleVerify} className="auth-form">
+          <div className="flex items-center gap-2 text-xs text-[var(--color-flame)]">
+            <MailCheck className="h-4 w-4 shrink-0" />
+            <span>Email verification required</span>
           </div>
 
           {mailNote && (
-            <div className="rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-xs text-[var(--fg-muted)]">
+            <div className="rounded-lg border border-[var(--color-line)] bg-[var(--color-ink)] px-3 py-2 text-xs text-[var(--color-muted)]">
               {mailNote}
             </div>
           )}
 
           {devCode && (
-            <div className="rounded-lg border border-[var(--accent)]/40 bg-[var(--accent)]/10 px-3 py-2 text-xs">
-              <div className="font-medium text-[var(--accent)]">SES Sandbox / Dev Verification Code</div>
-              <div className="mt-1 font-mono-code text-lg font-bold tracking-[0.25em] text-[var(--fg)]">
+            <div className="rounded-lg border border-[var(--color-flame)]/40 bg-[var(--color-flame)]/10 px-3 py-2.5 text-xs">
+              <div className="font-medium text-[var(--color-flame)]">
+                SES Sandbox / Dev Verification Code
+              </div>
+              <div className="mt-1 font-mono-code text-lg font-bold tracking-[0.25em] text-[var(--color-core)]">
                 {devCode}
               </div>
             </div>
           )}
 
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium">6-digit code</span>
+          <div className="auth-field">
+            <label htmlFor="verify-code">6-digit code</label>
             <input
+              id="verify-code"
               type="text"
               inputMode="numeric"
               maxLength={6}
@@ -164,18 +208,18 @@ function LoginContent() {
               value={code}
               onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
               placeholder="123456"
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-center font-mono-code text-lg tracking-[0.3em]"
+              className="text-center font-mono-code text-lg tracking-[0.3em]"
             />
-          </label>
+          </div>
 
           {error && (
-            <div className="flex items-center gap-2 rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
+            <div className="flex items-center gap-2 rounded-lg border border-[#f87171]/35 bg-[#f87171]/10 px-3 py-2 text-xs text-[#fecaca]">
               <AlertCircle className="h-4 w-4 shrink-0" /> {error}
             </div>
           )}
 
           {resendMessage && (
-            <div className="flex items-center gap-2 rounded-lg border border-emerald-500/30 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-400">
+            <div className="flex items-center gap-2 rounded-lg border border-[#86efac]/35 bg-[#86efac]/10 px-3 py-2 text-xs text-[#86efac]">
               <CheckCircle2 className="h-4 w-4 shrink-0" /> {resendMessage}
             </div>
           )}
@@ -183,147 +227,105 @@ function LoginContent() {
           <button
             type="submit"
             disabled={busy || code.length !== 6}
-            className="min-h-[44px] w-full rounded-lg bg-[var(--accent)] py-2.5 text-sm font-semibold text-[var(--accent-fg)] disabled:opacity-60"
+            className="auth-button auth-button--primary w-full"
           >
             {busy ? 'Verifying...' : 'Verify & sign in'}
           </button>
 
-          <div className="flex items-center justify-between text-xs">
-            <button
-              type="button"
-              onClick={handleResend}
-              disabled={busy}
-              className="inline-flex items-center gap-1.5 font-medium text-[var(--accent)] hover:underline disabled:opacity-60"
-            >
-              <RefreshCw className="h-3.5 w-3.5" /> Resend code
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                setVerifyMode(false);
-                setCode('');
-                setError(null);
-                setResendMessage(null);
-              }}
-              className="text-[var(--fg-muted)] hover:text-[var(--fg)]"
-            >
-              Back to login
-            </button>
-          </div>
-        </form>
-      ) : (
-        <form
-          onSubmit={handleSubmit}
-          className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6"
-        >
-          <div>
-            <h1 className="font-display text-2xl font-bold">Log in to Snow Studio</h1>
-            <p className="mt-1 text-sm text-[var(--fg-muted)]">
-              Access your dashboard, private drafts, and published gallery videos.
-            </p>
-          </div>
-
-          <a
-            href="/api/auth/github"
-            className="flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--bg)] py-2.5 text-sm font-medium text-[var(--fg)] transition-colors hover:border-[var(--accent)]"
+          <button
+            type="button"
+            onClick={() => void handleResend()}
+            disabled={busy}
+            className="auth-button auth-button--ghost w-full text-sm"
           >
-            <GithubMark className="h-4 w-4" /> Continue with GitHub
-          </a>
+            <RefreshCw className="h-3.5 w-3.5" /> Resend verification code
+          </button>
+        </form>
+      </AuthLayout>
+    );
+  }
 
-          <div className="flex items-center gap-3 text-[11px] uppercase tracking-wider text-[var(--fg-muted)]">
-            <div className="h-px flex-1 bg-[var(--border)]" />
-            or email
-            <div className="h-px flex-1 bg-[var(--border)]" />
-          </div>
+  return (
+    <AuthLayout
+      title="Welcome back"
+      intro="Sign in to your SNOW account."
+      extra={demoAccountsBox}
+      footer={
+        <>
+          New to SNOW? <Link href="/signup">Create an account</Link>
+        </>
+      }
+    >
+      <a href="/api/auth/github" className="auth-button auth-button--ghost mt-6 w-full">
+        <GithubMark className="h-4 w-4" /> Continue with GitHub
+      </a>
 
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium">Email</span>
+      <div className="auth-divider">or</div>
+
+      <form onSubmit={handleSubmit} className="auth-form !mt-0">
+        <div className="auth-field">
+          <label htmlFor="login-email">Email</label>
+          <input
+            id="login-email"
+            type="email"
+            autoComplete="email"
+            required
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            placeholder="you@example.com"
+          />
+        </div>
+
+        <div className="auth-field">
+          <label htmlFor="login-password">Password</label>
+          <div className="auth-field__control">
             <input
-              type="email"
-              required
-              value={email}
-              onChange={(e) => setEmail(e.target.value)}
-              placeholder="you@example.com"
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm"
-            />
-          </label>
-
-          <label className="block space-y-1 text-sm">
-            <span className="font-medium">Password</span>
-            <input
-              type="password"
+              id="login-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="current-password"
               required
               value={password}
               onChange={(e) => setPassword(e.target.value)}
               placeholder="Your password"
-              className="w-full rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2.5 text-sm"
             />
-          </label>
-
-          {error && (
-            <div className="flex items-center gap-2 rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-xs text-[var(--danger)]">
-              <AlertCircle className="h-4 w-4 shrink-0" /> {error}
-            </div>
-          )}
-
-          <button
-            type="submit"
-            disabled={busy}
-            className="min-h-[44px] w-full rounded-lg bg-[var(--accent)] py-2.5 text-sm font-semibold text-[var(--accent-fg)] disabled:opacity-60"
-          >
-            {busy ? 'Signing in...' : 'Log in'}
-          </button>
-
-          <p className="text-center text-xs text-[var(--fg-muted)]">
-            New here?{' '}
-            <Link href="/signup" className="font-medium text-[var(--accent)] hover:underline">
-              Create an account
-            </Link>
-          </p>
-        </form>
-      )}
-
-      {/* Demo Accounts quick-fill box */}
-      <div className="mt-4 space-y-2 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-4 text-xs">
-        <div className="font-mono-code text-[11px] font-semibold uppercase tracking-wider text-[var(--accent)]">
-          Demo Accounts (Pre-verified, Click to Fill)
-        </div>
-        <div className="space-y-1.5">
-          {[
-            { name: 'Maya Lin', email: 'maya@snowstudio.dev', pass: 'snow1234' },
-            { name: 'Kai Drake', email: 'kai@snowstudio.dev', pass: 'pirate123' },
-            { name: 'Alex Mercer', email: 'alex@snowstudio.dev', pass: 'demo1234' },
-          ].map((acc) => (
             <button
-              key={acc.email}
               type="button"
-              onClick={() => {
-                setVerifyMode(false);
-                setError(null);
-                setEmail(acc.email);
-                setPassword(acc.pass);
-              }}
-              className="flex w-full items-center justify-between rounded-lg border border-[var(--border)] bg-[var(--bg)] px-3 py-2 text-left transition-colors hover:border-[var(--accent)]"
+              onClick={() => setShowPassword((v) => !v)}
+              className="auth-field__toggle"
             >
-              <span className="font-medium text-[var(--fg)]">{acc.name}</span>
-              <span className="font-mono-code text-[11px] text-[var(--fg-muted)]">
-                {acc.email} / {acc.pass}
-              </span>
+              {showPassword ? 'Hide' : 'Show'}
             </button>
-          ))}
+          </div>
         </div>
-      </div>
-    </main>
+
+        {error && (
+          <div className="flex items-center gap-2 rounded-lg border border-[#f87171]/35 bg-[#f87171]/10 px-3 py-2 text-xs text-[#fecaca]">
+            <AlertCircle className="h-4 w-4 shrink-0" /> {error}
+          </div>
+        )}
+
+        <button
+          type="submit"
+          disabled={busy}
+          className="auth-button auth-button--primary w-full"
+        >
+          {busy ? 'Signing in...' : 'Sign in'}
+        </button>
+      </form>
+    </AuthLayout>
   );
 }
 
 export default function LoginPage() {
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-      <AppHeader />
-      <Suspense fallback={<div className="p-12 text-center text-sm text-[var(--fg-muted)]">Loading...</div>}>
-        <LoginContent />
-      </Suspense>
-    </div>
+    <Suspense
+      fallback={
+        <div className="flex min-h-dvh items-center justify-center bg-[#10100f] text-sm text-[var(--color-muted)]">
+          Loading...
+        </div>
+      }
+    >
+      <LoginContent />
+    </Suspense>
   );
 }

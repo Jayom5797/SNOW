@@ -1,10 +1,11 @@
 'use client';
 
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
-import { ArrowRight, Clapperboard, Code2, Eye, Globe, Layers, Play } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { ArrowRight, Eye, Play } from 'lucide-react';
 import { AppHeader } from '@/components/layout/app-header';
-import { ThinkingOrb } from '@/components/ui/thinking-orb';
+import { Clouds } from '@/components/snow/clouds';
+import { LegacyFooter } from '@/components/snow/legacy-footer';
 import { formatTimecode } from '@/lib/utils';
 
 interface GalleryItem {
@@ -19,8 +20,35 @@ interface GalleryItem {
   palette: { background: string; accent: string; accentAlt: string; text: string };
 }
 
+function randomGenerator(seed: number) {
+  return () => {
+    seed |= 0;
+    seed = (seed + 0x6d2b79f5) | 0;
+    let value = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    value = (value + Math.imul(value ^ (value >>> 7), 61 | value)) ^ value;
+    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const DOCS_INDEX = [
+  { id: 'docs-studio', label: 'What Snow Studio is' },
+  { id: 'docs-components', label: 'Component-level editing' },
+  { id: 'docs-skills', label: '561 visual & production skills' },
+  { id: 'docs-aws', label: 'AWS & AI architecture' },
+];
+
 export default function LandingPage() {
   const [featured, setFeatured] = useState<GalleryItem[]>([]);
+
+  const stars = useMemo(() => {
+    const random = randomGenerator(42);
+    return Array.from({ length: 110 }, () => ({
+      left: `${random() * 100}%`,
+      top: `${random() * 62}%`,
+      size: 1 + random() * 1.2,
+      opacity: 0.12 + random() * 0.38,
+    }));
+  }, []);
 
   useEffect(() => {
     fetch('/api/gallery')
@@ -30,191 +58,229 @@ export default function LandingPage() {
   }, []);
 
   return (
-    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-      <AppHeader />
+    <div className="flex min-h-dvh flex-col bg-[#10100f] text-[var(--color-text)]">
+      <AppHeader variant="hero" />
 
-      <main>
-        {/* Hero */}
-        <section className="feral-stage-bg border-b border-[var(--border)]">
-          <div className="mx-auto grid max-w-[1320px] items-center gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[1.1fr_0.9fr] lg:py-24">
-            <div className="space-y-6">
-              <div className="inline-flex items-center gap-2 rounded-full border border-[var(--accent)]/35 bg-[var(--accent-soft)] px-3 py-1 font-mono-code text-xs text-[var(--accent)]">
-                <ThinkingOrb state="planning" size={16} />
-                Free Tier Ready · 266 Snow Styles · 295 Production Skills
-              </div>
+      <div className="flex-1 overflow-x-clip">
+        {/* Legacy SNOW Hero: starfield + interactive WebGL2 clouds + shimmer headline */}
+        <main
+          id="main"
+          tabIndex={-1}
+          data-sky="true"
+          className="relative -mt-16 flex min-h-dvh flex-col items-center overflow-hidden bg-[#10100f] pt-16"
+        >
+          {stars.map((star, index) => (
+            <span
+              key={index}
+              aria-hidden="true"
+              className="pointer-events-none absolute rounded-full bg-[var(--color-core)]"
+              style={{
+                left: star.left,
+                top: star.top,
+                width: `${star.size}px`,
+                height: `${star.size}px`,
+                opacity: star.opacity,
+              }}
+            />
+          ))}
 
-              <h1 className="font-display text-4xl font-bold leading-[1.06] tracking-tight sm:text-5xl lg:text-6xl">
-                Turn prompts into editable 30s to 90s videos
-              </h1>
+          <Clouds />
 
-              <p className="max-w-xl text-base text-[var(--fg-muted)] sm:text-lg">
-                Snow Studio pairs Google AI Studio free models with component-based motion graphics
-                so you can inspect, highlight, and edit every layer (ships, waves, diagrams, copy,
-                and timelines) before exporting H.264 MP4s locally with FFmpeg.
-              </p>
+          <h1 className="relative z-10 mt-[18vh] max-w-6xl px-6 text-center text-[min(46px,12vw)] font-medium leading-[1.04] tracking-[-0.04em] text-[var(--color-text)] md:mt-[15vh] md:text-[88px]">
+            Your ideas,
+            <br />
+            <span className="glow-text" data-glow="explained">
+              explained
+            </span>{' '}
+            in motion
+          </h1>
 
-              <div className="flex flex-wrap items-center gap-3 pt-1">
-                <Link
-                  href="/studio"
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl bg-[var(--accent)] px-5 py-3 text-sm font-semibold text-[var(--accent-fg)] transition-opacity hover:opacity-90"
-                >
-                  <Clapperboard className="h-4 w-4" />
-                  Create a Video
-                  <ArrowRight className="h-4 w-4" />
-                </Link>
-                <Link
-                  href="/snow-studio"
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-5 py-3 text-sm font-semibold text-[var(--fg)] hover:bg-[var(--surface-muted)]"
-                >
-                  <Code2 className="h-4 w-4 text-[var(--accent)]" />
-                  Try Snow Studio (Sample)
-                </Link>
-                <Link
-                  href="/gallery"
-                  className="inline-flex min-h-[46px] items-center gap-2 rounded-xl px-4 py-3 text-sm font-medium text-[var(--fg-muted)] hover:text-[var(--fg)]"
-                >
-                  <Globe className="h-4 w-4" />
-                  Explore Gallery
-                </Link>
-              </div>
-            </div>
+          <p className="hero-lead relative z-10 mt-6 max-w-2xl px-6 text-center text-base leading-7 md:text-lg">
+            Turn prompts, code, and resources into editable 30s to 90s videos — click any layer
+            (ships, waves, diagrams, typography) to customize it live before exporting MP4.
+          </p>
 
-            {/* Visual Stage Preview Card */}
-            <div className="rounded-2xl border border-[var(--border)] bg-[#060C15] p-4 shadow-2xl">
-              <div className="relative flex aspect-video flex-col justify-between overflow-hidden rounded-xl border border-[#223447] bg-gradient-to-br from-[#071526] via-[#0B2237] to-[#040B13] p-6">
-                <div className="flex items-center justify-between font-mono-code text-[11px] text-[#E9AD52]">
-                  <span>SAMPLE · VISIBLE TO ALL</span>
-                  <span className="text-[#9CB7CE]">00:00 / 00:50 · 30 FPS</span>
-                </div>
-
-                <div className="relative z-10 max-w-sm">
-                  <div className="mb-2 h-1 w-14 rounded bg-[#E9AD52]" />
-                  <div className="font-display text-3xl font-bold text-white">
-                    Edit Every Layer Live
-                  </div>
-                  <p className="mt-2 text-xs text-[#9DB7CF]">
-                    Click PirateShip, OceanWaves, Moon, Lighthouse, or any diagram node to edit
-                    props or React code in real time.
-                  </p>
-                </div>
-
-                <div className="flex items-center gap-2">
-                  <span className="rounded bg-[#E9AD52]/20 px-2 py-0.5 font-mono-code text-[10px] text-[#E9AD52]">
-                    &lt;PirateShip /&gt;
-                  </span>
-                  <span className="rounded bg-[#57C4D8]/20 px-2 py-0.5 font-mono-code text-[10px] text-[#57C4D8]">
-                    &lt;OceanWaves /&gt;
-                  </span>
-                  <span className="rounded bg-[#5BC092]/20 px-2 py-0.5 font-mono-code text-[10px] text-[#5BC092]">
-                    Apply to All Scenes
-                  </span>
-                </div>
-
-                {/* Decorative moon disc */}
-                <div
-                  aria-hidden="true"
-                  className="pointer-events-none absolute top-10 right-10 h-20 w-20 rounded-full bg-gradient-to-br from-white via-[#DCEAF4] to-[#6DA4C0] opacity-85 shadow-[0_0_50px_rgba(130,200,230,0.4)]"
-                />
-              </div>
-            </div>
-          </div>
-        </section>
-
-        {/* Core capabilities */}
-        <section className="mx-auto max-w-[1320px] px-4 py-14 sm:px-6">
-          <div className="grid gap-4 md:grid-cols-3">
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-              <Layers className="mb-3 h-5 w-5 text-[var(--accent)]" />
-              <h2 className="font-display text-base font-semibold">561 Indexed Snow Skills</h2>
-              <p className="mt-1.5 text-sm text-[var(--fg-muted)]">
-                Gemini automatically matches your prompt and uploaded files to Snow visual styles
-                and production cues unless you choose one manually.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-              <Code2 className="mb-3 h-5 w-5 text-[var(--accent)]" />
-              <h2 className="font-display text-base font-semibold">Component & Timeline Editor</h2>
-              <p className="mt-1.5 text-sm text-[var(--fg-muted)]">
-                Highlight individual visual layers directly on the canvas, tweak live props or
-                custom code, apply settings to all scenes, and export standalone Remotion TSX.
-              </p>
-            </div>
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-5">
-              <Globe className="mb-3 h-5 w-5 text-[var(--accent)]" />
-              <h2 className="font-display text-base font-semibold">Public Gallery & Watch Page</h2>
-              <p className="mt-1.5 text-sm text-[var(--fg-muted)]">
-                Keep videos private in your Dashboard or publish them to the shared Gallery with a
-                YouTube-style watch page, chapters, likes, comments, and MP4 download.
-              </p>
-            </div>
-          </div>
-        </section>
-
-        {/* Featured public gallery */}
-        <section className="mx-auto max-w-[1320px] px-4 pb-16 sm:px-6">
-          <div className="mb-5 flex flex-wrap items-end justify-between gap-3">
-            <div>
-              <h2 className="font-display text-2xl font-bold tracking-tight">
-                From the Public Gallery
-              </h2>
-              <p className="text-sm text-[var(--fg-muted)]">
-                Public videos generated and shared by creators on Snow Studio.
-              </p>
-            </div>
-            <Link
-              href="/gallery"
-              className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--accent)] hover:underline"
-            >
-              View all videos <ArrowRight className="h-4 w-4" />
+          <nav
+            aria-label="Primary actions"
+            className="relative z-10 mt-8 flex flex-wrap items-center justify-center gap-3 px-6"
+          >
+            <Link href="/studio" className="btn-sm button-cream whitespace-nowrap">
+              <span className="relative">Create a video</span>
             </Link>
-          </div>
+            <Link href="/snow-studio" className="btn-sm button-quiet whitespace-nowrap">
+              <span className="relative">Try Snow Studio (Sample)</span>
+            </Link>
+          </nav>
 
-          {featured.length === 0 ? (
-            <div className="rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-8 text-center text-sm text-[var(--fg-muted)]">
-              No public videos yet. Create one in{' '}
-              <Link href="/studio" className="text-[var(--accent)] underline">
-                Create Studio
-              </Link>
-              .
-            </div>
-          ) : (
-            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {featured.map((item) => (
-                <Link
-                  key={item.id}
-                  href={`/export/${encodeURIComponent(item.id)}`}
-                  className="group overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--surface)] transition-colors hover:border-[var(--accent)]/60"
+          {/* Subtle scroll-down hint & sample tag */}
+          <div className="relative z-10 mt-10 flex flex-wrap items-center justify-center gap-4 px-6 font-mono-code text-[11px] tracking-wide text-[var(--color-muted)]">
+            <span>266 Visual Styles</span>
+            <span aria-hidden="true">·</span>
+            <span>295 Production Skills</span>
+            <span aria-hidden="true">·</span>
+            <span>Google AI Studio Free Tier</span>
+          </div>
+        </main>
+
+        {/* Featured Public Gallery */}
+        <section
+          aria-labelledby="gallery-heading"
+          className="relative z-10 border-t border-[var(--color-line)] bg-[#10100f] py-20"
+        >
+          <div className="mx-auto w-[min(1180px,calc(100%-48px))]">
+            <div className="mb-8 flex flex-wrap items-end justify-between gap-4">
+              <div>
+                <h2
+                  id="gallery-heading"
+                  className="text-3xl font-medium tracking-[-0.03em] text-[var(--color-text)]"
                 >
-                  <div
-                    className="relative flex aspect-video items-end justify-between p-4"
-                    style={{
-                      background: `radial-gradient(circle at 80% 25%, ${item.palette.accentAlt}44, transparent 58%), linear-gradient(135deg, ${item.palette.background}, #08121E)`,
-                    }}
+                  From the Public Gallery
+                </h2>
+                <p className="mt-2 text-sm text-[var(--color-muted)]">
+                  Public videos created and shared by Snow Studio creators.
+                </p>
+              </div>
+              <Link
+                href="/gallery"
+                className="inline-flex items-center gap-1.5 text-sm text-[var(--color-flame)] hover:text-[var(--color-core)] hover:underline"
+              >
+                Explore all videos <ArrowRight className="h-4 w-4" />
+              </Link>
+            </div>
+
+            {featured.length === 0 ? (
+              <div className="rounded-2xl border border-[var(--color-line)] bg-[var(--color-panel)] p-10 text-center text-sm text-[var(--color-muted)]">
+                No public videos yet. Create your first video in{' '}
+                <Link href="/studio" className="text-[var(--color-flame)] underline">
+                  Create Studio
+                </Link>
+                .
+              </div>
+            ) : (
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+                {featured.map((item) => (
+                  <Link
+                    key={item.id}
+                    href={`/export/${encodeURIComponent(item.id)}`}
+                    className="group overflow-hidden rounded-2xl border border-[var(--color-line)] bg-[var(--color-panel)] transition-colors hover:border-[#ece4d433]"
                   >
-                    <div className="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform group-hover:scale-110">
-                      <Play className="h-4 w-4 fill-current" />
-                    </div>
-                    <span className="rounded bg-black/75 px-2 py-0.5 font-mono-code text-[11px] text-white">
-                      {formatTimecode(item.durationSec)}
-                    </span>
-                  </div>
-                  <div className="p-4">
-                    <h3 className="line-clamp-1 font-display text-base font-semibold text-[var(--fg)]">
-                      {item.title}
-                    </h3>
-                    <div className="mt-1 flex items-center justify-between text-xs text-[var(--fg-muted)]">
-                      <span>{item.ownerName} · {item.themeTitle}</span>
-                      <span className="inline-flex items-center gap-1 font-mono-code">
-                        <Eye className="h-3 w-3" /> {item.views}
+                    <div
+                      className="relative flex aspect-video items-end justify-between p-4"
+                      style={{
+                        background: `radial-gradient(circle at 80% 25%, ${item.palette.accentAlt}44, transparent 58%), linear-gradient(135deg, ${item.palette.background}, #08121E)`,
+                      }}
+                    >
+                      <div className="flex h-10 w-10 items-center justify-center rounded-full bg-black/55 text-white backdrop-blur-sm transition-transform group-hover:scale-110">
+                        <Play className="h-4 w-4 fill-current" />
+                      </div>
+                      <span className="rounded bg-black/75 px-2 py-0.5 font-mono-code text-[11px] text-white">
+                        {formatTimecode(item.durationSec)}
                       </span>
                     </div>
-                  </div>
-                </Link>
-              ))}
-            </div>
-          )}
+                    <div className="p-4">
+                      <h3 className="line-clamp-1 text-base font-medium text-[var(--color-text)]">
+                        {item.title}
+                      </h3>
+                      <div className="mt-1.5 flex items-center justify-between text-xs text-[var(--color-muted)]">
+                        <span>
+                          {item.ownerName} · {item.themeTitle}
+                        </span>
+                        <span className="inline-flex items-center gap-1 font-mono-code">
+                          <Eye className="h-3 w-3" /> {item.views}
+                        </span>
+                      </div>
+                    </div>
+                  </Link>
+                ))}
+              </div>
+            )}
+          </div>
         </section>
-      </main>
+
+        {/* Legacy-style Docs Index Section */}
+        <section id="docs" className="docs" aria-labelledby="docs-title">
+          <div className="docs__inner">
+            <aside className="docs__index">
+              <h2 id="docs-title">Docs</h2>
+              <p>How SNOW builds editable videos, and how the AWS stack fits together.</p>
+              <nav aria-label="Docs sections">
+                <ol>
+                  {DOCS_INDEX.map((entry) => (
+                    <li key={entry.id}>
+                      <a href={`#${entry.id}`}>{entry.label}</a>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+            </aside>
+
+            <div className="docs__body">
+              <article id="docs-studio">
+                <h3>What Snow Studio is</h3>
+                <p>
+                  Snow Studio turns a prompt and optional reference files (images, PDFs, Markdown,
+                  code, JSON) into a narrated 30s to 90s storyboard video with live canvas playback
+                  and MP4 export.
+                </p>
+                <p>
+                  Every project stays editable in the Remotion-style component editor. Publish to
+                  the shared Gallery for anyone to watch on a YouTube-style page with chapters,
+                  likes, and comments, or keep drafts private in your dashboard.
+                </p>
+              </article>
+
+              <article id="docs-components">
+                <h3>Component-level editing</h3>
+                <p>
+                  Switch between Preview mode and Edit mode right in the player. In Edit mode,
+                  click any visual layer directly on the canvas to highlight it, drag it into
+                  position, lock its style, adjust properties, apply edits across all scenes, or
+                  right-click for quick actions.
+                </p>
+              </article>
+
+              <article id="docs-skills">
+                <h3>561 visual &amp; production skills</h3>
+                <dl className="docs__levels">
+                  <div>
+                    <dt>266 Visual Styles</dt>
+                    <dd>
+                      Palettes, camera grammar, typography, and atmosphere presets — from Night Sea
+                      and Isometric 2.5D to Swiss Motion and Whiteboard.
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>295 Production Skills</dt>
+                    <dd>
+                      Planning, control, and review cues automatically matched to your brief so
+                      every scene feels deliberate instead of templated.
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>250 Motion References</dt>
+                    <dd>
+                      Searchable video previews with attribution in the Skills Library for fast
+                      visual inspiration.
+                    </dd>
+                  </div>
+                </dl>
+              </article>
+
+              <article id="docs-aws">
+                <h3>AWS &amp; AI architecture</h3>
+                <p>
+                  Hosted on AWS Amplify Gen 3 with encrypted Amazon S3 storage (`snow-studio/`
+                  prefix isolation, Range streaming), optional Amazon Polly voices and Amazon
+                  Transcribe transcripts, and Google AI Studio Free Tier (`gemini-3.8-flash` +
+                  `gemini-3.8-flash-tts`) for generation with no Bedrock required today.
+                </p>
+              </article>
+            </div>
+          </div>
+        </section>
+
+        <LegacyFooter />
+      </div>
     </div>
   );
 }
