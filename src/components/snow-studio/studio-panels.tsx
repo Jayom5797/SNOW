@@ -54,9 +54,8 @@ const patchStudio = (storyboard: Storyboard, patch: Partial<StudioSettings>): St
 });
 
 /** A tiny looping box that shows what a shot recipe does. */
-function RecipePreview({ recipe }: { recipe: RecipeId }) {
+function RecipePreview({ recipe, hover }: { recipe: RecipeId; hover: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
-  const [hover, setHover] = useState(false);
   useEffect(() => {
     const el = ref.current;
     if (!hover || !el) return;
@@ -77,8 +76,6 @@ function RecipePreview({ recipe }: { recipe: RecipeId }) {
   }, [hover, recipe]);
   return (
     <div
-      onMouseEnter={() => setHover(true)}
-      onMouseLeave={() => setHover(false)}
       className="h-8 w-14 shrink-0 overflow-hidden rounded bg-[#0A1018]"
     >
       <div ref={ref} className="flex h-full items-center justify-center">
@@ -90,6 +87,7 @@ function RecipePreview({ recipe }: { recipe: RecipeId }) {
 
 export function FxPanel({ storyboard, sceneId, onChange }: { storyboard: Storyboard; sceneId: string; onChange: Change }) {
   const [allScenes, setAllScenes] = useState(true);
+  const [hovered, setHovered] = useState<RecipeId | null>(null);
   const fx = resolveFx(storyboard, sceneId);
   const sfx = resolveSfx(storyboard);
   const recipe = storyboard.studio?.recipes?.[sceneId];
@@ -146,12 +144,14 @@ export function FxPanel({ storyboard, sceneId, onChange }: { storyboard: Storybo
           <button
             key={r.id}
             type="button"
+            onMouseEnter={() => setHovered(r.id)}
+            onMouseLeave={() => setHovered(null)}
             onClick={() => setRecipe(recipe === r.id ? null : r.id, false)}
             className={`flex w-full items-center gap-2 rounded-lg border p-1.5 text-left ${
               recipe === r.id ? 'border-[#3AB7C0] bg-[#122230]' : 'border-[#1D2736]'
             }`}
           >
-            <RecipePreview recipe={r.id} />
+            <RecipePreview recipe={r.id} hover={hovered === r.id} />
             <span>
               <span className="block font-medium text-white">{r.label}</span>
               <span className="block text-[10px] text-[#8EA3BA]">{r.note}</span>
