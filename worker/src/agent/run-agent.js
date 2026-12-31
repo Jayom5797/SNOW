@@ -12,6 +12,8 @@ import { checkOutline, sceneGoal } from "../../../shared/storyboard.js";
 import { STYLE_IDS, checkStyleRequest, styleBrief } from "../../../shared/styles.js";
 import { chooseStyle, styleFromLook } from "./choose-style.js";
 import { directFilm } from "./director.js";
+import { codeExcerpts, writeStory } from "./story-writer.js";
+import { AUDIENCES, cleanAnswers, missingAnswers } from "../../../shared/story.js";
 import { PROMPT_MAX } from "../../../shared/treatment.js";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -74,6 +76,31 @@ async function repositoryEvidence(client, storage, repository, snapshot) {
   }
 }
 
+// The story run: the creator's answers become a script, with one or two facts read from their code. Kept as a pending suggestion that the
+// creator reads, changes and approves line by line.
+async function finishStory({ client, storage, job, report, bedrock, run, modelId, repository, snapshot, story }) {
+  await report(10, "Reading your code");
+  const workspace = repository.github_owner === "snow" && repository.github_name === "prompt-videos";
+  let evidence = { excerpts: "", linesOf: () => null };
+  if (!workspace) {
+    const files = must(await client.from("snapshot_files").select("path,language").eq("snapshot_id", snapshot.id).neq("language", "image").order("path", { ascending: true }).limit(600), "list the files");
+    evidence = await codeExcerpts({ files, answers: story.answers, read: async (path) => (await storage.get(`snapshots/${snapshot.id}/${path}`)).toString("utf8").slice(0, 60000) });
+  }
+  await report(40, "Writing your script");
+  const result = await writeStory({ converse: bedrock, modelId, answers: story.answers, audience: story.audience, repositoryName: workspace ? null : `${repository.github_owner}/${repository.github_name}`, ...evidence });
+  let suggestions = 0;
+  if (result.ok) {
+    must(await client.from("agent_suggestions").insert({ run_id: run.id, owner_id: job.owner_id, target: "scene", title: "Your script", proposal: { kind: "story-script", lines: result.lines } }), "save the script");
+    suggestions = 1;
+  }
+  const error = result.ok ? null : clip(`The script did not pass the checks after ${result.attempts} tries: ${result.problems[0] ?? ""}`, 500);
+  must(
+    await client.from("agent_runs").update({ status: result.ok ? "succeeded" : "stopped", stop_reason: result.ok ? "finished" : "stuck", step_count: result.attempts, input_tokens: result.inputTokens, output_tokens: result.outputTokens, cost_estimate: Number(result.cost.toFixed(5)), summary: result.ok ? "Your script" : null, error, finished_at: new Date().toISOString() }).eq("id", run.id),
+    "finish the run",
+  );
+  return { run_id: run.id, suggestions, stop_reason: result.ok ? "finished" : "stuck", steps: result.attempts, input_tokens: result.inputTokens, output_tokens: result.outputTokens, note: error };
+}
+
 // The start of the repository's README, for the helper that chooses a style. Missing or unreadable is fine: it then chooses from the brief.
 async function readmeOf(client, storage, snapshotId, limit = 1500) {
   try {
@@ -99,11 +126,18 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
   // "chat" is a diagram run with a shorter brief, one diagram, and a script to say over it. "outline" and "scene" make a video scene by
   // scene: the outline says what the scenes are, then each scene is built on its own from the outline the creator confirmed.
   // "direct" plans a film from the creator's own words (no code is read): the workspace repository only gives the run a place to live.
-  const mode = ["storyboard", "chat", "outline", "scene", "direct"].includes(rawMode) ? rawMode : "diagram";
+  const mode = ["storyboard", "chat", "outline", "scene", "direct", "story"].includes(rawMode) ? rawMode : "diagram";
   const videoMode = mode === "storyboard" || mode === "outline" || mode === "scene";
   const goalMax = mode === "direct" ? PROMPT_MAX : videoMode ? STORYBOARD_GOAL_MAX : GOAL_MAX;
   const brief = typeof rawGoal === "string" ? rawGoal.trim() : "";
   if (!brief || brief.length > goalMax) throw new UserError(videoMode ? `Describe the video in 1 to ${goalMax} characters.` : `Describe what the tour should explain, in 1 to ${goalMax} characters.`);
+  // A story is written from the creator's answers. They are checked again here.
+  let story = null;
+  if (mode === "story") {
+    const answers = cleanAnswers(job.input?.story?.answers);
+    if (missingAnswers(answers).length) throw new UserError("Answer the questions first, then ask for the script.");
+    story = { answers, audience: AUDIENCES[job.input.story.audience] ? job.input.story.audience : "family" };
+  }
   // A scene is built from the outline the creator confirmed. The outline is checked again here: the job row is the only thing the worker trusts.
   let outline = null;
   let sceneIndex = null;
@@ -134,8 +168,8 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
 
   // The director writes with the same open model as the scene writer (the account's credits cover it); only Amazon and open models are allowed.
   const directorModel = process.env.DIRECTOR_MODEL_ID || process.env.SCENE_CODE_MODEL_ID || STORYBOARD_MODEL_ID;
-  if (mode === "direct" && (/anthropic|claude/i.test(directorModel) || !DIRECTOR_SAFE.test(directorModel))) throw new Error(`The director refuses model ${directorModel}: it is not on the list the account's credits cover.`);
-  const modelId = mode === "direct" ? directorModel : videoMode ? STORYBOARD_MODEL_ID : MODEL_ID;
+  if ((mode === "direct" || mode === "story") && (/anthropic|claude/i.test(directorModel) || !DIRECTOR_SAFE.test(directorModel))) throw new Error(`The director refuses model ${directorModel}: it is not on the list the account's credits cover.`);
+  const modelId = mode === "direct" || mode === "story" ? directorModel : videoMode ? STORYBOARD_MODEL_ID : MODEL_ID;
   // A video plan reads more and may need a second try, so it gets a larger allowance than a single diagram: and a stronger model, so a plan costs about 50 cents to $1.50.
   const allowance = mode === "storyboard" ? { maxTokens: STORYBOARD_MAX_TOKENS, maxSteps: 36 } : mode === "outline" ? { maxTokens: OUTLINE_MAX_TOKENS, maxSteps: 24, maxFailedInARow: 8 } : mode === "scene" ? { maxTokens: SCENE_MAX_TOKENS, maxSteps: 22, maxFailedInARow: 8, stopAfterProposal: true } : {};
   const effective = { ...DEFAULT_LIMITS, ...allowance, ...limits };
@@ -147,6 +181,8 @@ export async function runAgent({ client, storage, job, report, bedrock, limits =
       .single(),
     "create the run",
   );
+
+  if (mode === "story") return finishStory({ client, storage, job, report, bedrock, run, modelId, repository, snapshot, story });
 
   // Chosen before any scene is written: Auto reads the brief and the README, and says why. It never fails the run.
   let chosen = { style: null, inputTokens: 0, outputTokens: 0 };

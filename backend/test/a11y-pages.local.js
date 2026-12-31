@@ -17,6 +17,7 @@ const PAGES = [
   ["Library, empty", "/library", "empty"],
   ["Library, load failed", "/library", "error"],
   ["Library, many rows", "/library", "many"],
+  ["Tell my story", "/story"],
   ["Make a video", "/make"],
   ["Create a video", "/create"],
   ["From an idea", "/describe"],

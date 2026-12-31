@@ -9,7 +9,7 @@ describe("the app's navigation lists", () => {
     expect(all.every((link) => link.to.startsWith("/") && link.label.length > 0)).toBe(true);
   });
   it("names the places a signed-in person goes", () => {
-    expect(APP_LINKS.map((link) => link.label)).toEqual(["Dashboard", "Library", "Make a video", "From an idea", "Tours", "Diagrams"]);
+    expect(APP_LINKS.map((link) => link.label)).toEqual(["Dashboard", "Library", "Tell my story", "Tours", "Diagrams"]);
     expect(ACCOUNT_LINKS.map((link) => link.label)).toEqual(["Profile", "Settings", "Help"]);
   });
 });

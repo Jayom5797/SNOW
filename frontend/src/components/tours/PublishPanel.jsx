@@ -66,7 +66,7 @@ export default function PublishPanel({ tourId, content, pinnedSnapshotId, saveSt
               <>
                 {" "}
                 <button type="button" className="auth-button auth-button--ghost" onClick={publishing.makeVideo} data-testid="make-link-video">
-                  Make the video
+                  Tell my story
                 </button>
               </>
             ) : null}

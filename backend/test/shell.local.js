@@ -14,7 +14,7 @@ function check(name, pass, detail = "") {
   results.push({ name, pass });
   console.log(`${pass ? "PASS" : "FAIL"}  ${name}${detail ? `  (${detail})` : ""}`);
 }
-const LABELS = ["Dashboard", "Library", "Make a video", "Tours", "Diagrams"];
+const LABELS = ["Dashboard", "Library", "Tell my story", "Tours", "Diagrams"];
 const ACCOUNT = ["Profile", "Settings", "Help"];
 const browser = await chromium.launch({ executablePath: chromePath, headless: true });
 try {

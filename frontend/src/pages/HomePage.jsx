@@ -1,3 +1,5 @@
+import { Link } from "react-router-dom";
+import { SAMPLE_SLUG } from "../lib/sample.js";
 import { useMemo } from "react";
 import Clouds from "../components/Clouds.jsx";
 import DocsSection from "../components/DocsSection.jsx";
@@ -55,19 +57,23 @@ export default function HomePage() {
           <Clouds />
 
           <h1 className="relative mt-[18vh] max-w-6xl px-6 text-center text-[min(46px,12vw)] font-medium leading-[1.04] md:mt-[15vh] md:text-[88px]">
-            Your codebase,
+            You built it.
             <br />
-            <span className="glow-text" data-glow="explained">
-              explained
+            Now{" "}
+            <span className="glow-text" data-glow="tell">
+              tell
             </span>{" "}
-            in your voice
+            the story
           </h1>
-
           <p className="hero-lead relative mt-6 max-w-2xl px-6 text-center text-base leading-7 md:text-lg">
-            Turn a spoken walkthrough into an interactive architecture tour,
-            with every explanation linked to real code.
+            Answer a few questions about what you made, say it in your own voice, and get a short video where you are the hero.
+            What it says about your code is checked against your code.
           </p>
-
+          {SAMPLE_SLUG ? (
+            <p className="relative mt-4 text-center">
+              <Link to={`/t/${SAMPLE_SLUG}`}>Watch a sample story, no account needed</Link>
+            </p>
+          ) : null}
           <HeroActions />
           <SkyFlight />
         </main>

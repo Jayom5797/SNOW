@@ -244,3 +244,17 @@ describe("POST /api/jobs delete_account", () => {
     expect(r.body.error ?? "").not.toMatch(/isn.t supported|Type DELETE/);
   });
 });
+
+describe("POST /api/jobs story run", () => {
+  const auth = { Authorization: `Bearer ${token}` };
+  const base = { type: "run_agent", agent: "tour_builder", mode: "story", repositoryId: "11111111-1111-4111-8111-111111111111", goal: "Write the script of my story" };
+  it.each([undefined, {}, { answers: {}, audience: "family" }, { answers: { who: "x" }, audience: "nobody" }, { answers: { who: "x".repeat(601) }, audience: "family" }, { answers: ["x"], audience: "family" }])("refuses the story %#", async (story) => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ ...base, story });
+    expect(r.status).toBe(400);
+    expect(r.body.error).toMatch(/Answer the questions first/);
+  });
+  it("lets a well shaped story through to the database", async () => {
+    const r = await request(app).post("/api/jobs").set(auth).send({ ...base, story: { answers: { who: "My sister." }, audience: "family" } });
+    expect(r.body.error ?? "").not.toMatch(/Answer the questions|isn.t supported/);
+  });
+});

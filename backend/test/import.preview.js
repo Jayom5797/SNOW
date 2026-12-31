@@ -84,13 +84,13 @@ try {
   // A bad address is refused by the server with a plain message.
   const input = page.getByLabel("GitHub repository address");
   await input.fill("https://example.com/not-github");
-  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("button", { name: "Add my project" }).click();
   await page.getByRole("alert").filter({ hasText: "GitHub repository address" }).waitFor();
   check("A non-GitHub address is refused with a clear message", true);
 
   // A real import of the public demo repository.
   await input.fill("https://github.com/Utsav-Singh-35/Alemeno-Assignment");
-  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("button", { name: "Add my project" }).click();
   await page.getByRole("progressbar").or(page.locator("progress")).first().waitFor({ timeout: 30000 });
   check("Starting an import shows a progress bar", true);
   check("The input is disabled while an import runs", await input.isDisabled());
@@ -162,14 +162,14 @@ try {
   await page.goto(`${site}/dashboard`);
   await page.getByRole("button", { name: "Import another" }).click().catch(() => {});
   await page.getByLabel("GitHub repository address").fill("Utsav-Singh-35/Alemeno-Assignment");
-  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("button", { name: "Add my project" }).click();
   await page.getByText(/already imported at its latest commit/).waitFor({ timeout: 120000 });
   check("Importing the same commit again is recognised, not repeated", true);
 
   // A repository that does not exist.
   await page.getByRole("button", { name: "Import another" }).click();
   await page.getByLabel("GitHub repository address").fill("https://github.com/Utsav-Singh-35/this-repository-does-not-exist-snow");
-  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("button", { name: "Add my project" }).click();
   const failure = page.getByRole("alert").filter({ hasText: /couldn't find that repository/ });
   await failure.waitFor({ timeout: 120000 });
   check("A missing or private repository is explained", true);
@@ -177,7 +177,7 @@ try {
 
   // A second language: Express (JavaScript) at the Symbols level, with colored code.
   await page.getByLabel("GitHub repository address").fill("https://github.com/expressjs/express");
-  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("button", { name: "Add my project" }).click();
   await page.getByText(/Imported expressjs\/express: \d+ files/).waitFor({ timeout: 120000 });
   check("A JavaScript repository imports too", true);
   await page.getByRole("link", { name: "Open expressjs/express" }).click();

@@ -3,8 +3,7 @@
 export const APP_LINKS = [
   { to: "/dashboard", label: "Dashboard" },
   { to: "/library", label: "Library" },
-  { to: "/make", label: "Make a video" },
-  { to: "/describe", label: "From an idea" },
+  { to: "/story", label: "Tell my story" },
   { to: "/tours", label: "Tours" },
   { to: "/diagrams", label: "Diagrams" },
 ];
@@ -21,6 +20,7 @@ export const ACCOUNT_LINKS = [
 export function pageKey(pathname) {
   const path = String(pathname ?? "");
   if (/^\/tours\/[^/]+(\/scenes\/[^/]+)?\/?$/.test(path)) return "/tours/:id";
+  if (/^\/story(\/|$)/.test(path)) return "/story";
   if (/^\/make(\/|$)/.test(path)) return "/make";
   if (/^\/create(\/|$)/.test(path)) return "/create";
   if (/^\/describe(\/|$)/.test(path)) return "/describe";

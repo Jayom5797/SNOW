@@ -30,6 +30,8 @@
 // inside the scene; the migration 20261209100000 moved those into the library.
 import { isEncodedCode } from "./code-text.js";
 import { checkStyle } from "./styles.js";
+import { checkPublicStory } from "./story.js";
+
 export const TOUR_SCHEMA_VERSION = 2;
 
 export const TOUR_LIMITS = {
@@ -631,7 +633,8 @@ function checkScene(scene, index, sceneKeys, errors, options) {
 export function validateTour(content, options = {}) {
   const errors = [];
   if (!isObject(content)) return { ok: false, errors: [{ path: "", message: "A tour must be an object." }] };
-  checkKeys(content, ["schema", "scenes", "presenter", "transition", "caption_style", "fx", "style"], "", errors);
+  checkKeys(content, ["schema", "scenes", "presenter", "transition", "caption_style", "fx", "style", "story"], "", errors);
+  if (content.story !== undefined) errors.push(...checkPublicStory(content.story));
   if (content.style !== undefined) errors.push(...checkStyle(content.style, "style"));
   if (content.fx !== undefined) checkFx(content.fx, "fx", errors);
   if (content.caption_style !== undefined && !CAPTION_STYLES.includes(content.caption_style)) errors.push({ path: "caption_style", message: "The caption style must be one of: " + CAPTION_STYLES.join(", ") + "." });

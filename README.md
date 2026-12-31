@@ -1,5 +1,12 @@
 # SNOW
 
+**You built it. Now tell the story.** SNOW turns your project and your own words into a short video where you are the hero.
+
+- A story chat asks one question at a time. Nothing about you is made up: every line of the script names the answer or the code it came from, a code check refuses additions, and you approve each line.
+- You choose who it is for (family, recruiter, developers) and a vibe (colours, pacing, music made by SNOW itself).
+- "Tell it yourself" records your voice; an AI voice is the fallback. The ending is signed with your name, photo, line and link.
+- Claims about code are quoted from your repository and link to the exact lines.
+
 SNOW turns a public GitHub repository into a narrated explainer video. A helper reads the code and plans the video, the creator reads and changes the plan, each scene is built from what the code and the repository's own pictures really say, and the result is a video that can be edited, voiced, published as a link and exported as an MP4.
 
 Live: https://snow.amplify.app

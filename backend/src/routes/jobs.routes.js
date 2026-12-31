@@ -142,7 +142,16 @@ const MAX_AGENT_RUNS_PER_DAY = 30;
 // A video made scene by scene starts one small run for each scene, several at a time, so those are counted on their own.
 const MAX_ACTIVE_SCENE_RUNS = 6;
 const MAX_SCENE_RUNS_PER_DAY = 80;
-const AGENT_MODES = ["storyboard", "chat", "outline", "scene", "direct"];
+const AGENT_MODES = ["storyboard", "chat", "outline", "scene", "direct", "story"];
+// A story sends the creator's answers with the job. Only their shape and size are checked here; the worker checks them again.
+const STORY_AUDIENCES = ["family", "recruiter", "developers"];
+const storyOf = (value) => {
+  const answers = value?.answers;
+  if (!answers || typeof answers !== "object" || Array.isArray(answers) || !STORY_AUDIENCES.includes(value.audience)) return null;
+  const entries = Object.entries(answers);
+  if (!entries.length || entries.length > 12 || entries.some(([key, text]) => key.length > 20 || typeof text !== "string" || text.length > 600)) return null;
+  return { answers: Object.fromEntries(entries), audience: value.audience };
+};
 // A film planned from the creator's own words (no repository is read) may be described at more length than a brief about code.
 const DIRECT_PROMPT_MAX = 4000;
 const OUTLINE_BYTES = 24 * 1024;
@@ -199,6 +208,11 @@ async function startAgent(request, response) {
     response.status(400).json({ error: styleRequest.ok ? "A style is only chosen when the outline is started." : styleRequest.message });
     return;
   }
+  const story = mode === "story" ? storyOf(request.body.story) : null;
+  if (mode === "story" && !story) {
+    response.status(400).json({ error: "Answer the questions first, then ask for the script." });
+    return;
+  }
   const db = request.db;
   const repository = await db.from("repositories").select("id").eq("id", repositoryId).maybeSingle();
   if (repository.error) return sendDataError(response, repository.error);
@@ -234,7 +248,7 @@ async function startAgent(request, response) {
     response.status(429).json({ error: `You've started ${dayLimit} ${isScene ? "scene builds" : "agent runs"} today, which is the daily limit. Try again tomorrow.` });
     return;
   }
-  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(AGENT_MODES.includes(mode) ? { mode } : {}), ...(seconds !== undefined ? { seconds } : {}), ...(styleRequest.request ? { style: styleRequest.request } : {}), ...(mode === "scene" ? { outline, index } : {}) } }).select("id").single();
+  const created = await db.from("jobs").insert({ type: "run_agent", input: { agent, repository_id: repositoryId, goal, ...(AGENT_MODES.includes(mode) ? { mode } : {}), ...(seconds !== undefined ? { seconds } : {}), ...(styleRequest.request ? { style: styleRequest.request } : {}), ...(mode === "scene" ? { outline, index } : {}), ...(story ? { story } : {}) } }).select("id").single();
   if (created.error) return sendDataError(response, created.error);
   const jobId = created.data.id;
   try {

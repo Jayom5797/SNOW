@@ -71,12 +71,12 @@ try {
   // 1. Nothing yet ---------------------------------------------------------------------------------------------------------
   await next.waitFor();
   check("A new account is greeted by name", /Welcome back, Home a\./.test(await page.locator(".acct-greeting").innerText()), await page.locator(".acct-greeting").innerText());
-  check("The next step is to import a repository", (await next.getByRole("heading", { level: 2 }).innerText()) === "Import a repository");
+  check("The next step is to import a repository", (await next.getByRole("heading", { level: 2 }).innerText()) === "What did you build?");
   check("The checklist has four steps and the first is current", (await stepStates()).join() === "current,todo,todo,todo");
   check("There is nothing to continue and the tour list says so", (await page.getByTestId("continue").count()) === 0 && (await page.getByText("You haven't made a tour yet.").count()) === 1);
   check("The repository list keeps its honest empty state", (await page.getByText("You haven't imported a repository.").count()) === 1);
   check("Account details are on Profile, not on the dashboard", (await page.locator(".acct-facts").count()) === 0 && (await page.getByText("Member since").count()) === 0);
-  await next.getByRole("link", { name: "Import a repository" }).click();
+  await next.getByRole("link", { name: "Add my project" }).click();
   check("The button takes you to the import form and focuses the address box", await page.evaluate(() => document.activeElement?.id === "import-url"));
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/home-1-empty.png`, fullPage: true });
 

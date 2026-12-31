@@ -96,7 +96,7 @@ try {
   check("The account navigation is a bar across the top, above the page title, not a column at the side", navBox.width > 700 && navBox.height < 70 && navBox.y < titleBox.y && navBox.x <= titleBox.x + 1, `${Math.round(navBox.width)} by ${Math.round(navBox.height)}`);
   check("Profile, Settings and Help sit at the right end of the bar", (await page.locator(".acct-nav__link--secondary").first().boundingBox()).x > navBox.x + navBox.width / 2);
   if (process.env.SHOTS_DIR) await page.screenshot({ path: `${process.env.SHOTS_DIR}/account-nav.png` });
-  check("The dashboard leads with the next step: import a repository", (await page.locator(".home-next").getByRole("heading", { level: 2 }).innerText()) === "Import a repository");
+  check("The dashboard leads with the next step: import a repository", (await page.locator(".home-next").getByRole("heading", { level: 2 }).innerText()) === "What did you build?");
   check("Email and Verified are on the profile page, not the dashboard", (await page.locator(".acct-facts").count()) === 0);
   check("The page title names the page", (await page.title()) === "Dashboard | SNOW");
 

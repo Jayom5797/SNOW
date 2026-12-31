@@ -51,6 +51,7 @@ export function returnLabel(path) {
   if (/^\/tours\/[^/]+$/.test(base)) return "Back to the video";
   if (base === "/tours") return "Back to your tours";
   if (/^\/make(\/|$)/.test(base)) return "Back to Make a video";
+  if (base === "/story") return "Back to your story";
   if (/^\/repositories\//.test(base)) return "Back to the repository";
   if (/^\/agent-runs\//.test(base)) return "Back to the helper's work";
   if (base === "/dashboard") return "Back to the dashboard";

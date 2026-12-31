@@ -13,7 +13,8 @@ const SECTIONS = [
       "Your account: your email address, your name and your sign-in details (a password is stored only as a hash).",
       "The public repositories you import: their text files and pictures, copied so the helper can read them, and what the analysis found (functions, classes, calls).",
       "What you make: tours and drafts, diagrams, recordings of your voice and camera, voices made by AI, pictures, transcripts, the plans the helper wrote, and the videos you export.",
-      "What viewers leave: a note pinned to a moment of a published video, with the name the viewer typed (or none).",
+      "What viewers leave: a note pinned to a moment of a published video, with the name the viewer typed (or none), and reactions, which are kept only as totals.",
+      "Telling your story: your answers stay on your device. They are sent once to the AI model to write the script. Only the lines you approve, and the ending you sign, become part of the video.",
     ],
   },
   {
@@ -43,7 +44,7 @@ const SECTIONS = [
     body: [
       "Deleting a tour deletes its drafts, recordings, voices and pictures. The stored files are removed within three days. A published video keeps the files it plays until you delete the tour.",
       "A video you export is kept for 14 days so you can download it, then deleted.",
-      "To delete your account and everything stored for it, email the address below. It is done by hand, and I will confirm when it is done.",
+      "To delete your account and everything stored for it, open Settings and choose Delete my account. It cannot be undone.",
     ],
   },
   {

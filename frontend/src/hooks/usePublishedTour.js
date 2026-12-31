@@ -92,8 +92,8 @@ export default function usePublishedTour(slug) {
       };
     });
     const files = new Map(Object.entries(content.files ?? {}).map(([key, facts]) => [key, { ...facts, path: key.slice(key.indexOf(":") + 1) }]));
-    return { scenes, files, transition: transitionOf(content.tour), captionStyle: content.tour.caption_style ?? "plain", style: content.tour.style };
+    return { scenes, files, transition: transitionOf(content.tour), captionStyle: content.tour.caption_style ?? "plain", style: content.tour.style, story: content.tour.story ?? null };
   }, [state.published, media]);
 
-  return { status: state.status, published: state.published, scenes: built.scenes, files: built.files, transition: built.transition, captionStyle: built.captionStyle, loadMedia };
+  return { status: state.status, published: state.published, scenes: built.scenes, files: built.files, transition: built.transition, captionStyle: built.captionStyle, story: built.story ?? null, loadMedia };
 }

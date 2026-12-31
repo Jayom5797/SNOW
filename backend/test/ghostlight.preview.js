@@ -78,7 +78,7 @@ try {
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL("**/dashboard");
   await page.getByLabel("GitHub repository address").fill(repo);
-  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("button", { name: "Add my project" }).click();
   await shot("01-importing");
   const imported = page.getByText(new RegExp(`Imported ${repoName.replace("/", "\\/")}: \\d+ files`));
   await imported.waitFor({ timeout: 900000 });

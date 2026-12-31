@@ -84,7 +84,7 @@ await context.addInitScript(() => {
   const repoName = repo.replace(/^https:\/\/github\.com\//, "");
   if (repo) {
     await page.getByLabel("GitHub repository address").fill(repo);
-    await page.getByRole("button", { name: "Import repository" }).click();
+    await page.getByRole("button", { name: "Add my project" }).click();
     await page.getByText(new RegExp(`Imported ${repoName.replace("/", "\\/")}: \\d+ files`)).waitFor({ timeout: 900000 });
     check("The repository is imported", true, repoName);
   }

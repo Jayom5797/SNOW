@@ -1,0 +1,19 @@
+.story { display: grid; gap: 32px; max-width: 760px; }
+.story-step { display: grid; gap: 12px; }
+.story-step h2 { margin: 0; }
+.story textarea, .story input[type="text"], .story input[type="url"], .story select { width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid var(--color-line); border-radius: 10px; background: transparent; color: var(--color-text); font: inherit; }
+.story select option { color: #111; }
+.story-chat, .story-lines, .story-scenes { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; }
+.story-chat__q { margin: 0; color: var(--color-muted); }
+.story-chat__a { margin: 4px 0 0; }
+.story-ask { display: grid; gap: 8px; }
+.story-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.story-row .auth-button { width: auto; }
+.story-choices, .story-sign { display: grid; gap: 8px; margin: 0; padding: 12px 14px; border: 1px solid var(--color-line); border-radius: 10px; }
+.story-choices label, .story-check { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; }
+.story-lines li, .story-scene { display: grid; gap: 4px; }
+.story-scene { padding: 12px 14px; border: 1px solid var(--color-line); border-radius: 10px; }
+.story-file { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; min-height: 44px; }
+.story-public { display: grid; gap: 10px; margin-top: 20px; }
+.story-public__reactions { display: flex; flex-wrap: wrap; gap: 8px; }
+.story-public__reactions button { width: auto; }

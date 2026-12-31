@@ -3,6 +3,7 @@ import { publicPlayableRecording } from "../lib/recordings.js";
 import { Link, useParams } from "react-router-dom";
 import PageShell from "../components/PageShell.jsx";
 import PublicVideo from "../components/tours/PublicVideo.jsx";
+import StoryNote from "../components/tours/StoryNote.jsx";
 import TourPlayer from "../components/tours/TourPlayer.jsx";
 import useDocumentTitle from "../hooks/useDocumentTitle.js";
 import { usePinSender } from "../hooks/useFeedback.js";
@@ -70,6 +71,7 @@ export default function PublicTourPage() {
               </>
             ) : null}
             {!checking && !showVideo ? <TourPlayer onWatch={onWatch} headingLevel="h1" title={tour.published.title} tourKey={`published-${slug}`} scenes={tour.scenes} files={tour.files} transition={tour.transition} captionStyle={tour.captionStyle} style={tour.style} publicFilesUrl={`/api/public/tours/${slug}/file`} onSceneShown={tour.loadMedia} resolveImage={(id) => publicPlayableRecording(slug, id)} feedback={feedback} chapters={new URLSearchParams(window.location.search).get("chapters") === "1"} /> : null}
+            {tour.story ? <StoryNote slug={slug} story={tour.story} /> : null}
           </>
         ) : null}
       </main>

@@ -587,7 +587,7 @@ try {
   await feature("12-import-a-repository", "Import a public GitHub repository from the dashboard", async (page) => {
     await signIn(page, user);
     await typeInto(page.getByLabel("GitHub repository address"), "https://github.com/Utsav-Singh-35/Alemeno-Assignment");
-    await page.getByRole("button", { name: "Import repository" }).click();
+    await page.getByRole("button", { name: "Add my project" }).click();
     const cancel = page.getByRole("button", { name: "Cancel import" });
     await cancel.waitFor({ timeout: 15000 });
     await cancel.waitFor({ state: "hidden", timeout: 240000 });

@@ -118,7 +118,7 @@ function IdeaForm() {
           </p>
         ) : null}
         <button type="submit" className="auth-button auth-button--primary" disabled={busy || Boolean(why) || !styleReady(style)} data-testid="describe-start">
-          {busy ? "Starting..." : "Make the film"}
+          {busy ? "Starting..." : "Tell my story"}
         </button>
         {why && prompt.length > 0 ? <p className="acct-note">{why}</p> : null}
       </form>
@@ -127,7 +127,7 @@ function IdeaForm() {
 }
 
 // The film so far. Finished scenes play; the others are still being written. It is read from the saved tour, so it is right after a reload.
-function FilmPlayer({ tourId, finished }) {
+export function FilmPlayer({ tourId, finished }) {
   const playback = useTourPlayback(tourId);
   const scenes = useMemo(() => (playback.scenes ?? []).filter((scene) => scene.composition), [playback.scenes]);
   if (playback.status === "loading") return <p role="status">Loading the film...</p>;
@@ -158,7 +158,7 @@ function FilmView({ saved, plan }) {
         {builder.finished ? null : <Orb size={20} label="Writing the scenes" />}
         {builder.finished && builder.ready > 0 ? (
           <Link className="auth-button auth-button--primary" to={`/tours/${saved.tourId}`} data-testid="film-open">
-            Edit
+            Make it sound like you
           </Link>
         ) : null}
       </div>

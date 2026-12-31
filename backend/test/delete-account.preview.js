@@ -43,7 +43,7 @@ try {
   await page.waitForURL("**/dashboard", { timeout: 60000 });
   // Something to delete: a small public repository, imported through the page (rows in the database and files in storage).
   await page.getByLabel("GitHub repository address").fill("https://github.com/octocat/Hello-World");
-  await page.getByRole("button", { name: "Import repository" }).click();
+  await page.getByRole("button", { name: "Add my project" }).click();
   await page.getByText(/Imported octocat\/Hello-World: \d+ files/).waitFor({ timeout: 300000 });
   const data = createDataClient(backendUrl);
   const snapshots = await data.from("snapshots").select("id").eq("owner_id", userId);

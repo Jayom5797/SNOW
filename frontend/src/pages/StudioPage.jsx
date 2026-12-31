@@ -447,9 +447,9 @@ function Studio({ tourId, sceneKey }) {
           <Icon><path d="M7 4.5v15l12-7.5z" /></Icon>
           <span>Preview</span>
         </Link>
-        <button type="button" className="studio-btn" onClick={() => setExportOpen(true)} data-testid="studio-export" aria-haspopup="dialog" aria-label="Export">
+        <button type="button" className="studio-btn" onClick={() => setExportOpen(true)} data-testid="studio-export" aria-haspopup="dialog" aria-label="Share your story">
           <Icon><path d="M12 4v11M7.5 10.5L12 15l4.5-4.5M5 19h14" /></Icon>
-          <span>Export</span>
+          <span>Share your story</span>
         </button>
         <button type="button" className="studio-btn studio-btn--primary" onClick={openPublish}>
           Publish

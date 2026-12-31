@@ -77,7 +77,7 @@ export default function ImportPanel({ onSucceeded, onActiveChange }) {
   return (
     <section className="acct-panel import-panel" aria-labelledby="import-title" aria-busy={importJob.phase === "loading"}>
       <header className="acct-panel__head">
-        <h2 id="import-title">Import a repository</h2>
+        <h2 id="import-title">What did you build?</h2>
       </header>
       <form className="import-form" onSubmit={submit}>
         <div className="auth-field">
@@ -99,7 +99,7 @@ export default function ImportPanel({ onSucceeded, onActiveChange }) {
           </p>
         </div>
         <button type="submit" className="auth-button auth-button--primary acct-submit" disabled={busy || !url.trim()} aria-busy={importJob.phase === "starting"}>
-          {importJob.phase === "starting" ? "Starting…" : "Import repository"}
+          {importJob.phase === "starting" ? "Starting…" : "Add my project"}
         </button>
       </form>
       {importJob.error ? (

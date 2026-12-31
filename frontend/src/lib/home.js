@@ -53,7 +53,7 @@ export function startSteps({ repositories, tours }) {
     publish: tours.some((tour) => tour.version > 0),
   };
   const labels = {
-    import: "Import a repository",
+    import: "Add what you built",
     plan: "Plan a video or a tour",
     record: "Record a scene in your voice",
     publish: "Publish a link",
@@ -72,7 +72,7 @@ export function nextAction({ repositories, tours }) {
   const working = tours.find((tour) => tour.recorded < tour.total) ?? tours[0] ?? null;
   switch (current) {
     case "import":
-      return { step: "import", title: "Import a repository", body: "Paste a public GitHub address. SNOW reads the code, so every box in a diagram can point at the real lines.", label: "Import a repository", href: "#import" };
+      return { step: "import", title: "What did you build?", body: "Paste its public GitHub address. SNOW reads the code, so what your video says about it can point at the real lines.", label: "Add my project", href: "#import" };
     case "plan":
       return { step: "plan", title: "Plan a video from your code", body: "Say what the video is for. A helper reads the code and writes the scenes and the words to say. You review the plan before anything is made.", label: "Plan a video", href: `/make?repository=${ready.id}`, secondary: { label: "Build a tour by hand", href: "/tours" } };
     case "record": {

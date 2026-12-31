@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { must } from "./data.mjs";
 import { ExportError, renderTour } from "./render.mjs";
 import { renderWithRemotion } from "./remotion.mjs";
+import { addStoryMusic } from "./story-mix.mjs";
 
 export const MAX_VIDEO_MS = 150_000; // two and a half minutes: what fits in one 15 minute run with room to spare
 const STALE_AFTER_MS = 20 * 60 * 1000; // longer than the Lambda's 15 minute limit
@@ -118,7 +119,9 @@ export async function processExport({ client, storage, jobId, siteUrl, chrome, f
         log.error?.(JSON.stringify({ message: "Remotion export failed, drawing the page instead", jobId, error: String(error?.stack ?? error).slice(0, 1200) }));
         summary = await withBrowser();
       }
-    } else summary = await withRemotion();    if (cancelled) return { status: "cancelled" };
+    } else summary = await withRemotion();
+    if (cancelled) return { status: "cancelled" };
+    await addStoryMusic({ client, ownerId: job.owner_id, slug: input.slug, version: input.version, video: out, work, durationMs: summary.totalMs, ffmpeg, log: (line) => log.log?.(line) });
     const key = input.publish ? `published/${input.slug}/${input.version}.mp4` : `exports/${job.owner_id}/${jobId}.mp4`;
     report(96, "Saving the video");
     const size = await storage.putFile(key, out);
