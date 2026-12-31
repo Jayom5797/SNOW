@@ -1,4 +1,7 @@
+import fs from 'node:fs';
 import { NextRequest, NextResponse } from 'next/server';
+import { alignNarration, encodeWav, parseWav } from '@/lib/studio/audio';
+import { putObjectBuffer } from '@/lib/storage';
 import { getProviderStatus, synthesizeWithPolly } from '@/lib/ai-providers';
 import { generateStoryboardNarration } from '@/lib/gemini-video';
 import { requireOwnedJob } from '@/lib/access';
@@ -65,7 +68,13 @@ export async function POST(
       voice,
     });
 
+    const aligned = alignNarration(parseWav(fs.readFileSync(wavPath)), job.storyboard.scenes);
+    const track = Buffer.from(encodeWav(aligned.pcm));
+    fs.writeFileSync(wavPath, track);
+    await putObjectBuffer(`audio/${publicUrl.split('/').pop()}`, track, 'audio/wav');
+
     const updated = await updateJobAsync(id, {
+      storyboard: { ...job.storyboard, studio: { ...job.storyboard.studio, words: aligned.words } },
       status: 'planned',
       stageMessage: 'Voiceover generated and synced.',
       progress: 100,

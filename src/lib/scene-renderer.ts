@@ -1,5 +1,11 @@
 import type { Storyboard, StoryboardScene, StudioPalette } from './schemas';
 import { formatTimecode } from './utils';
+import { drawArenaScene } from './studio/arena-pack';
+import { drawKaraoke, type CaptionColors } from './studio/captions';
+import { composite, drawLetterbox, scratch } from './studio/effects';
+import { resolveFx, resolveStylePack } from './studio/settings';
+import { shotTransform } from './studio/shot-recipes';
+import { drawPackBackdrop, pixelate } from './studio/style-packs';
 
 export type AtmosphereMode = 'auto' | 'night-sea' | 'midnight-studio' | 'particles' | 'minimal';
 export type FxIntensity = 'subtle' | 'balanced' | 'cinematic';
@@ -13,6 +19,9 @@ export interface ShipComponentProps {
   speed?: number;
   direction?: 'right' | 'left';
   hullColor?: string;
+  trimColor?: string;
+  sailHighlight?: string;
+  emblemColor?: string;
   sailColor?: string;
   flagColor?: string;
   flagEmblem?: 'skull' | 'diamond' | 'none';
@@ -31,6 +40,7 @@ export interface MoonComponentProps {
   yPercent?: number;
   scale?: number;
   color?: string;
+  haloColor?: string;
   phase?: 'full' | 'crescent' | 'blood';
 }
 
@@ -38,6 +48,8 @@ export interface LighthouseComponentProps {
   visible?: boolean;
   xPercent?: number;
   beamColor?: string;
+  islandColor?: string;
+  dotColor?: string;
   beamSpeed?: number;
 }
 
@@ -46,6 +58,9 @@ export interface WavesComponentProps {
   amplitude?: number;
   speed?: number;
   color?: string;
+  midColor?: string;
+  frontColor?: string;
+  foamColor?: string;
 }
 
 export interface CompassComponentProps {
@@ -54,6 +69,7 @@ export interface CompassComponentProps {
   color?: string;
   spinSpeed?: number;
   opacity?: number;
+  labelColor?: string;
 }
 
 export type HighlightLayerId =
@@ -80,11 +96,14 @@ export interface BackgroundComponentProps {
   skyMid?: string;
   skyHorizon?: string;
   horizonRatio?: number;
+  cloudColor?: string;
 }
 
 export interface TitleTextComponentProps {
   color?: string;
   sublineColor?: string;
+  ruleColor?: string;
+  shadowColor?: string;
   scale?: number;
   offsetX?: number;
   offsetY?: number;
@@ -98,6 +117,7 @@ export const DEFAULT_STARS_PROPS: Required<StarsComponentProps> = {
 };
 
 export const DEFAULT_BG_PROPS: Required<BackgroundComponentProps> = {
+  cloudColor: '#050D18',
   skyTop: '#020710',
   skyMid: '#071424',
   skyHorizon: '#183A54',
@@ -105,6 +125,8 @@ export const DEFAULT_BG_PROPS: Required<BackgroundComponentProps> = {
 };
 
 export const DEFAULT_TITLE_TEXT_PROPS: Required<TitleTextComponentProps> = {
+  ruleColor: '',
+  shadowColor: '',
   color: '',
   sublineColor: '',
   scale: 1.0,
@@ -131,6 +153,7 @@ export interface SceneFxOptions {
   stars?: StarsComponentProps;
   background?: BackgroundComponentProps;
   titleText?: TitleTextComponentProps;
+  captions?: CaptionColors;
 }
 
 /**
@@ -220,6 +243,9 @@ export function hitTestVisualLayer(
 }
 
 export const DEFAULT_SHIP_PROPS: Required<Omit<ShipComponentProps, 'customDraw'>> = {
+  trimColor: '',
+  sailHighlight: '#6C92B2',
+  emblemColor: '#FFFFFF',
   visible: true,
   masts: 3,
   scale: 1.0,
@@ -235,6 +261,7 @@ export const DEFAULT_SHIP_PROPS: Required<Omit<ShipComponentProps, 'customDraw'>
 };
 
 export const DEFAULT_MOON_PROPS: Required<MoonComponentProps> = {
+  haloColor: '',
   visible: true,
   xPercent: 0.8,
   yPercent: 0.24,
@@ -244,6 +271,8 @@ export const DEFAULT_MOON_PROPS: Required<MoonComponentProps> = {
 };
 
 export const DEFAULT_LIGHTHOUSE_PROPS: Required<LighthouseComponentProps> = {
+  islandColor: '#06111D',
+  dotColor: '',
   visible: true,
   xPercent: 0.14,
   beamColor: '#E9AD52',
@@ -251,6 +280,9 @@ export const DEFAULT_LIGHTHOUSE_PROPS: Required<LighthouseComponentProps> = {
 };
 
 export const DEFAULT_WAVES_PROPS: Required<WavesComponentProps> = {
+  midColor: '#0A2033',
+  frontColor: '#040F1A',
+  foamColor: '#A5DCF0',
   visible: true,
   amplitude: 1.0,
   speed: 1.0,
@@ -258,6 +290,7 @@ export const DEFAULT_WAVES_PROPS: Required<WavesComponentProps> = {
 };
 
 export const DEFAULT_COMPASS_PROPS: Required<CompassComponentProps> = {
+  labelColor: '',
   visible: true,
   scale: 1.0,
   color: '#E9AD52',
@@ -610,7 +643,8 @@ function drawCompassRose(
   radius: number,
   color: string,
   t: number,
-  alpha: number
+  alpha: number,
+  labelColor?: string
 ) {
   ctx.save();
   ctx.translate(cx, cy);
@@ -654,7 +688,7 @@ function drawCompassRose(
   }
   ctx.restore();
 
-  ctx.fillStyle = color;
+  ctx.fillStyle = labelColor || color;
   ctx.font = `600 ${Math.max(10, Math.round(radius * 0.115))}px "JetBrains Mono", monospace`;
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
@@ -749,7 +783,7 @@ function drawPirateShip(
     const sg = ctx.createLinearGradient(m.mx - m.sW * 0.5, sailTop, m.mx + m.sW * 0.6, sailTop + m.sH);
     sg.addColorStop(0, sp.hullColor);
     sg.addColorStop(0.5, sp.sailColor);
-    sg.addColorStop(1, '#6C92B2');
+    sg.addColorStop(1, sp.sailHighlight);
 
     ctx.beginPath();
     ctx.moveTo(m.mx - m.sW * 0.45, sailTop);
@@ -800,12 +834,12 @@ function drawPirateShip(
   ctx.fillStyle = sp.flagColor;
   ctx.fill();
   if (sp.flagEmblem === 'skull') {
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillStyle = sp.emblemColor;
     ctx.beginPath();
     ctx.arc(-14, 7 + flagWave * 0.25, 2.5, 0, Math.PI * 2);
     ctx.fill();
   } else if (sp.flagEmblem === 'diamond') {
-    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.fillStyle = sp.emblemColor;
     ctx.beginPath();
     ctx.moveTo(-14, 3 + flagWave * 0.25);
     ctx.lineTo(-9, 7 + flagWave * 0.25);
@@ -851,7 +885,7 @@ function drawPirateShip(
   ctx.stroke();
 
   // Deck rail trim
-  ctx.strokeStyle = hexToRgba(lantern, 0.6);
+  ctx.strokeStyle = hexToRgba(sp.trimColor || lantern, 0.6);
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(-94, -14);
@@ -953,7 +987,7 @@ function drawNightSeaBackdrop(
 
   if (moonP.visible) {
     const isBlood = moonP.phase === 'blood';
-    const haloColor = isBlood ? '#C93A3E' : theme.accentAlt;
+    const haloColor = isBlood ? '#C93A3E' : moonP.haloColor || theme.accentAlt;
     const moonHalo = ctx.createRadialGradient(moonX, moonY, moonR * 0.4, moonX, moonY, moonR * 5.2);
     moonHalo.addColorStop(0, isBlood ? 'rgba(210, 68, 70, 0.40)' : 'rgba(182, 226, 244, 0.34)');
     moonHalo.addColorStop(0.35, hexToRgba(haloColor, 0.16));
@@ -992,8 +1026,8 @@ function drawNightSeaBackdrop(
     const cw = w * (0.28 + seededRand(i * 5) * 0.22);
     const ch = h * (0.042 + i * 0.012);
     const cg = ctx.createRadialGradient(cx, cy, ch * 0.2, cx, cy, cw * 0.65);
-    cg.addColorStop(0, 'rgba(5, 13, 24, 0.56)');
-    cg.addColorStop(1, 'rgba(5, 13, 24, 0)');
+    cg.addColorStop(0, hexToRgba(bgP.cloudColor, 0.56));
+    cg.addColorStop(1, hexToRgba(bgP.cloudColor, 0));
     ctx.fillStyle = cg;
     ctx.beginPath();
     ctx.ellipse(cx, cy, cw, ch, 0, 0, Math.PI * 2);
@@ -1019,7 +1053,7 @@ function drawNightSeaBackdrop(
   // Island + Lighthouse sweeping beacon component
   if (lhP.visible) {
     const lx = w * lhP.xPercent;
-    ctx.fillStyle = '#06111D';
+    ctx.fillStyle = lhP.islandColor;
     ctx.beginPath();
     ctx.moveTo(lx - w * 0.1, horizonY);
     ctx.lineTo(lx - w * 0.04, horizonY - 26);
@@ -1046,7 +1080,7 @@ function drawNightSeaBackdrop(
     ctx.closePath();
     ctx.fill();
     ctx.restore();
-    ctx.fillStyle = lhP.beamColor;
+    ctx.fillStyle = lhP.dotColor || lhP.beamColor;
     ctx.beginPath();
     ctx.arc(lx, ly, 3, 0, Math.PI * 2);
     ctx.fill();
@@ -1093,7 +1127,7 @@ function drawNightSeaBackdrop(
     ctx.stroke();
   };
 
-  drawWaveLayer(horizonY + 8, 5.5, 0.015, 0.9, '#0A2033', 'rgba(130, 198, 224, 0.25)', 0);
+  drawWaveLayer(horizonY + 8, 5.5, 0.015, 0.9, wavesP.midColor, hexToRgba(wavesP.foamColor, 0.25), 0);
 
   // Pirate ship component positioned using user's exact xPercent, scale & direction!
   const shipX = w * shipP.xPercent + Math.sin(globalTime * 0.16 * shipP.speed) * 24;
@@ -1111,8 +1145,8 @@ function drawNightSeaBackdrop(
     isHero
   );
 
-  drawWaveLayer(midWaveY + 12, 8.5, 0.011, 1.35, '#071726', 'rgba(165, 220, 240, 0.26)', 1.2);
-  drawWaveLayer(midWaveY + 46, 11, 0.0085, 1.75, '#040F1A', 'rgba(110, 185, 215, 0.18)', 2.8);
+  drawWaveLayer(midWaveY + 12, 8.5, 0.011, 1.35, '#071726', hexToRgba(wavesP.foamColor, 0.26), 1.2);
+  drawWaveLayer(midWaveY + 46, 11, 0.0085, 1.75, wavesP.frontColor, hexToRgba(wavesP.foamColor, 0.18), 2.8);
 
   // Water shimmer glints
   if (moonP.visible) {
@@ -1530,7 +1564,8 @@ function drawSceneContent(
         Math.min(w, h) * 0.24 * (compassCfg?.scale ?? 1),
         compassCfg?.color || theme.accent,
         globalTime * (compassCfg?.spinSpeed ?? 1),
-        compassCfg?.opacity ?? 0.2
+        compassCfg?.opacity ?? 0.2,
+        compassCfg?.labelColor
       );
     }
 
@@ -1551,10 +1586,10 @@ function drawSceneContent(
     ctx.clip();
 
     // Accent bar + moving specular flare
-    ctx.fillStyle = theme.accent;
+    ctx.fillStyle = tt.ruleColor || theme.accent;
     ctx.fillRect(tPadX, startY - 22, Math.round(92 * wipeP), 4.5);
 
-    ctx.shadowColor = theme.isDark ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0)';
+    ctx.shadowColor = tt.shadowColor || (theme.isDark ? 'rgba(0,0,0,0.72)' : 'rgba(0,0,0,0)');
     ctx.shadowBlur = theme.isDark ? 22 : 0;
     ctx.fillStyle = tt.color || theme.text;
     lines.forEach((l, i) => {
@@ -2239,40 +2274,60 @@ export function renderStoryboardFrame(options: {
   const localTime = Math.max(0, t - activeTiming.startSec);
   const localProgress = localTime / Math.max(0.1, activeTiming.durationSec);
 
-  const fx = options.fx ?? {};
+  // Saved studio layers apply everywhere (watch page, player, export); live editor props win.
+  const fx: SceneFxOptions = { ...(storyboard.studio?.layers as SceneFxOptions), ...options.fx };
+  const pack = resolveStylePack(storyboard);
   const atmosphere = resolveAtmosphere(storyboard, fx.atmosphere);
-  const theme = resolveEffectiveTheme(storyboard, atmosphere, fx.palettePreset ?? 'auto');
+  const baseTheme = resolveEffectiveTheme(storyboard, atmosphere, fx.palettePreset ?? 'auto');
+  const theme =
+    pack === 'cel-boil'
+      ? { ...baseTheme, bg: '#F1E4CC', surface: '#FFF8E8', text: '#2B1E17', muted: '#5C4A3E', isDark: false }
+      : baseTheme;
   const fxFactor = intensityFactor(fx.intensity ?? 'cinematic');
   const showParticles = fx.particles !== false;
   const compassP = { ...DEFAULT_COMPASS_PROPS, color: theme.accent, ...fx.compass };
   const showCompass =
-    fx.compassOverlay !== false && compassP.visible && atmosphere === 'night-sea';
+    fx.compassOverlay !== false && compassP.visible && atmosphere === 'night-sea' && pack === 'none';
 
-  drawBackdrop(ctx, w, h, theme, t, activeTiming.scene, atmosphere, fxFactor, showParticles, fx);
+  const picture = scratch('picture', w, h);
+  const pctx = picture.ctx;
+  const content = (timing: SceneTiming, time: number) =>
+    drawSceneContent(pctx, w, h, theme, storyboard, timing.scene, time, timing.durationSec, t, images, atmosphere, showCompass, compassP, fx.titleText);
 
-  const transDur = 0.5;
-  if (activeTiming.index > 0 && localTime < transDur && activeTiming.scene.transition !== 'cut') {
-    const prev = timings[activeTiming.index - 1];
-    const tp = easeInOutCubic(localTime / transDur);
-
-    ctx.save();
-    ctx.globalAlpha = 1 - tp;
-    drawSceneContent(ctx, w, h, theme, storyboard, prev.scene, prev.durationSec - 0.05, prev.durationSec, t, images, atmosphere, showCompass, compassP, fx.titleText);
-    ctx.restore();
-
-    ctx.save();
-    if (activeTiming.scene.transition === 'slide-left') ctx.translate((1 - tp) * w * 0.14, 0);
-    else if (activeTiming.scene.transition === 'wipe-up') ctx.translate(0, (1 - tp) * h * 0.08);
-    ctx.globalAlpha = tp;
-    drawSceneContent(ctx, w, h, theme, storyboard, activeTiming.scene, localTime, activeTiming.durationSec, t, images, atmosphere, showCompass, compassP, fx.titleText);
-    ctx.restore();
+  if (pack === 'arena-fps') {
+    drawArenaScene(pctx, w, h, activeTiming.scene, activeTiming.index, timings.length, localTime, `${storyboard.projectTitle} ${storyboard.summary}`);
   } else {
-    drawSceneContent(ctx, w, h, theme, storyboard, activeTiming.scene, localTime, activeTiming.durationSec, t, images, atmosphere, showCompass, compassP, fx.titleText);
+    if (!drawPackBackdrop(pctx, pack, w, h, localTime)) {
+      drawBackdrop(pctx, w, h, theme, t, activeTiming.scene, atmosphere, fxFactor, showParticles, fx);
+    }
+    const transDur = 0.5;
+    if (activeTiming.index > 0 && localTime < transDur && activeTiming.scene.transition !== 'cut') {
+      const prev = timings[activeTiming.index - 1];
+      const tp = easeInOutCubic(localTime / transDur);
+
+      pctx.save();
+      pctx.globalAlpha = 1 - tp;
+      content(prev, prev.durationSec - 0.05);
+      pctx.restore();
+
+      pctx.save();
+      if (activeTiming.scene.transition === 'slide-left') pctx.translate((1 - tp) * w * 0.14, 0);
+      else if (activeTiming.scene.transition === 'wipe-up') pctx.translate(0, (1 - tp) * h * 0.08);
+      pctx.globalAlpha = tp;
+      content(activeTiming, localTime);
+      pctx.restore();
+    } else {
+      content(activeTiming, localTime);
+    }
   }
 
+  const look = resolveFx(storyboard, activeTiming.scene.id);
+
   if (options.customOverlay) {
+    pctx.save();
+    pctx.globalCompositeOperation = look.blend;
     try {
-      options.customOverlay(ctx, {
+      options.customOverlay(pctx, {
         width: w,
         height: h,
         timeSec: t,
@@ -2292,13 +2347,37 @@ export function renderStoryboardFrame(options: {
     } catch {
       // swallow runtime overlay errors so editor stays responsive
     }
+    pctx.restore();
   }
 
-  drawVignetteAndGrain(ctx, w, h, t, fx.vignette !== false, fx.grain !== false, fxFactor, theme.isDark);
-  drawFilmGateChrome(ctx, w, h, theme, storyboard, timings, t, activeTiming.scene, activeTiming.index);
+  const recipe = storyboard.studio?.recipes?.[activeTiming.scene.id];
+  const shot = recipe
+    ? shotTransform(recipe, localTime, activeTiming.durationSec, look.easing)
+    : { scale: 1, x: 0, y: 0, rotate: 0, blur: 0, trail: 0 };
+  composite(ctx, picture.canvas, look, shot, t, localTime, activeTiming.durationSec);
+  if (pack === 'pixel-world') pixelate(ctx, w, h);
+
+  drawVignetteAndGrain(ctx, w, h, t, pack === 'none' && fx.vignette !== false, pack === 'none' && fx.grain !== false, fxFactor, theme.isDark);
+  if (pack !== 'arena-fps') {
+    drawFilmGateChrome(ctx, w, h, theme, storyboard, timings, t, activeTiming.scene, activeTiming.index);
+  }
+  drawLetterbox(ctx, w, h, look.letterbox);
 
   if (options.showSubtitles !== false) {
-    drawSubtitles(ctx, w, h, theme, activeTiming.scene, localProgress);
+    const words = storyboard.studio?.words?.[activeTiming.scene.id];
+    // Stored timings only apply while the narration text is unchanged.
+    const current = words && words.map((x) => x.w).join(' ') === activeTiming.scene.narration.trim().split(/\s+/).join(' ');
+    if (current && storyboard.studio?.karaoke !== false) {
+      drawKaraoke(ctx, w, h, words, localTime, {
+        activeColor: '#E9AD52',
+        textColor: '#F7FAFC',
+        pillColor: '#050D18',
+        borderColor: '#E9AD52',
+        ...fx.captions,
+      });
+    } else {
+      drawSubtitles(ctx, w, h, theme, activeTiming.scene, localProgress);
+    }
   }
 
   // Editor-only real-time component highlight (omitted automatically when exporting MP4!)

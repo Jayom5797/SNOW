@@ -507,27 +507,39 @@ export async function generateStoryboardWithGemini(
     }
   }
 
+  // The preferred model is often overloaded or out of free quota, so try the others in turn.
+  const models = [
+    ...new Set([
+      env.textModel,
+      ...(process.env.GEMINI_FALLBACK_MODELS || 'gemini-3.6-flash,gemini-3.5-flash-lite')
+        .split(',')
+        .map((m) => m.trim())
+        .filter(Boolean),
+    ]),
+  ];
   let jsonText = '';
-  try {
-    const resp = await ai.models.generateContent({
-      model: env.textModel,
-      contents,
-      config: {
-        responseMimeType: 'application/json',
-        responseJsonSchema: RESPONSE_JSON_SCHEMA,
-        abortSignal: AbortSignal.timeout(90_000),
-      },
-    });
-    jsonText = resp.text ?? '';
-  } catch (err) {
-    const { status, name } = err as { status?: number; name?: string };
-    const reason =
-      status === 429
-        ? 'quota'
-        : status === 503 || name === 'AbortError' || name === 'TimeoutError'
-          ? 'busy'
-          : null;
-    if (!reason) throw err;
+  let reason: 'quota' | 'busy' = 'busy';
+  for (const model of models) {
+    try {
+      const resp = await ai.models.generateContent({
+        model,
+        contents,
+        config: {
+          responseMimeType: 'application/json',
+          responseJsonSchema: RESPONSE_JSON_SCHEMA,
+          abortSignal: AbortSignal.timeout(60_000),
+        },
+      });
+      jsonText = resp.text ?? '';
+      if (jsonText) break;
+    } catch (err) {
+      const { status, name } = err as { status?: number; name?: string };
+      if (status === 429) reason = 'quota';
+      else if (status !== 503 && status !== 404 && name !== 'AbortError' && name !== 'TimeoutError') throw err;
+      console.error(`Storyboard model ${model} unavailable (${status ?? name}).`);
+    }
+  }
+  if (!jsonText) {
     const template = buildFallbackStoryboard(req, reason);
     if (plan) {
       template.selectedThemeReason = plan.reason;

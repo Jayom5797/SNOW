@@ -295,6 +295,17 @@ export default function ExportWatchPage() {
       <main className="mx-auto grid max-w-[1440px] gap-6 px-4 py-6 sm:px-6 lg:grid-cols-[minmax(0,1fr)_360px]">
         {/* Main YouTube-style Theater Column */}
         <section className="space-y-4">
+          {job.exportReport && (
+            <p className="font-mono-code text-xs text-[var(--fg-muted)]">
+              <span className={job.exportReport.status === 'pass' ? 'text-[var(--ok)]' : 'text-[var(--danger)]'}>
+                Export check: {job.exportReport.status.toUpperCase()}
+              </span>{' '}
+              · {job.exportReport.width}x{job.exportReport.height} · {job.exportReport.videoCodec}/{job.exportReport.audioCodec} ·{' '}
+              {job.exportReport.fps} fps · {job.exportReport.durationSec.toFixed(1)}s ·{' '}
+              {(job.exportReport.sizeBytes / 1048576).toFixed(1)} MB
+              {job.exportReport.problems.length > 0 && ` · ${job.exportReport.problems.join(', ')}`}
+            </p>
+          )}
           <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-black">
             {job.outputVideoUrl ? (
               <video

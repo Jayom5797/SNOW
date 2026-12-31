@@ -29,7 +29,11 @@ import {
   Volume2,
   VolumeX,
 } from 'lucide-react';
-import { AppHeader } from '@/components/layout/app-header';
+import { WorkspaceBar } from '@/components/layout/workspace-bar';
+import { ColorField } from '@/components/snow-studio/color-field';
+import { ContactSheet, FxPanel, QaPanel, Waveform } from '@/components/snow-studio/studio-panels';
+import { runQa } from '@/lib/studio/qa';
+import { LAYER_COLORS } from '@/lib/studio/settings';
 import { ThinkingOrb } from '@/components/ui/thinking-orb';
 import { generateRemotionReactExport, stripExportsForEval } from '@/lib/react-video-codegen';
 import {
@@ -224,7 +228,9 @@ export function CodeStudioClient() {
     origY: number;
   } | null>(null);
   const [soloScene, setSoloScene] = useState<boolean>(false);
-  const [inspectorTab, setInspectorTab] = useState<'props' | 'code' | 'ai'>('props');
+  const [inspectorTab, setInspectorTab] = useState<'props' | 'fx' | 'code' | 'ai'>('props');
+  const [showQa, setShowQa] = useState(false);
+  const [showSheet, setShowSheet] = useState(false);
   const [codeView, setCodeView] = useState<'overlay' | 'ship' | 'remotion'>('overlay');
 
   const [overlayCode, setOverlayCode] = useState('');
@@ -320,6 +326,15 @@ export function CodeStudioClient() {
       const job = (data.activeJob as StudioJob) || null;
       setActiveJob(job);
       setStoryboard(job?.storyboard ?? null);
+      const savedLayers = (job?.storyboard.studio?.layers || {}) as Record<string, object>;
+      setFx((prev) => {
+        const next = { ...prev } as Record<string, unknown>;
+        for (const [key, value] of Object.entries(savedLayers)) {
+          next[key] = value && typeof value === 'object' ? { ...(next[key] as object), ...value } : value;
+        }
+        return next as SceneFxOptions;
+      });
+      setLockedLayers((prev) => ({ ...prev, ...job?.storyboard.studio?.lockedLayers }));
       setHistoryStack([]);
       setSelectedSceneIdx(0);
       setSoloScene(false);
@@ -411,6 +426,7 @@ export function drawOverlay(ctx, state) {
     timings[timings.length - 1] ??
     null;
 
+  const qaResults = useMemo(() => (storyboard ? runQa(storyboard) : []), [storyboard]);
   const selectedScene = storyboard?.scenes[selectedSceneIdx] ?? null;
   const selectedTiming = timings[selectedSceneIdx] ?? null;
 
@@ -644,6 +660,21 @@ export function drawOverlay(ctx, state) {
     setActiveTime(ratio * totalDuration);
   };
 
+  /** Storyboard plus the live layer settings, so colors and locks survive reload and export. */
+  const withStudioLayers = (base: Storyboard): Storyboard => {
+    const layers: Record<string, unknown> = { ...base.studio?.layers };
+    for (const [key, value] of Object.entries(fx)) {
+      if (key === 'selectedLayer' || key === 'selectedLayerLocked') continue;
+      if (key === 'captions') continue;
+      if (value && typeof value === 'object') {
+        const { customDraw: _customDraw, ...rest } = value as Record<string, unknown>;
+        void _customDraw;
+        layers[key] = rest;
+      } else layers[key] = value;
+    }
+    return { ...base, studio: { ...base.studio, layers, lockedLayers } };
+  };
+
   const handleSave = async () => {
     if (!activeJob || !storyboard) return;
     setSaving(true);
@@ -671,7 +702,7 @@ export function drawOverlay(ctx, state) {
           action: 'save',
           jobId: activeJob.id,
           code: fullCode,
-          storyboard,
+          storyboard: withStudioLayers(storyboard),
         }),
       });
       if (res.ok) {
@@ -755,6 +786,8 @@ export function drawOverlay(ctx, state) {
     setExportMsg('Rendering Remotion-style timeline frames...');
 
     try {
+      // The server mixes audio from the saved storyboard, so save current edits first.
+      await handleSave();
       const total = Math.max(1, Math.round(totalDuration * fps));
       const off = document.createElement('canvas');
       off.width = canvasW;
@@ -827,7 +860,7 @@ export function drawOverlay(ctx, state) {
   if (loading) {
     return (
       <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-        <AppHeader />
+        <WorkspaceBar title="Snow Studio" />
         <div className="flex h-[75vh] flex-col items-center justify-center gap-3">
           <ThinkingOrb state="analyzing" size={50} />
           <p className="text-sm text-[var(--fg-muted)]">Booting Remotion-style Component Studio...</p>
@@ -839,7 +872,7 @@ export function drawOverlay(ctx, state) {
   if (!storyboard || !activeJob) {
     return (
       <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-        <AppHeader />
+        <WorkspaceBar title="Snow Studio" />
         <div className="mx-auto max-w-lg px-6 py-24 text-center">
           <Code2 className="mx-auto mb-3 h-10 w-10 text-[var(--accent)]" />
           <h1 className="font-display text-xl font-bold">No compositions yet</h1>
@@ -859,7 +892,7 @@ export function drawOverlay(ctx, state) {
 
   return (
     <div className="flex min-h-screen flex-col bg-[#090D13] text-[#EDF2F7]">
-      <AppHeader />
+      <WorkspaceBar title="Snow Studio" />
 
       {/* Top Studio Action Bar (Remotion Studio style) */}
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#1D2736] bg-[#0D131C] px-4 py-2">
@@ -932,6 +965,13 @@ export function drawOverlay(ctx, state) {
             }`}
           >
             {soloScene ? 'Solo Scene' : 'Full Video'}
+          </button>
+
+          <button type="button" onClick={() => setShowQa((v) => !v)} className="rounded-md border border-[#243245] bg-[#121A26] px-2.5 py-1.5 text-xs text-[#C7D6E6]">
+            Run QA
+          </button>
+          <button type="button" onClick={() => setShowSheet(true)} className="rounded-md border border-[#243245] bg-[#121A26] px-2.5 py-1.5 text-xs text-[#C7D6E6]">
+            Contact Sheet
           </button>
 
           <button
@@ -1471,10 +1511,11 @@ export function drawOverlay(ctx, state) {
 
         {/* RIGHT PANE: Remotion Props / Component Code / AI Inspector */}
         <aside className="flex flex-col border-t border-[#1D2736] bg-[#0B1018] lg:border-t-0 lg:border-l">
-          <div className="grid grid-cols-3 border-b border-[#1D2736] bg-[#0D131D] text-xs font-medium">
+          <div className="grid grid-cols-4 border-b border-[#1D2736] bg-[#0D131D] text-xs font-medium">
             {(
               [
                 ['props', 'Props', SlidersHorizontal],
+                ['fx', 'FX', Film],
                 ['code', 'Code', Code2],
                 ['ai', 'AI Edit', Sparkles],
               ] as const
@@ -1527,6 +1568,30 @@ export function drawOverlay(ctx, state) {
               disabled={inspectorTab === 'props' && isSelectedLayerLocked}
               className="space-y-3 disabled:opacity-55"
             >
+            {inspectorTab === 'fx' && selectedScene && (
+              <FxPanel storyboard={storyboard} sceneId={selectedScene.id} onChange={commitStoryboard} />
+            )}
+
+            {inspectorTab === 'props' && selectedLayer && LAYER_COLORS[selectedLayer] && (
+              <div className="mb-3 space-y-1.5 rounded-lg border border-[#1D2736] p-2">
+                <div className="text-[11px] font-semibold text-white">Colors</div>
+                {LAYER_COLORS[selectedLayer].colors.map((c) => {
+                  const prop = LAYER_COLORS[selectedLayer].prop as keyof SceneFxOptions;
+                  const current = (fx[prop] || {}) as Record<string, string | undefined>;
+                  return (
+                    <ColorField
+                      key={c.key}
+                      label={c.label}
+                      fallback={c.fallback}
+                      value={current[c.key] === c.fallback ? undefined : current[c.key] || undefined}
+                      disabled={isSelectedLayerLocked}
+                      onChange={(v) => setFx((p) => ({ ...p, [prop]: { ...(p[prop] as object), [c.key]: v ?? c.fallback } }))}
+                    />
+                  );
+                })}
+              </div>
+            )}
+
             {inspectorTab === 'props' && selectedLayer === 'ship' && (
               <div className="space-y-3 text-xs">
                 <div className="flex items-center justify-between">
@@ -2676,6 +2741,13 @@ export function drawOverlay(ctx, state) {
                       selected ? 'ring-1 ring-white/50' : ''
                     }`}
                   >
+                    {showQa && qaResults[idx]?.status !== 'pass' && (
+                      <span
+                        title={qaResults[idx]?.issues.map((x) => x.message).join(' ')}
+                        className="mr-1 h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: qaResults[idx]?.status === 'fail' ? '#F29B96' : '#E9AD52' }}
+                      />
+                    )}
                     <span className="truncate font-mono-code text-[10px] font-semibold text-white">
                       {idx + 1}. {t.scene.title} ({t.durationSec}s)
                     </span>
@@ -2692,9 +2764,7 @@ export function drawOverlay(ctx, state) {
             {/* Track 3: Audio Track */}
             <div className="flex h-6 w-full items-center rounded border border-[#243245] bg-[#0F1B24] px-2 font-mono-code text-[10px]">
               {activeJob.narrationAudioUrl ? (
-                <span className="text-[#5BC092]">
-                  ● Gemini TTS Narration ({activeJob.ttsVoice}) · synced
-                </span>
+                <Waveform url={activeJob.narrationAudioUrl} />
               ) : (
                 <span className="text-[#647A92]">No TTS audio attached</span>
               )}
@@ -2710,6 +2780,10 @@ export function drawOverlay(ctx, state) {
           </div>
         </div>
       </footer>
+      {showQa && (
+        <QaPanel storyboard={storyboard} onChange={commitStoryboard} onSelect={handleSelectClip} onClose={() => setShowQa(false)} />
+      )}
+      {showSheet && <ContactSheet storyboard={withStudioLayers(storyboard)} onClose={() => setShowSheet(false)} />}
       {/* Right-Click Context Menu */}
       {contextMenu && (
         <div

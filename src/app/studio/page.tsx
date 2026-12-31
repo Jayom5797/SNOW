@@ -8,7 +8,7 @@ import {
   Layers,
   SlidersHorizontal,
 } from 'lucide-react';
-import { AppHeader } from '@/components/layout/app-header';
+import { WorkspaceBar } from '@/components/layout/workspace-bar';
 import { AuthGate } from '@/components/layout/auth-gate';
 import { VideoStage } from '@/components/player/video-stage';
 import { PipelineDiagram } from '@/components/studio/pipeline-diagram';
@@ -169,7 +169,7 @@ export default function StudioPage() {
       description="Create Studio and AI generation are available after login. Try the public Sample Editor or browse the Gallery anytime."
     >
       <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-      <AppHeader />
+      <WorkspaceBar title="Create Studio" />
 
       <main className="mx-auto max-w-[1440px] px-4 py-6 sm:px-6 sm:py-8">
         {/* Intro bar */}

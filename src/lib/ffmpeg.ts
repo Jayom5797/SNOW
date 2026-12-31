@@ -55,6 +55,8 @@ export async function encodeFramesToMp4(options: {
     args.push('-f', 'lavfi', '-i', 'anullsrc=channel_layout=stereo:sample_rate=44100');
   }
 
+  if (hasAudio) args.push('-af', 'loudnorm=I=-15:TP=-1.5:LRA=11', '-ar', '44100');
+
   args.push(
     '-c:v',
     'libx264',

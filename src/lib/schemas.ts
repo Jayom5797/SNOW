@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { StudioSchema } from './studio/settings';
 
 export const VideoTypeSchema = z.enum([
   'auto',
@@ -122,6 +123,7 @@ export const StoryboardSchema = z.object({
   aspectRatio: AspectRatioSchema,
   palette: PaletteSchema,
   scenes: z.array(SceneSchema).min(2).max(9),
+  studio: StudioSchema.optional(),
 });
 
 export type Storyboard = z.infer<typeof StoryboardSchema>;
@@ -170,6 +172,19 @@ export interface JobComment {
   createdAt: string;
 }
 
+export interface ExportReport {
+  status: 'pass' | 'warn';
+  problems: string[];
+  width: number;
+  height: number;
+  videoCodec: string;
+  audioCodec: string;
+  fps: number;
+  durationSec: number;
+  audioDurationSec: number;
+  sizeBytes: number;
+}
+
 export interface StudioJob {
   id: string;
   createdAt: string;
@@ -198,5 +213,5 @@ export interface StudioJob {
   views?: number;
   likes?: number;
   comments?: JobComment[];
-  fxConfig?: Record<string, unknown>;
+  exportReport?: ExportReport;
 }
