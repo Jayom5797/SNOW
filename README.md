@@ -3,7 +3,6 @@
 **SNOW** turns prompts, code, and uploaded resources into editable **30s to 90s** narrated videos with live component editing, timelines, a public gallery, and MP4 export.
 
 - **Production:** https://snow.amplify.app
-- **Preview (`utsav` branch):** https://preview-z73y--snow.amplify.app
 - **Repository:** https://github.com/Utsav-Singh-35/SNOW
 - **Legacy v1 Snapshot Tag:** `legacy-snow-v1` (original pre-Studio commit `0f680cd`)
 
@@ -28,7 +27,7 @@ Publish the skills to a bucket with `node scripts/build-skill-index.mjs` then `n
 
 | AWS Service | What SNOW Uses It For | Status |
 | --- | --- | --- |
-| **AWS Amplify (Gen 3)** | Hosts the Next.js 16 app + API routes, provides managed sign-in, PostgreSQL database (23 preserved migrations), and Data API | **Active** (`snow.amplify.app` + `preview-z73y--snow.amplify.app`) |
+| **AWS Amplify (Gen 3)** | Hosts the Next.js 16 app + API routes, provides managed sign-in, PostgreSQL database (23 preserved migrations), and Data API | **Active** (`snow.amplify.app` and a preview environment) |
 | **Amazon S3** | Skills catalog, accounts, storyboards, TSX code, audio WAVs, exported MP4s, and uploaded resources (`snow-studio/` prefix isolation) | **Active** (`snow_production_data` / `snow_preview_data`) |
 | **Amazon SES v2** | Sends 6-digit email verification OTP codes on signup/login (graceful sandbox fallback while unverified) | **Configured** (`us-east-1`) |
 | **Amazon Polly** | Optional neural AI narration voices (`TTS_PROVIDER=polly`) | Adapter ready (`src/lib/ai-providers.ts`) |
@@ -57,7 +56,7 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for the full architecture diagram and u
 
 All development follows a two-stage pipeline:
 
-1. **Commit & push to `utsav`** → runs `npm ci`, `npx tsc --noEmit`, `npm run build`, and deploys **`preview`** (`https://preview-z73y--snow.amplify.app`).
+1. **Commit & push to `utsav`** → runs `npm ci`, `npx tsc --noEmit`, `npm run build`, and deploys **`preview`**.
 2. **Verify `preview`**, then **merge `utsav` → `main`** (PR runs build & typecheck checks first!) → deploys **`production`** (`https://snow.amplify.app`).
 
 Workflow file: [`.github/workflows/deploy-amplify.yml`](./.github/workflows/deploy-amplify.yml) (uses GitHub OIDC `id-token: write` with secret `AWS_DEPLOY_ROLE_ARN` = `arn:aws:iam::025066242516:role/SnowGithubDeploy`).

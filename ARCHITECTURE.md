@@ -8,7 +8,7 @@ This document aligns **Snow Studio** with the **SNOW** AWS architecture. Generat
 
 | Service | What SNOW / Snow Studio Uses It For | Current State in `snow-studio` |
 | --- | --- | --- |
-| **AWS Amplify (Gen 3)** | Hosts the Next.js site and API routes; provides sign-in, PostgreSQL database, and Data API | **Live (`preview`)** — hosting + API deployed at `https://preview-ijrh--snow-studio.amplify.app` (`vxgcphf2e4`). Ready to enable `backend` (Postgres + Auth + Data API). |
+| **AWS Amplify (Gen 3)** | Hosts the Next.js site and API routes; provides sign-in, PostgreSQL database, and Data API | **Live** — hosting and API deployed. Ready to enable `backend` (Postgres + Auth + Data API). |
 | **Amazon S3** | Imported code, pictures, recordings, exported videos, job JSONs, skills catalog, and accounts | **Live** — `snow-studio-storage-025066242516-us-east-1` (Block Public Access ON, SSE-S3 `AES256`, HTTPS-only policy, connected via `snow_storage`). |
 | **AWS Lambda** | Background `Worker` (imports, jobs, clean-up), `Exporter` (FFmpeg MP4), and `SceneChecker` (sandboxed QA) | **Scaffolded in CDK** (`infra/lib/snow-studio-worker-stack.ts`, isolated from existing `SnowWorker*` stacks). |
 | **Amazon Bedrock** | Step 1 of generation: Nova 2 Lite selects skills and plans | **Enabled** where the `snow_nova` integration is connected. Billed per use. CDK worker stacks still have no Bedrock permissions. |
