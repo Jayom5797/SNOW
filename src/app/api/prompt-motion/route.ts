@@ -92,7 +92,9 @@ export async function GET(req: NextRequest) {
   const tag = (sp.get('tag') || '').trim().toLowerCase();
   const limit = Math.min(120, Math.max(12, Number(sp.get('limit')) || 48));
 
-  const [all, extra] = await Promise.all([loadRefs(), loadImported()]);
+  const [refs, extra] = await Promise.all([loadRefs(), loadImported()]);
+  // Only entries with a prompt are listed. Without an imported manifest, show everything.
+  const all = Object.keys(extra).length ? refs.filter((r) => extra[r.slug]?.prompts.length) : refs;
   const tagCounts = new Map<string, number>();
   for (const item of all) {
     for (const t of item.contentTags || []) {

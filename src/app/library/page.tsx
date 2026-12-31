@@ -32,7 +32,7 @@ export default function LibraryPage() {
   const [production, setProduction] = useState<SnowProductionEntry[]>([]);
   const [refs, setRefs] = useState<PromptMotionRef[]>([]);
   const [refTags, setRefTags] = useState<string[]>([]);
-  const [refTotal, setRefTotal] = useState(250);
+  const [refTotal, setRefTotal] = useState(245);
   const [hoveredSlug, setHoveredSlug] = useState<string | null>(null);
   const [counts, setCounts] = useState({ styleCount: 266, productionCount: 295 });
   const [loading, setLoading] = useState(true);
