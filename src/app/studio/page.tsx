@@ -7,7 +7,7 @@ import { AuthGate } from '@/components/layout/auth-gate';
 import { WorkspaceBar } from '@/components/layout/workspace-bar';
 import { ColorField } from '@/components/snow-studio/color-field';
 import type { Suggestion } from '@/lib/brief';
-import { requestSceneDesign } from '@/lib/design-client';
+import { designVideo } from '@/lib/design-client';
 import { generationLabel } from '@/lib/generation-label';
 import type { ResourceItem, StudioJob, StudioPalette } from '@/lib/schemas';
 
@@ -61,6 +61,32 @@ async function videoFrames(file: File, count = 6): Promise<File[]> {
   } finally {
     URL.revokeObjectURL(video.src);
   }
+}
+
+/** An attached file with a thumbnail for images and video. */
+function FileChip({ file, onRemove }: { file: File; onRemove: () => void }) {
+  const [url, setUrl] = useState('');
+  useEffect(() => {
+    if (!/^(image|video)\//.test(file.type)) return;
+    const next = URL.createObjectURL(file);
+    setUrl(next);
+    return () => URL.revokeObjectURL(next);
+  }, [file]);
+  return (
+    <li className="w-32 overflow-hidden rounded-lg border border-[var(--border)]">
+      {url && file.type.startsWith('image/') && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={url} alt={file.name} className="h-20 w-full object-cover" />
+      )}
+      {url && file.type.startsWith('video/') && <video src={url} muted className="h-20 w-full object-cover" />}
+      <div className="flex items-center justify-between gap-1 px-2 py-1">
+        <span className="truncate" title={file.name}>{file.name}</span>
+        <button type="button" aria-label={`Remove ${file.name}`} onClick={onRemove}>
+          <X className="h-3 w-3" />
+        </button>
+      </div>
+    </li>
+  );
 }
 
 export default function CreatePage() {
@@ -147,18 +173,15 @@ export default function CreatePage() {
       if (planned.notice) say(planned.notice);
 
       const scenes = job.storyboard.scenes;
-      for (const [i, scene] of scenes.entries()) {
-        setBusy(`Designing scene ${i + 1} of ${scenes.length}...`);
-        try {
-          let used = '';
-          const components = await requestSceneDesign(job.id, job.storyboard, scene.id, undefined, (info) => (used = generationLabel(info)));
-          const studio = job.storyboard.studio ?? {};
-          job = { ...job, storyboard: { ...job.storyboard, studio: { ...studio, art: { ...studio.art, [scene.id]: { components } } } } };
-          say(`Scene ${i + 1}: ${used}`);
-        } catch (err) {
-          say(`Scene ${i + 1}: ${err instanceof Error ? err.message : 'failed'} (standard layout used)`);
-        }
-      }
+      setBusy(`Designing ${scenes.length} scenes...`);
+      const { art, missing } = await designVideo(job.id, job.storyboard, scenes.map((s) => s.id), undefined, say);
+      if (missing) say('You can redesign those scenes in the editor.');
+      const saved = await api<{ job: StudioJob }>(
+        `/api/jobs/${job.id}`,
+        { storyboard: { ...job.storyboard, studio: { ...job.storyboard.studio, art } } },
+        'PATCH'
+      );
+      job = saved.job;
       if (voiceover) {
         setBusy('Recording the voiceover...');
         try {
@@ -200,32 +223,30 @@ export default function CreatePage() {
                 GitHub links (optional)
                 <input className={`${field} mt-1 font-normal`} value={links} onChange={(e) => setLinks(e.target.value)} placeholder="https://github.com/owner/repo" />
               </label>
-              <label className="block text-sm font-semibold">
-                Reference images, video or files (optional)
-                <input
-                  type="file"
-                  multiple
-                  accept="image/*,video/*,.pdf,.md,.txt,.json,.ts,.js,.py"
-                  className={`${field} mt-1 font-normal`}
-                  onChange={(e) => {
-                    setFiles((prev) => [...prev, ...Array.from(e.target.files ?? [])].slice(0, 6));
-                    e.target.value = '';
-                  }}
-                />
-              </label>
+              <div>
+                <span className="block text-sm font-semibold">Reference images, video or files (optional)</span>
+                <label className={`${secondary} mt-1 inline-block cursor-pointer`}>
+                  Add files
+                  <input
+                    type="file"
+                    multiple
+                    accept="image/*,video/*,.pdf,.md,.txt,.json,.ts,.js,.py"
+                    className="sr-only"
+                    onChange={(e) => {
+                      setFiles((prev) => [...prev, ...Array.from(e.target.files ?? [])].slice(0, 6));
+                      e.target.value = '';
+                    }}
+                  />
+                </label>
+              </div>
               {files.length > 0 && (
-                <ul className="flex flex-wrap gap-2 text-xs">
+                <ul aria-label="Attached files" className="flex flex-wrap gap-2 text-xs">
                   {files.map((f, i) => (
-                    <li key={`${f.name}-${i}`} className="flex items-center gap-1 rounded-md border border-[var(--border)] px-2 py-1">
-                      {f.name}
-                      <button type="button" aria-label={`Remove ${f.name}`} onClick={() => setFiles(files.filter((_, n) => n !== i))}>
-                        <X className="h-3 w-3" />
-                      </button>
-                    </li>
+                    <FileChip key={`${f.name}-${f.size}-${i}`} file={f} onRemove={() => setFiles(files.filter((_, n) => n !== i))} />
                   ))}
                 </ul>
               )}
-              <p className="text-xs text-[var(--fg-muted)]">A reference video is sampled into still frames in your browser. Its sound is not analyzed.</p>
+              <p className="text-xs text-[var(--fg-muted)]">Images guide the colors and style; they are not placed in the video. A reference video is sampled into still frames in your browser. Its sound is not analyzed.</p>
               <div className="flex flex-wrap items-center gap-3 text-sm">
                 <label>
                   Length{' '}

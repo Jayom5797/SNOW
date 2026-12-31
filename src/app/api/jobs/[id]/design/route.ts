@@ -26,6 +26,7 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     if (only && !before.some((c) => c.name === only)) return { error: 'That component is not in this scene. Save the video first.' };
     const { components, model, modelIndex, keyNumber } = await withVideoKey(job.keyNumber, () => designScene({
       only: only || undefined,
+      attempt: Number(body.attempt) || 0,
       storyboard: job.storyboard,
       sceneIndex,
       prompt: job.prompt,
@@ -33,17 +34,21 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
       current: before,
     }));
 
+    // One component: replace just its code. Whole scene: keep adjustments on names that remain.
+    const merge = (saved: typeof before) =>
+      only
+        ? saved.map((c) => (c.name === only ? { ...c, code: components[0].code } : c))
+        : components.map((c) => {
+            const old = saved.find((o) => o.name === c.name);
+            return old ? { ...old, code: c.code } : c;
+          });
+    // A whole video saves once at the end, so parallel requests do not overwrite each other.
+    if (body.save === false) return { sceneId: scene.id, components: merge(before), model, modelIndex, keyNumber };
+
     // Re-read so a slow generation does not overwrite changes made meanwhile.
     const latest = (await getJobAsync(id)) ?? job;
     const studio = latest.storyboard.studio ?? {};
-    const saved = studio.art?.[scene.id]?.components ?? [];
-    // One component: replace just its code. Whole scene: keep adjustments on names that remain.
-    const merged = only
-      ? saved.map((c) => (c.name === only ? { ...c, code: components[0].code } : c))
-      : components.map((c) => {
-          const old = saved.find((o) => o.name === c.name);
-          return old ? { ...old, code: c.code } : c;
-        });
+    const merged = merge(studio.art?.[scene.id]?.components ?? []);
     await saveJobAsync({
       ...latest,
       outputVideoUrl: undefined,

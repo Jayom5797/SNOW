@@ -15,6 +15,7 @@
 }
 
 :root {
+  color-scheme: light;
   /* Legacy SNOW exact palette tokens */
   --font-inter-tight: "Inter Tight";
   --color-ink: #151413;
@@ -54,6 +55,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   /* Matched directly to legacy SNOW warm obsidian + flame cyan */
   --bg: #10100f;
   --surface: #1c1b19;

@@ -34,7 +34,7 @@ import { ColorField } from '@/components/snow-studio/color-field';
 import { ContactSheet, FxPanel, QaPanel, Waveform } from '@/components/snow-studio/studio-panels';
 import { runQa } from '@/lib/studio/qa';
 import { SceneLayers } from '@/components/snow-studio/scene-layers';
-import { requestSceneDesign } from '@/lib/design-client';
+import { designVideo, requestSceneDesign } from '@/lib/design-client';
 import { generationLabel } from '@/lib/generation-label';
 import { compileDraw } from '@/lib/studio/sandbox';
 import { ComponentInspector } from '@/components/snow-studio/component-inspector';
@@ -767,19 +767,38 @@ export function drawOverlay(ctx, state) {
       // The server designs from the saved storyboard.
       await handleSave();
       const used: string[] = [];
-      for (const [n, sceneId] of sceneIds.entries()) {
-        setDesigning(`Designing scene ${n + 1} of ${sceneIds.length}...${used.length ? ` (last: ${used[used.length - 1]})` : ''}`);
-        const components = await requestSceneDesign(activeJob.id, storyboard, sceneId, instruction, (info) =>
+      let art: Awaited<ReturnType<typeof designVideo>>['art'] = {};
+      let missing = 0;
+      if (sceneIds.length === 1) {
+        setDesigning('Designing this scene...');
+        const components = await requestSceneDesign(activeJob.id, storyboard, sceneIds[0], instruction, (info) =>
           used.push(generationLabel(info))
         );
-        commitStoryboard((prev) => ({
-          ...prev,
-          studio: { ...prev.studio, art: { ...prev.studio?.art, [sceneId]: { components } } },
+        art = { [sceneIds[0]]: { components } };
+      } else {
+        setDesigning(`Designing ${sceneIds.length} scenes...`);
+        ({ art, missing } = await designVideo(activeJob.id, storyboard, sceneIds, instruction, (line) => {
+          used.push(line);
+          setDesigning(line);
         }));
+      }
+      const next = { ...storyboard, studio: { ...storyboard.studio, art: { ...storyboard.studio?.art, ...art } } };
+      commitStoryboard((prev) => ({ ...prev, studio: { ...prev.studio, art: { ...prev.studio?.art, ...art } } }));
+      if (sceneIds.length > 1) {
+        const res = await fetch(`/api/jobs/${activeJob.id}`, {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ storyboard: withStudioLayers(next) }),
+        });
+        if (!res.ok) throw new Error('The new designs could not be saved. Press Save to try again.');
       }
       setArtDraft(null);
       setAiPrompt('');
-      setAiMsg(`AI rewrote ${sceneIds.length === 1 ? 'this scene' : `${sceneIds.length} scenes`}: ${used.join(' | ')}`);
+      setAiMsg(
+        missing
+          ? `${missing} scene(s) could not be redrawn and were left as they were.`
+          : `AI rewrote ${sceneIds.length === 1 ? 'this scene' : `${sceneIds.length} scenes`}: ${used.join(' | ')}`
+      );
     } catch (err) {
       setCodeError(err instanceof Error ? err.message : 'Scene design failed.');
     } finally {

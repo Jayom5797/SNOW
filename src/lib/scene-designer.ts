@@ -2,7 +2,7 @@
 import { BedrockRuntimeClient, ConverseCommand } from '@aws-sdk/client-bedrock-runtime';
 import { getEnv } from './env';
 import { AllKeysSpentError, withGemini } from './gemini-keys';
-import { textModels } from './gemini-limits';
+import { designModels, requestTimeoutMs, thinkingLevelFor } from './gemini-limits';
 import type { Storyboard } from './schemas';
 import { loadSnowGuide } from './snow-catalog';
 import { compileDraw } from './studio/sandbox';
@@ -71,7 +71,7 @@ async function askGemini(model: string, prompt: string, timeout: number, onKey: 
         config: {
           responseMimeType: 'application/json',
           // Long reasoning does not fit the request limit.
-          thinkingConfig: { thinkingLevel: 'LOW' as never },
+          thinkingConfig: { thinkingLevel: thinkingLevelFor(model) as never },
           abortSignal: AbortSignal.timeout(timeout),
         },
       }),
@@ -102,10 +102,12 @@ export async function designScene(options: {
   current?: ArtComponent[];
   /** Rewrite only this component. */
   only?: string;
+  /** Which model to use. One model per request, so each gets the whole time limit. */
+  attempt?: number;
 }): Promise<{ components: ArtComponent[]; model: string; modelIndex: number; keyNumber: number }> {
   const { storyboard, sceneIndex, instruction, current, only } = options;
   const scene = storyboard.scenes[sceneIndex];
-  const deadline = Date.now() + 52_000;
+  const TIMEOUT = requestTimeoutMs();
 
   const guides = (
     await Promise.all(
@@ -138,38 +140,27 @@ ${instruction ? `\nUSER EDIT REQUEST (most important):\n${instruction.slice(0, 1
 
   const env = getEnv();
   let keyNumber = 0;
-  const attempts: Array<{ name: string; run: (p: string, ms: number) => Promise<string>; max: number }> = [];
-  const models = env.hasApiKey ? textModels(env.textModel) : [];
-  const limits = [40_000, 30_000, 25_000];
-  for (const [i, model] of models.entries()) {
-    attempts.push({ name: model, max: limits[i] ?? 25_000, run: (p, ms) => askGemini(model, p, ms, (n) => (keyNumber = n)) });
-  }
+  const models = env.hasApiKey ? designModels() : [];
   const nova = process.env.BEDROCK_MODEL_ID?.trim();
-  if (nova) attempts.push({ name: nova, max: 30_000, run: (p, ms) => askBedrock(nova, p, ms) });
-  if (!attempts.length) throw new Error('No AI model is configured.');
+  const all = [...models, ...(nova ? [nova] : [])];
+  if (!all.length) throw new Error('No AI model is configured.');
+  const index = Math.min(Math.max(0, options.attempt ?? 0), all.length - 1);
+  const model = all[index];
 
-  let lastProblem = 'the models did not answer';
-  let feedback = '';
-  const spent: AllKeysSpentError[] = [];
-  for (const [i, attempt] of attempts.entries()) {
-    const remaining = deadline - Date.now();
-    if (remaining < 8_000) break;
-    // Keep time back so the last model still gets a turn.
-    const reserve = i < attempts.length - 1 ? 18_000 : 0;
-    try {
-      const raw = await attempt.run(request + feedback, Math.min(attempt.max, Math.max(10_000, remaining - reserve)));
-      const components = parseComponents(raw);
-      validate(components);
-      if (only && components.length !== 1) throw new DesignError(`Return exactly one component named ${only}.`);
-      // Models are numbered M0, M1, ...; only Gemini calls use a numbered key.
-      return { components, model: attempt.name, modelIndex: i, keyNumber: i < models.length ? keyNumber : 0 };
-    } catch (err) {
-      if (err instanceof AllKeysSpentError) spent.push(err);
-      lastProblem = err instanceof Error ? err.message.slice(0, 200) : 'failed';
-      if (err instanceof DesignError) feedback = `\n\nA previous attempt was rejected: ${lastProblem}. Fix that.`;
-      console.error(`Scene design with ${attempt.name} failed: ${lastProblem}`);
-    }
+  try {
+    const raw =
+      index < models.length
+        ? await askGemini(model, request, TIMEOUT, (n) => (keyNumber = n))
+        : await askBedrock(model, request, TIMEOUT);
+    const components = parseComponents(raw);
+    validate(components);
+    if (only && components.length !== 1) throw new DesignError(`Return exactly one component named ${only}.`);
+    // Models are numbered M0, M1, ...; only Gemini calls use a numbered key.
+    return { components, model, modelIndex: index, keyNumber: index < models.length ? keyNumber : 0 };
+  } catch (err) {
+    const problem = err instanceof Error ? err.message.slice(0, 200) : 'failed';
+    console.error(`Scene design with ${model} failed: ${problem}`);
+    if (err instanceof AllKeysSpentError && index === all.length - 1) throw err;
+    throw new Error(`${model} could not design this scene (${problem}).`);
   }
-  if (spent.length && spent.length === models.length) throw spent[0];
-  throw new Error(`Could not design this scene (${lastProblem}). Try again.`);
 }

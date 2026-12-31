@@ -14,7 +14,7 @@ import {
   StoryboardSchema,
 } from './schemas';
 import { AllKeysSpentError, withGemini } from './gemini-keys';
-import { textModels } from './gemini-limits';
+import { designModels, requestTimeoutMs, thinkingLevelFor } from './gemini-limits';
 import { loadPlanGuides, planSkillsWithNova } from './skill-planner';
 import { safeId } from './utils';
 
@@ -452,7 +452,6 @@ function buildFallbackStoryboard(
   };
 }
 
-const PLANNING_BUDGET_MS = 45_000;
 
 export interface Generator {
   model: string;
@@ -460,13 +459,39 @@ export interface Generator {
   keyNumber: number;
 }
 
+function applyApproved(template: Storyboard, req: PlanRequest): Storyboard {
+  const approved = req.direction;
+  if (!approved) return template;
+  const outline = approved.outline.length >= 2 ? approved.outline : null;
+  const scenes = outline
+    ? rescaleSceneDurations(
+        outline.map((o, i) => ({
+          id: safeId('scene'),
+          index: i,
+          title: o.title,
+          kicker: `${String(i + 1).padStart(2, '0')} / ${i === 0 ? 'INTRO' : i === outline.length - 1 ? 'FINALE' : 'BEAT'}`,
+          durationSec: 8,
+          layout: i === 0 ? 'title-card' : i === outline.length - 1 ? 'closing-cta' : 'key-points',
+          headline: o.title,
+          subline: o.idea.slice(0, 90),
+          narration: o.idea || o.title,
+          cameraMove: (['push-in', 'pan-right', 'zoom-out', 'pan-left'] as const)[i % 4],
+          transition: (['crossfade', 'slide-left', 'wipe-up', 'iris'] as const)[i % 4],
+          visualPrompt: o.idea,
+          snowCueAction: 'Reveal in reading order.',
+        })),
+        req.durationSec
+      )
+    : template.scenes;
+  return { ...template, scenes, palette: approved.palette, projectTitle: approved.title || template.projectTitle };
+}
+
 export async function generateStoryboardWithGemini(
   request: PlanRequest
 ): Promise<{ storyboard: Storyboard; usedFallbackPlanner: boolean; notice?: string; generator?: Generator }> {
   const env = getEnv();
 
-  // The function limit is 60s, so planning works to a fixed deadline.
-  const deadline = Date.now() + PLANNING_BUDGET_MS;
+  const deadline = Date.now() + requestTimeoutMs();
 
   // Step 1: Nova picks the skills. Its style then drives the palette and the prompt.
   const approved = request.direction;
@@ -531,16 +556,16 @@ export async function generateStoryboardWithGemini(
   }
 
   // The preferred model is often overloaded or out of free quota, so try the others in turn.
-  const models = textModels(env.textModel);
+  const models = designModels();
   let jsonText = '';
   let reason: 'quota' | 'busy' = 'busy';
   let generator: Generator | undefined;
   const spent: AllKeysSpentError[] = [];
   for (const [i, model] of models.entries()) {
-    // Share what is left so that later models still get a turn.
+    // One request gets all the time. Another model is asked only if this one refuses quickly.
     const remaining = deadline - Date.now();
-    if (remaining < 4_000) break;
-    const timeout = Math.min(remaining, Math.max(12_000, remaining - 12_000 * (models.length - 1 - i)));
+    if (remaining < 15_000) break;
+    const timeout = remaining;
     try {
       let keyNumber = 0;
       const resp = await withGemini(
@@ -552,11 +577,12 @@ export async function generateStoryboardWithGemini(
             config: {
               responseMimeType: 'application/json',
               responseJsonSchema: RESPONSE_JSON_SCHEMA,
+              thinkingConfig: { thinkingLevel: thinkingLevelFor(model) as never },
               abortSignal: AbortSignal.timeout(timeout),
             },
           }),
         undefined,
-        { retries: 1, deadline: Date.now() + timeout, onKey: (n) => (keyNumber = n) }
+        { retries: 0, onKey: (n) => (keyNumber = n) }
       );
       jsonText = resp.text ?? '';
       if (jsonText) {
@@ -576,7 +602,7 @@ export async function generateStoryboardWithGemini(
     throw spent.reduce((a, b) => (a.earliest < b.earliest ? a : b));
   }
   if (!jsonText) {
-    const template = buildFallbackStoryboard(req, reason);
+    const template = applyApproved(buildFallbackStoryboard(req, reason), req);
     if (plan) {
       template.selectedThemeReason = plan.reason;
       if (plan.productionIds.length) template.selectedProductionSkillIds = plan.productionIds;
