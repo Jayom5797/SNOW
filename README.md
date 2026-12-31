@@ -22,7 +22,9 @@
 
 ## AWS Services Used
 
-Generation currently uses **Google AI Studio Free Tier (`gemini-3.8-flash` + `gemini-3.8-flash-tts`)** with **Amazon Bedrock intentionally disabled (`BEDROCK_ENABLED=false`)**.
+Generation is two steps: **Amazon Nova 2 Lite (Bedrock)** picks the skills and drafts a plan from `skill-index.json`, then **Gemini** writes the storyboard from the selected skill guides. Without `BEDROCK_MODEL_ID`, skills are matched by keywords.
+
+Publish the skills to a bucket with `node scripts/build-skill-index.mjs` then `node scripts/upload-skills.mjs` (needs `BUCKET_NAME`, `S3_PREFIX` and AWS credentials).
 
 | AWS Service | What SNOW Uses It For | Status |
 | --- | --- | --- |
@@ -40,7 +42,7 @@ Generation currently uses **Google AI Studio Free Tier (`gemini-3.8-flash` + `ge
 | **AWS Budgets** | Monthly spending alert (`snow-monthly-50-usd`, \$50/mo limit, excluding Kiro) | **Active** |
 | **AWS IAM (OIDC)** | Least-privilege execution roles + keyless GitHub Actions OIDC deploy role (`SnowGithubDeploy`, zero stored AWS keys) | **Active** |
 | **AWS CDK & CloudFormation** | Defines and deploys the worker, exporter, scene-checker, VPC, alarms, and cleanup stacks | Active (`infra/`, `SnowCi`, `SnowBudget`, `CDKToolkit`) |
-| **Amazon Bedrock** | Optional future provider for planning, voice, modification, or suggestions | **Disabled** (`BEDROCK_ENABLED=false`) |
+| **Amazon Bedrock** | Nova 2 Lite selects skills and plans each video | Enabled where the `snow_nova` integration is connected (`BEDROCK_MODEL_ID`) |
 
 ### Cost Separation (for Hackathon Submission)
 1. **Amplify Gen 3 Basic Plan (Free):** site hosting, sign-in, managed PostgreSQL database, Data API.

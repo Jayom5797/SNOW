@@ -2,9 +2,10 @@ import fs from 'node:fs';
 import { GoogleGenAI } from '@google/genai';
 import { getEnv } from './env';
 import {
+  getSnowProductionById,
   getSnowStyleById,
+  loadSnowGuide,
   paletteFromSnowStyle,
-  readSnowGuideMarkdown,
   selectCandidateSkillsForPrompt,
 } from './snow-catalog';
 import {
@@ -13,6 +14,7 @@ import {
   type StoryboardScene,
   StoryboardSchema,
 } from './schemas';
+import { loadPlanGuides, planSkillsWithNova } from './skill-planner';
 import { safeId } from './utils';
 
 const RESPONSE_JSON_SCHEMA = {
@@ -182,15 +184,12 @@ function rescaleSceneDurations(
 function buildInstructionPrompt(
   req: PlanRequest,
   candidateStyles: ReturnType<typeof selectCandidateSkillsForPrompt>['styles'],
-  candidateProd: ReturnType<typeof selectCandidateSkillsForPrompt>['production']
+  candidateProd: ReturnType<typeof selectCandidateSkillsForPrompt>['production'],
+  guides: string,
+  plannerPlan: string
 ): string {
   const targetScenes =
     req.durationSec <= 35 ? 4 : req.durationSec <= 55 ? 5 : req.durationSec <= 75 ? 6 : 7;
-
-  const pinnedStyle = req.themeId !== 'auto' ? getSnowStyleById(req.themeId) : null;
-  const pinnedGuide = pinnedStyle
-    ? readSnowGuideMarkdown('style', pinnedStyle.id)?.slice(0, 1400) ?? ''
-    : '';
 
   const styleList = candidateStyles
     .map(
@@ -228,7 +227,8 @@ USER PREFERENCES:
 - Video Type: ${req.videoType === 'auto' ? 'AUTO (pick the best type: explainer, product-launch, architecture-walkthrough, data-story, news-brief, or visual-narrative)' : req.videoType}
 - Visual Theme (Snow Style ID): ${req.themeId === 'auto' ? 'AUTO (pick the SINGLE best style ID from the candidate list below)' : req.themeId}
 
-${pinnedGuide ? `PINNED STYLE GUIDE EXCERPT:\n${pinnedGuide}\n` : ''}
+${plannerPlan ? `PLAN FROM THE PLANNER (follow it unless it conflicts with the rules below):\n${plannerPlan}\n` : ''}
+${guides ? `SELECTED SKILL GUIDES (apply their visual design and motion direction):\n${guides}\n` : ''}
 CANDIDATE SNOW VISUAL STYLES (choose one exact id):
 ${styleList}
 
@@ -249,7 +249,7 @@ STORYBOARD DESIGN RULES (COMPONENT & MOTION FIRST):
 
 function buildFallbackStoryboard(
   req: PlanRequest,
-  reason: 'no-key' | 'quota' = 'no-key'
+  reason: 'no-key' | 'quota' | 'busy' = 'no-key'
 ): Storyboard {
   const { styles, production } = selectCandidateSkillsForPrompt(
     req.prompt,
@@ -425,7 +425,11 @@ function buildFallbackStoryboard(
   return {
     projectTitle: shortTitle,
     summary: `Template storyboard built without Gemini because ${
-      reason === 'quota' ? 'the Gemini quota is used up' : 'GEMINI_API_KEY is not set'
+      reason === 'quota'
+        ? 'the Gemini quota is used up'
+        : reason === 'busy'
+          ? 'Gemini is busy'
+          : 'GEMINI_API_KEY is not set'
     }. Theme: ${chosenStyle?.title ?? 'Studio Default'}.`,
     selectedType: inferredType,
     selectedTypeReason:
@@ -448,9 +452,13 @@ function buildFallbackStoryboard(
 }
 
 export async function generateStoryboardWithGemini(
-  req: PlanRequest
+  request: PlanRequest
 ): Promise<{ storyboard: Storyboard; usedFallbackPlanner: boolean; notice?: string }> {
   const env = getEnv();
+
+  // Step 1: Nova picks the skills. Its style then drives the palette and the prompt.
+  const plan = await planSkillsWithNova(request);
+  const req = plan ? { ...request, themeId: plan.styleId } : request;
   if (!env.hasApiKey) {
     return {
       storyboard: buildFallbackStoryboard(req),
@@ -460,18 +468,29 @@ export async function generateStoryboardWithGemini(
     };
   }
 
-  const { styles, production } = selectCandidateSkillsForPrompt(
-    req.prompt,
-    req.videoType,
-    req.themeId
+  const candidates = selectCandidateSkillsForPrompt(req.prompt, req.videoType, req.themeId);
+  const styles = plan ? [getSnowStyleById(plan.styleId)!] : candidates.styles;
+  const planned = (plan?.productionIds ?? []).flatMap((id) => getSnowProductionById(id) ?? []);
+  const production = planned.length ? planned : candidates.production;
+
+  // Step 2: Gemini writes the storyboard from the full guides of the picked skills.
+  const guides = plan
+    ? await loadPlanGuides(plan)
+    : request.themeId !== 'auto'
+      ? ((await loadSnowGuide('style', request.themeId)) ?? '')
+      : '';
+  const instructionText = buildInstructionPrompt(
+    req,
+    styles,
+    production,
+    guides,
+    plan?.plan ?? ''
   );
-  const instructionText = buildInstructionPrompt(req, styles, production);
 
   const ai = new GoogleGenAI({ apiKey: env.apiKey });
 
-  // Build multimodal input array (text + inline uploaded images/PDFs when small enough)
-  const contentParts: Array<Record<string, unknown>> = [{ type: 'text', text: instructionText }];
-
+  // Instruction text plus small uploaded images/PDFs inline.
+  const contents: Array<Record<string, unknown>> = [{ text: instructionText }];
   for (const res of req.resources.slice(0, 4)) {
     if (
       (res.kind === 'image' || res.kind === 'pdf') &&
@@ -479,73 +498,49 @@ export async function generateStoryboardWithGemini(
       fs.existsSync(res.storedPath) &&
       res.size < 4 * 1024 * 1024
     ) {
-      const b64 = fs.readFileSync(res.storedPath).toString('base64');
-      contentParts.push({
-        type: res.kind === 'image' ? 'image' : 'document',
-        data: b64,
-        mime_type: res.mimeType,
+      contents.push({
+        inlineData: {
+          mimeType: res.mimeType,
+          data: fs.readFileSync(res.storedPath).toString('base64'),
+        },
       });
     }
   }
 
   let jsonText = '';
-
   try {
-    // Prefer modern Interactions API (free-tier gemini-3.8-flash)
-    const interaction = await (ai as unknown as {
-      interactions: {
-        create: (args: Record<string, unknown>) => Promise<{ output_text?: string }>;
-      };
-    }).interactions.create({
+    const resp = await ai.models.generateContent({
       model: env.textModel,
-      input: contentParts.length === 1 ? instructionText : contentParts,
-      response_format: {
-        type: 'text',
-        mime_type: 'application/json',
-        schema: RESPONSE_JSON_SCHEMA,
+      contents,
+      config: {
+        responseMimeType: 'application/json',
+        responseJsonSchema: RESPONSE_JSON_SCHEMA,
+        abortSignal: AbortSignal.timeout(90_000),
       },
     });
-    jsonText = interaction.output_text ?? '';
-  } catch {
-    // Fallback to classic generateContent for older/alternate free-tier model keys
-    const fallbackContents: Array<Record<string, unknown>> = [
-      { text: instructionText },
-    ];
-    for (const res of req.resources.slice(0, 4)) {
-      if (
-        (res.kind === 'image' || res.kind === 'pdf') &&
-        res.storedPath &&
-        fs.existsSync(res.storedPath) &&
-        res.size < 4 * 1024 * 1024
-      ) {
-        fallbackContents.push({
-          inlineData: {
-            mimeType: res.mimeType,
-            data: fs.readFileSync(res.storedPath).toString('base64'),
-          },
-        });
-      }
+    jsonText = resp.text ?? '';
+  } catch (err) {
+    const { status, name } = err as { status?: number; name?: string };
+    const reason =
+      status === 429
+        ? 'quota'
+        : status === 503 || name === 'AbortError' || name === 'TimeoutError'
+          ? 'busy'
+          : null;
+    if (!reason) throw err;
+    const template = buildFallbackStoryboard(req, reason);
+    if (plan) {
+      template.selectedThemeReason = plan.reason;
+      if (plan.productionIds.length) template.selectedProductionSkillIds = plan.productionIds;
     }
-
-    try {
-      const resp = await ai.models.generateContent({
-        model: env.textModel,
-        contents: fallbackContents,
-        config: {
-          responseMimeType: 'application/json',
-          responseJsonSchema: RESPONSE_JSON_SCHEMA,
-        },
-      });
-      jsonText = resp.text ?? '';
-    } catch (err) {
-      if ((err as { status?: number }).status !== 429) throw err;
-      return {
-        storyboard: buildFallbackStoryboard(req, 'quota'),
-        usedFallbackPlanner: true,
-        notice:
-          'Gemini quota is used up, so this is a template storyboard. Try again after the quota resets.',
-      };
-    }
+    return {
+      storyboard: template,
+      usedFallbackPlanner: true,
+      notice:
+        reason === 'quota'
+          ? 'Gemini quota is used up, so this is a template storyboard. Try again after the quota resets.'
+          : 'Gemini is busy right now, so this is a template storyboard. Try again in a few minutes.',
+    };
   }
 
   const cleaned = jsonText
@@ -652,11 +647,13 @@ export async function generateStoryboardWithGemini(
     ),
     selectedThemeId: snowStyle?.id ?? chosenThemeId,
     selectedThemeTitle: snowStyle?.title ?? String(parsedRaw.selectedThemeTitle || 'Aurora Glass'),
-    selectedThemeReason: String(
-      parsedRaw.selectedThemeReason || 'Matched from the Snow style library.'
-    ),
+    selectedThemeReason:
+      plan?.reason ||
+      String(parsedRaw.selectedThemeReason || 'Matched from the Snow style library.'),
     selectedLook: (parsedRaw.selectedLook as Storyboard['selectedLook']) || snowStyle?.look || 'lively',
-    selectedProductionSkillIds: Array.isArray(parsedRaw.selectedProductionSkillIds)
+    selectedProductionSkillIds: planned.length
+      ? planned.map((p) => p.id)
+      : Array.isArray(parsedRaw.selectedProductionSkillIds)
       ? parsedRaw.selectedProductionSkillIds.slice(0, 5).map(String)
       : production.slice(0, 3).map((p) => p.id),
     totalDurationSec: req.durationSec,

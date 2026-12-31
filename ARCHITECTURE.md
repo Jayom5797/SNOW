@@ -1,6 +1,6 @@
 # Snow Studio — AWS Architecture (SNOW Reference Model)
 
-This document aligns **Snow Studio** with the **SNOW** AWS architecture while keeping **Google AI Studio Free Tier (`gemini-3.8-flash` + `gemini-3.8-flash-tts`)** for generation right now. **Amazon Bedrock is intentionally disabled** in the current state and reserved for future evaluation (planning, voice, modification, or suggestions).
+This document aligns **Snow Studio** with the **SNOW** AWS architecture. Generation is two steps: **Amazon Nova 2 Lite (Bedrock)** picks the skills and drafts a plan from `skill-index.json`, then **Gemini** writes the storyboard from the selected skill guides. Without `BEDROCK_MODEL_ID`, skills are matched by keywords.
 
 ---
 
@@ -11,7 +11,7 @@ This document aligns **Snow Studio** with the **SNOW** AWS architecture while ke
 | **AWS Amplify (Gen 3)** | Hosts the Next.js site and API routes; provides sign-in, PostgreSQL database, and Data API | **Live (`preview`)** — hosting + API deployed at `https://preview-ijrh--snow-studio.amplify.app` (`vxgcphf2e4`). Ready to enable `backend` (Postgres + Auth + Data API). |
 | **Amazon S3** | Imported code, pictures, recordings, exported videos, job JSONs, skills catalog, and accounts | **Live** — `snow-studio-storage-025066242516-us-east-1` (Block Public Access ON, SSE-S3 `AES256`, HTTPS-only policy, connected via `snow_storage`). |
 | **AWS Lambda** | Background `Worker` (imports, jobs, clean-up), `Exporter` (FFmpeg MP4), and `SceneChecker` (sandboxed QA) | **Scaffolded in CDK** (`infra/lib/snow-studio-worker-stack.ts`, isolated from existing `SnowWorker*` stacks). |
-| **Amazon Bedrock** | Optional future model provider (e.g., Kimi K3.1 / Nova Pro / Nova 2 Lite) for planning, voice, modification, or suggestions | **Disabled (Not Used)** — Google AI Studio Free Tier (`gemini-3.8-flash` + `gemini-3.8-flash-tts`) handles all generation right now. Zero Bedrock IAM permissions attached. |
+| **Amazon Bedrock** | Step 1 of generation: Nova 2 Lite selects skills and plans | **Enabled** where the `snow_nova` integration is connected. Billed per use. CDK worker stacks still have no Bedrock permissions. |
 | **Amazon Polly** | AI narration voices (optional alternative to Gemini TTS) | **Adapter ready** (`src/lib/ai-providers.ts`; enable with `TTS_PROVIDER=polly`). Default remains Gemini TTS (`Charon`). |
 | **Amazon Transcribe** | Transcripts of uploaded user recordings | **Adapter + API ready** (`src/app/api/transcribe/route.ts`; uses S3 media keys). |
 | **Amazon EventBridge** | Daily clean-up of unused temporary files (`uploads/`, `clips/`) | **Scaffolded in CDK** (`DailyCleanup` rule invoking `Worker`). |
@@ -36,7 +36,7 @@ This document aligns **Snow Studio** with the **SNOW** AWS architecture while ke
    - **Storage & Networking:** Amazon S3 (`snow-studio-storage-025066242516-us-east-1`), Amazon VPC (isolated subnets — **\$0 NAT Gateway cost** because `natGateways: 0`)
    - **Voice & Transcription (optional):** Amazon Polly, Amazon Transcribe (only billed when used)
    - **Observability:** Amazon CloudWatch Logs/Alarms, Amazon SNS
-   - **AI Generation (current):** Google AI Studio Free Tier (`gemini-3.8-flash` + `gemini-3.8-flash-tts`) = **\$0** (no Bedrock cost)
+   - **AI Generation:** Amazon Nova 2 Lite on Bedrock (billed per use) plus Google AI Studio Free Tier (Gemini storyboard and voice)
 
 ---
 
@@ -45,7 +45,8 @@ This document aligns **Snow Studio** with the **SNOW** AWS architecture while ke
 ```mermaid
 flowchart TD
     User["User Browser (Snow Studio Editor)"] --> Amp["AWS Amplify Gen 3 (Free Basic Plan: Site + API + Future Auth/Postgres/Data API)"]
-    Amp -->|"Primary AI ($0 Free Tier, No Bedrock)"| Gemini["Google AI Studio (gemini-3.8-flash + gemini-3.8-flash-tts)"]
+    Amp -->|"Step 2: storyboard and voice"| Gemini["Google AI Studio (gemini-3.8-flash + gemini-3.8-flash-tts)"]
+    Amp -->|"Step 1: select skills and plan"| Nova["Amazon Bedrock (Nova 2 Lite)"]
     Amp -->|"Optional Voice / Transcripts"| MediaAI["Amazon Polly / Amazon Transcribe"]
     Amp -->|"Read/Write (IAM Scoped)"| S3["Amazon S3 (Private, SSE-S3, TLS-only)"]
     User -->|"OAuth 2.0"| GH["GitHub OAuth"]
@@ -74,9 +75,6 @@ flowchart TD
 
 ---
 
-## 5. Future Optional Evaluation: Amazon Bedrock
+## 5. Skill Storage
 
-Bedrock is **not** wired into generation right now. If needed later, add a single behind-flag adapter in `src/lib/ai-providers.ts` for:
-- Story planning / beat sheets
-- Script & scene code modification / repair suggestions
-- Alternative voice/model fallback when Google AI Studio Free Tier rate-limits
+`skills/skill-index.json` and `skills/guides/{style,production}/<id>.md` live in the app bucket under `S3_PREFIX`. Locally the guides are read from the sibling skill folders.
