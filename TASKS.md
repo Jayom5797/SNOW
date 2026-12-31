@@ -20,7 +20,10 @@ Branch: `utsav`. Status is updated as each item is built and verified.
 - Word timing is estimated from pauses in the narration, not from a speech recognizer.
 - The arena-fps pack is stylized art drawn in code, not Deadshot.io footage.
 - Rack focus blurs the whole frame, orbit drift is camera float, motion blur is a ghost trail, and blend mode applies to the custom overlay only.
-- MP4 export with mixed audio needs FFmpeg, which the deployed site does not have.
+- Deployments use the bundled FFmpeg (GPL-3.0 build). A 30s export takes about a minute on preview; 90s videos are not yet tested there.
+
+## Content
+- [ ] Full prompts from prompt-motion.com: not imported. Its acceptable use policy forbids scraping and bulk download; needs the owner's written permission (support@prompt-motion.com).
 
 ## Cloud and operations
 - [ ] Deploy `SnowStudioWorkerPreview` / `SnowStudioWorkerProduction` CDK stacks (needs Docker Desktop running)
