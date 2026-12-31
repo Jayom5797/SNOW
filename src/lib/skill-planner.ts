@@ -89,7 +89,7 @@ export async function planSkillsWithNova(req: PlanRequest): Promise<SkillPlan | 
           toolChoice: { tool: { name: TOOL_NAME } },
         },
       }),
-      { abortSignal: AbortSignal.timeout(30_000) }
+      { abortSignal: AbortSignal.timeout(12_000) }
     );
 
     const input = response.output?.message?.content?.find((c) => c.toolUse)?.toolUse?.input as

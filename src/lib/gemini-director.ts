@@ -451,10 +451,15 @@ function buildFallbackStoryboard(
   };
 }
 
+const PLANNING_BUDGET_MS = 50_000;
+
 export async function generateStoryboardWithGemini(
   request: PlanRequest
 ): Promise<{ storyboard: Storyboard; usedFallbackPlanner: boolean; notice?: string }> {
   const env = getEnv();
+
+  // Deployed requests are cut off at 60s, so planning works to a fixed deadline.
+  const deadline = Date.now() + PLANNING_BUDGET_MS;
 
   // Step 1: Nova picks the skills. Its style then drives the palette and the prompt.
   const plan = await planSkillsWithNova(request);
@@ -519,7 +524,11 @@ export async function generateStoryboardWithGemini(
   ];
   let jsonText = '';
   let reason: 'quota' | 'busy' = 'busy';
-  for (const model of models) {
+  for (const [i, model] of models.entries()) {
+    // Share what is left so that later models still get a turn.
+    const remaining = deadline - Date.now();
+    if (remaining < 4_000) break;
+    const timeout = Math.min(remaining, Math.max(12_000, remaining - 12_000 * (models.length - 1 - i)));
     try {
       const resp = await ai.models.generateContent({
         model,
@@ -527,7 +536,7 @@ export async function generateStoryboardWithGemini(
         config: {
           responseMimeType: 'application/json',
           responseJsonSchema: RESPONSE_JSON_SCHEMA,
-          abortSignal: AbortSignal.timeout(60_000),
+          abortSignal: AbortSignal.timeout(timeout),
         },
       });
       jsonText = resp.text ?? '';
