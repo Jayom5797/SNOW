@@ -6,6 +6,7 @@ import { ArrowRight, Eye, Play } from 'lucide-react';
 import { AppHeader } from '@/components/layout/app-header';
 import { Clouds } from '@/components/snow/clouds';
 import { LegacyFooter } from '@/components/snow/legacy-footer';
+import { SkyFlight } from '@/components/snow/sky-flight';
 import { formatTimecode } from '@/lib/utils';
 
 interface GalleryItem {
@@ -89,17 +90,28 @@ export default function LandingPage() {
           <Clouds />
 
           <h1 className="relative z-10 mt-[18vh] max-w-6xl px-6 text-center text-[min(46px,12vw)] font-medium leading-[1.04] text-[var(--color-text)] md:mt-[15vh] md:text-[88px]">
-            Your codebase,
+            You built it.
             <br />
-            <span className="glow-text" data-glow="explained">
-              explained
+            Now{' '}
+            <span className="glow-text" data-glow="tell">
+              tell
             </span>{' '}
-            in your voice
+            the story
           </h1>
 
           <p className="hero-lead relative z-10 mt-6 max-w-2xl px-6 text-center text-base leading-7 md:text-lg">
-            Turn a spoken walkthrough into an interactive architecture tour, with every
-            explanation linked to real code.
+            Answer a few questions about what you made, say it in your own voice, and get a short
+            video where you are the hero. What it says about your code is checked against your
+            code.
+          </p>
+
+          <p className="relative z-10 mt-4 text-center text-sm">
+            <Link
+              href="/snow-studio"
+              className="text-[var(--color-flame)] underline underline-offset-4 hover:text-[var(--color-core)]"
+            >
+              Watch a sample story, no account needed
+            </Link>
           </p>
 
           <nav
@@ -118,6 +130,8 @@ export default function LandingPage() {
               <span className="relative">See the 404</span>
             </Link>
           </nav>
+
+          <SkyFlight />
         </main>
 
         {/* Featured Public Gallery */}
