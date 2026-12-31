@@ -1,5 +1,4 @@
 import fs from 'node:fs';
-import { GoogleGenAI } from '@google/genai';
 import { getEnv } from './env';
 import {
   getSnowProductionById,
@@ -14,6 +13,7 @@ import {
   type StoryboardScene,
   StoryboardSchema,
 } from './schemas';
+import { withGemini } from './gemini-keys';
 import { loadPlanGuides, planSkillsWithNova } from './skill-planner';
 import { safeId } from './utils';
 
@@ -492,8 +492,6 @@ export async function generateStoryboardWithGemini(
     plan?.plan ?? ''
   );
 
-  const ai = new GoogleGenAI({ apiKey: env.apiKey });
-
   // Instruction text plus small uploaded images/PDFs inline.
   const contents: Array<Record<string, unknown>> = [{ text: instructionText }];
   for (const res of req.resources.slice(0, 4)) {
@@ -530,15 +528,17 @@ export async function generateStoryboardWithGemini(
     if (remaining < 4_000) break;
     const timeout = Math.min(remaining, Math.max(12_000, remaining - 12_000 * (models.length - 1 - i)));
     try {
-      const resp = await ai.models.generateContent({
-        model,
-        contents,
-        config: {
-          responseMimeType: 'application/json',
-          responseJsonSchema: RESPONSE_JSON_SCHEMA,
-          abortSignal: AbortSignal.timeout(timeout),
-        },
-      });
+      const resp = await withGemini(model, (ai) =>
+        ai.models.generateContent({
+          model,
+          contents,
+          config: {
+            responseMimeType: 'application/json',
+            responseJsonSchema: RESPONSE_JSON_SCHEMA,
+            abortSignal: AbortSignal.timeout(timeout),
+          },
+        })
+      );
       jsonText = resp.text ?? '';
       if (jsonText) break;
     } catch (err) {

@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { GoogleGenAI } from '@google/genai';
 import { ensureDir, getEnv } from './env';
+import { withGemini } from './gemini-keys';
 import { concatWavFiles, extractLastFramePng } from './ffmpeg';
 import { putObjectBuffer } from './storage';
 import type { AspectRatio, Storyboard } from './schemas';
@@ -41,13 +41,9 @@ export async function generateVoiceoverWavForScript(options: {
   }
 
   ensureDir(env.audioDir);
-  const ai = new GoogleGenAI({
-    apiKey: env.apiKey,
-    httpOptions: { apiVersion: 'v1beta' },
-  });
   const voice = options.voice || env.ttsVoice || 'Kore';
 
-  const interaction = await (ai as unknown as {
+  const interaction = await withGemini(env.ttsModel, (ai) => (ai as unknown as {
     interactions: {
       create: (args: Record<string, unknown>) => Promise<{
         output_audio?: { data?: string; mime_type?: string };
@@ -80,7 +76,7 @@ export async function generateVoiceoverWavForScript(options: {
     generation_config: {
       speech_config: [{ voice }],
     },
-  });
+  }), { httpOptions: { apiVersion: 'v1beta' } });
 
   const stepAudio = interaction.steps
     ?.filter((s) => s.type === 'model_output')
@@ -188,8 +184,6 @@ export async function generateOmniClipSegment(options: {
   }
 
   ensureDir(path.dirname(options.outputPath));
-  const ai = new GoogleGenAI({ apiKey: env.apiKey });
-
   const clampedDuration = Math.max(3, Math.min(15, Math.round(options.durationSec)));
   const input: unknown =
     options.referenceImagePath && fs.existsSync(options.referenceImagePath)
@@ -203,7 +197,7 @@ export async function generateOmniClipSegment(options: {
         ]
       : options.prompt;
 
-  const interaction = await (ai as unknown as {
+  const interaction = await withGemini(env.videoModel, (ai) => (ai as unknown as {
     interactions: {
       create: (args: Record<string, unknown>) => Promise<{
         output_video?: { data?: string };
@@ -217,7 +211,7 @@ export async function generateOmniClipSegment(options: {
       duration: `${clampedDuration}s`,
       aspect_ratio: options.aspectRatio,
     },
-  });
+  }));
 
   const data = interaction.output_video?.data;
   if (!data) {

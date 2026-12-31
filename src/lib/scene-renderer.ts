@@ -4,6 +4,7 @@ import { drawArenaScene } from './studio/arena-pack';
 import { drawKaraoke, type CaptionColors } from './studio/captions';
 import { composite, drawLetterbox, scratch } from './studio/effects';
 import { resolveFx, resolveStylePack } from './studio/settings';
+import { drawComponents } from './studio/scene-art';
 import { shotTransform } from './studio/shot-recipes';
 import { drawPackBackdrop, pixelate } from './studio/style-packs';
 
@@ -2294,7 +2295,20 @@ export function renderStoryboardFrame(options: {
   const content = (timing: SceneTiming, time: number) =>
     drawSceneContent(pctx, w, h, theme, storyboard, timing.scene, time, timing.durationSec, t, images, atmosphere, showCompass, compassP, fx.titleText);
 
-  if (pack === 'arena-fps') {
+  const art = storyboard.studio?.art?.[activeTiming.scene.id]?.components;
+  if (art?.length) {
+    pctx.fillStyle = storyboard.palette.background;
+    pctx.fillRect(0, 0, w, h);
+    drawComponents(pctx, art, activeTiming.scene, storyboard.palette, w, h, localTime);
+    // Short dip from the background colour between scenes.
+    if (activeTiming.index > 0 && localTime < 0.35 && activeTiming.scene.transition !== 'cut') {
+      pctx.save();
+      pctx.globalAlpha = 1 - localTime / 0.35;
+      pctx.fillStyle = storyboard.palette.background;
+      pctx.fillRect(0, 0, w, h);
+      pctx.restore();
+    }
+  } else if (pack === 'arena-fps') {
     drawArenaScene(pctx, w, h, activeTiming.scene, activeTiming.index, timings.length, localTime, `${storyboard.projectTitle} ${storyboard.summary}`);
   } else {
     if (!drawPackBackdrop(pctx, pack, w, h, localTime)) {
@@ -2357,8 +2371,9 @@ export function renderStoryboardFrame(options: {
   composite(ctx, picture.canvas, look, shot, t, localTime, activeTiming.durationSec);
   if (pack === 'pixel-world') pixelate(ctx, w, h);
 
-  drawVignetteAndGrain(ctx, w, h, t, pack === 'none' && fx.vignette !== false, pack === 'none' && fx.grain !== false, fxFactor, theme.isDark);
-  if (pack !== 'arena-fps') {
+  const classic = pack === 'none' && !art?.length;
+  drawVignetteAndGrain(ctx, w, h, t, classic && fx.vignette !== false, classic && fx.grain !== false, fxFactor, theme.isDark);
+  if (pack !== 'arena-fps' && !art?.length) {
     drawFilmGateChrome(ctx, w, h, theme, storyboard, timings, t, activeTiming.scene, activeTiming.index);
   }
   drawLetterbox(ctx, w, h, look.letterbox);

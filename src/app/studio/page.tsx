@@ -9,6 +9,7 @@ import {
   SlidersHorizontal,
 } from 'lucide-react';
 import { WorkspaceBar } from '@/components/layout/workspace-bar';
+import { requestSceneDesign } from '@/lib/design-client';
 import { AuthGate } from '@/components/layout/auth-gate';
 import { VideoStage } from '@/components/player/video-stage';
 import { PipelineDiagram } from '@/components/studio/pipeline-diagram';
@@ -140,9 +141,28 @@ export default function StudioPage() {
       });
       const data = await res.json();
       if (!res.ok || data.error) throw new Error(data.error || 'Failed to generate storyboard.');
-      setJob(data.job as StudioJob);
+      let created = data.job as StudioJob;
+      setJob(created);
       setActiveTime(0);
       if (data.notice) setNotice(data.notice);
+
+      // Have the AI draw each scene. A scene that fails keeps the standard layout.
+      let failed = 0;
+      for (const [i, scene] of created.storyboard.scenes.entries()) {
+        setNotice(`Designing scene ${i + 1} of ${created.storyboard.scenes.length}...`);
+        try {
+          const components = await requestSceneDesign(created.id, created.storyboard, scene.id);
+          const studio = created.storyboard.studio ?? {};
+          created = {
+            ...created,
+            storyboard: { ...created.storyboard, studio: { ...studio, art: { ...studio.art, [scene.id]: { components } } } },
+          };
+          setJob(created);
+        } catch {
+          failed += 1;
+        }
+      }
+      setNotice(failed ? `${failed} scene(s) could not be designed and use the standard layout. Retry them in Snow Studio.` : data.notice || null);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Planning failed.');
     } finally {

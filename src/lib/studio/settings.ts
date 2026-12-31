@@ -120,6 +120,17 @@ export const StudioSchema = z.object({
   /** Word timings per scene id, in seconds from the scene start. */
   words: z.record(z.string(), z.array(WordSchema)).optional(),
   sfx: SfxSchema.optional(),
+  /** AI-written drawing components per scene id. Only ever run through the sandbox. */
+  art: z
+    .record(
+      z.string(),
+      z.object({
+        components: z
+          .array(z.object({ name: z.string().max(40), code: z.string().max(8000), hidden: z.boolean().optional() }))
+          .max(8),
+      })
+    )
+    .optional(),
 });
 export type StudioSettings = z.infer<typeof StudioSchema>;
 

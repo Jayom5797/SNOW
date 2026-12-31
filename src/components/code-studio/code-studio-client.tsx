@@ -33,12 +33,16 @@ import { WorkspaceBar } from '@/components/layout/workspace-bar';
 import { ColorField } from '@/components/snow-studio/color-field';
 import { ContactSheet, FxPanel, QaPanel, Waveform } from '@/components/snow-studio/studio-panels';
 import { runQa } from '@/lib/studio/qa';
+import { SceneLayers } from '@/components/snow-studio/scene-layers';
+import { requestSceneDesign } from '@/lib/design-client';
+import { compileDraw } from '@/lib/studio/sandbox';
 import { finalizeExport } from '@/lib/export-client';
-import { LAYER_COLORS } from '@/lib/studio/settings';
+import { LAYER_COLORS, resolveStylePack } from '@/lib/studio/settings';
 import { ThinkingOrb } from '@/components/ui/thinking-orb';
 import { generateRemotionReactExport, stripExportsForEval } from '@/lib/react-video-codegen';
 import {
   buildSceneTimings,
+  resolveAtmosphere,
   DEFAULT_BG_PROPS,
   DEFAULT_COMPASS_PROPS,
   DEFAULT_LIGHTHOUSE_PROPS,
@@ -232,6 +236,10 @@ export function CodeStudioClient() {
   const [inspectorTab, setInspectorTab] = useState<'props' | 'fx' | 'code' | 'ai'>('props');
   const [showQa, setShowQa] = useState(false);
   const [showSheet, setShowSheet] = useState(false);
+  const [editAll, setEditAll] = useState(false);
+  const [artIndex, setArtIndex] = useState(0);
+  const [artDraft, setArtDraft] = useState<string | null>(null);
+  const [designing, setDesigning] = useState<string | null>(null);
   const [codeView, setCodeView] = useState<'overlay' | 'ship' | 'remotion'>('overlay');
 
   const [overlayCode, setOverlayCode] = useState('');
@@ -430,6 +438,15 @@ export function drawOverlay(ctx, state) {
   const qaResults = useMemo(() => (storyboard ? runQa(storyboard) : []), [storyboard]);
   const selectedScene = storyboard?.scenes[selectedSceneIdx] ?? null;
   const selectedTiming = timings[selectedSceneIdx] ?? null;
+
+  const usedLayers = new Set<string>(['caption']);
+  if (storyboard && selectedScene && resolveStylePack(storyboard) !== 'arena-fps') {
+    usedLayers.add('text').add('background');
+    if (resolveStylePack(storyboard) === 'none' && resolveAtmosphere(storyboard, fx.atmosphere) === 'night-sea') {
+      for (const layer of ['ship', 'moon', 'lighthouse', 'waves', 'stars']) usedLayers.add(layer);
+      if (selectedScene.layout === 'title-card' || selectedScene.layout === 'closing-cta') usedLayers.add('compass');
+    }
+  }
 
   const rangeStart = soloScene && selectedTiming ? selectedTiming.startSec : 0;
   const rangeEnd = soloScene && selectedTiming ? selectedTiming.endSec : totalDuration;
@@ -719,63 +736,59 @@ export function drawOverlay(ctx, state) {
     }
   };
 
-  const handleAiEdit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!aiPrompt.trim() || !storyboard) return;
+  /** Has the AI write (or rewrite) the drawing components of the given scenes. */
+  const designScenes = async (sceneIds: string[], instruction?: string) => {
+    if (!activeJob || !storyboard) return;
     setAiBusy(true);
     setAiMsg(null);
     setCodeError(null);
     try {
-      const currentFull = `export const VIDEO_CONFIG = ${JSON.stringify(
-        {
-          title: storyboard.projectTitle,
-          themeId: storyboard.selectedThemeId,
-          themeTitle: storyboard.selectedThemeTitle,
-          videoType: storyboard.selectedType,
-          look: storyboard.selectedLook,
-          aspectRatio: storyboard.aspectRatio,
-          fps,
-          palette: storyboard.palette,
-        },
-        null,
-        2
-      )};\n\nexport const SCENES = ${JSON.stringify(storyboard.scenes, null, 2)};\n\n${overlayCode}`;
-
-      const res = await fetch('/api/code-studio', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          action: 'ai-edit',
-          jobId: activeJob?.id,
-          currentCode: currentFull,
-          instruction: aiPrompt.trim(),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok || data.error) throw new Error(data.error || 'AI edit failed.');
-
-      const js = stripExportsForEval(data.code);
-      const parsed = new Function(
-        `${js}\nreturn { config: VIDEO_CONFIG, scenes: SCENES };`
-      )() as { config: Record<string, unknown>; scenes: StoryboardScene[] };
-
-      if (Array.isArray(parsed.scenes) && parsed.scenes.length) {
+      // The server designs from the saved storyboard.
+      await handleSave();
+      for (const [n, sceneId] of sceneIds.entries()) {
+        setDesigning(`Designing scene ${n + 1} of ${sceneIds.length}...`);
+        const components = await requestSceneDesign(activeJob.id, storyboard, sceneId, instruction);
         commitStoryboard((prev) => ({
           ...prev,
-          projectTitle: String(parsed.config?.title || prev.projectTitle),
-          palette: (parsed.config?.palette as Storyboard['palette']) || prev.palette,
-          scenes: parsed.scenes,
+          studio: { ...prev.studio, art: { ...prev.studio?.art, [sceneId]: { components } } },
         }));
       }
-      if (typeof data.code === 'string' && data.code.includes('drawOverlay')) {
-        setOverlayCode(data.code.slice(data.code.lastIndexOf('export function drawOverlay')));
-      }
+      setArtDraft(null);
       setAiPrompt('');
-      setAiMsg('Updated components & overlay code with Gemini.');
+      setAiMsg(`AI rewrote ${sceneIds.length === 1 ? 'this scene' : `${sceneIds.length} scenes`}.`);
     } catch (err) {
-      setCodeError(err instanceof Error ? err.message : 'AI edit failed.');
+      setCodeError(err instanceof Error ? err.message : 'Scene design failed.');
     } finally {
+      setDesigning(null);
       setAiBusy(false);
+    }
+  };
+
+  const handleAiEdit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!aiPrompt.trim() || !storyboard) return;
+    const ids = editAll ? storyboard.scenes.map((s) => s.id) : selectedScene ? [selectedScene.id] : [];
+    await designScenes(ids, aiPrompt.trim());
+  };
+
+  const artComponents = selectedScene ? storyboard?.studio?.art?.[selectedScene.id]?.components : undefined;
+  const updateArt = (index: number, patch: { code?: string; hidden?: boolean }) => {
+    if (!selectedScene) return;
+    const sceneId = selectedScene.id;
+    commitStoryboard((prev) => {
+      const components = (prev.studio?.art?.[sceneId]?.components || []).map((c, i) => (i === index ? { ...c, ...patch } : c));
+      return { ...prev, studio: { ...prev.studio, art: { ...prev.studio?.art, [sceneId]: { components } } } };
+    });
+  };
+  const applyArtCode = () => {
+    if (artDraft === null) return;
+    try {
+      compileDraw(artDraft);
+      updateArt(artIndex, { code: artDraft });
+      setArtDraft(null);
+      setCodeError(null);
+    } catch (err) {
+      setCodeError(err instanceof Error ? err.message : 'Invalid code.');
     }
   };
 
@@ -1116,7 +1129,7 @@ export function drawOverlay(ctx, state) {
           <div className="border-t border-[#1D2736] p-2">
             <div className="mb-1.5 flex items-center justify-between px-1">
               <span className="font-mono-code text-[10px] font-semibold uppercase tracking-wider text-[#6F859C]">
-                Visual Layers (.tsx)
+                Scene Components
               </span>
               <button
                 type="button"
@@ -1131,6 +1144,21 @@ export function drawOverlay(ctx, state) {
                 {highlightSelected ? 'highlight on' : 'highlight off'}
               </button>
             </div>
+            <SceneLayers
+              components={artComponents}
+              selected={artIndex}
+              designing={designing}
+              busy={aiBusy}
+              onSelect={(i) => {
+                setArtIndex(i);
+                setArtDraft(null);
+                setInspectorTab('code');
+              }}
+              onToggle={(i, hidden) => updateArt(i, { hidden })}
+              onDesignScene={() => selectedScene && void designScenes([selectedScene.id])}
+              onDesignAll={() => void designScenes(storyboard.scenes.map((x) => x.id))}
+            />
+            {!artComponents?.length && (
             <div className="space-y-1">
               {(
                 [
@@ -1144,7 +1172,9 @@ export function drawOverlay(ctx, state) {
                   ['caption', 'Captions.tsx', '#5BC092', showSubtitles],
                   ['background', 'Background.tsx', '#7AA6D8', true],
                 ] as const
-              ).map(([id, label, color, visible]) => {
+              )
+                .filter(([id]) => usedLayers.has(id))
+                .map(([id, label, color, visible]) => {
                 const active = selectedLayer === id;
                 const locked = lockedLayers[id];
                 return (
@@ -1189,6 +1219,7 @@ export function drawOverlay(ctx, state) {
                 );
               })}
             </div>
+            )}
           </div>
 
           {/* Global Composition Atmosphere Controls */}
@@ -2554,7 +2585,24 @@ export function drawOverlay(ctx, state) {
               </div>
             )}
 
-            {inspectorTab === 'code' && (
+            {inspectorTab === 'code' && artComponents?.[artIndex] && (
+              <div className="flex h-full flex-col space-y-2">
+                <div className="font-mono-code text-[11px] text-[#57C4D8]">{artComponents[artIndex].name}.js · written by AI for this scene</div>
+                <textarea
+                  value={artDraft ?? artComponents[artIndex].code}
+                  onChange={(e) => setArtDraft(e.target.value)}
+                  spellCheck={false}
+                  aria-label="Component code"
+                  className="min-h-[360px] flex-1 rounded-lg border border-[#1E2C3E] bg-[#070B11] p-2.5 font-mono-code text-[11px] leading-5 text-[#E5EDF6] outline-none"
+                />
+                <button type="button" disabled={artDraft === null} onClick={applyArtCode} className="rounded-lg bg-[#3AB7C0] px-3 py-1.5 text-xs font-semibold text-[#051B1E] disabled:opacity-40">
+                  Apply code
+                </button>
+                {codeError && <p className="rounded bg-[#2A1517] px-2.5 py-1.5 text-[11px] text-[#F29B96]">{codeError}</p>}
+              </div>
+            )}
+
+            {inspectorTab === 'code' && !artComponents?.[artIndex] && (
               <div className="flex h-full flex-col space-y-2">
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex flex-wrap gap-1">
@@ -2653,9 +2701,13 @@ export function drawOverlay(ctx, state) {
 
             {inspectorTab === 'ai' && (
               <form onSubmit={handleAiEdit} className="space-y-3 text-xs">
+                <label className="flex items-center gap-2 text-[#9FB3C8]">
+                  <input type="checkbox" checked={editAll} onChange={(e) => setEditAll(e.target.checked)} />
+                  Apply to all scenes
+                </label>
+                {designing && <p className="text-[#E9AD52]">{designing}</p>}
                 <p className="text-[#9FB3C8]">
-                  Describe any change to the components, props, colors, or custom Canvas overlay.
-                  Gemini 3.8 Flash updates the composition live.
+                  Describe what you want. The AI rewrites the drawing components, following this video's SKILL.md guides.
                 </p>
                 <textarea
                   rows={4}

@@ -1,5 +1,4 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { GoogleGenAI } from '@google/genai';
 import {
   canViewJob,
   isJobOwner,
@@ -10,6 +9,7 @@ import {
 import { keepAliveJson } from '@/lib/keep-alive';
 import { getCurrentSessionUser } from '@/lib/auth';
 import { getEnv } from '@/lib/env';
+import { withGemini } from '@/lib/gemini-keys';
 import { generateStoryboardWithGemini } from '@/lib/gemini-director';
 import { getJobAsync, listJobsAsync, saveJobAsync } from '@/lib/job-store';
 import {
@@ -121,7 +121,6 @@ export async function POST(req: NextRequest) {
       }
 
       return keepAliveJson(async () => {
-      const ai = new GoogleGenAI({ apiKey: env.apiKey });
       const prompt = `You are a creative motion-graphics engineer editing a Snow Studio live video file.
 Update the JavaScript/TSX file below according to the user's instruction.
 
@@ -137,10 +136,9 @@ ${instruction}
 CURRENT CODE:
 ${currentCode}`;
 
-      const resp = await ai.models.generateContent({
-        model: env.textModel,
-        contents: prompt,
-      });
+      const resp = await withGemini(env.textModel, (ai) =>
+        ai.models.generateContent({ model: env.textModel, contents: prompt })
+      );
       const updatedCode = (resp.text || '')
         .replace(/^```(?:tsx|ts|jsx|js)?\s*/i, '')
         .replace(/\s*```$/, '')
