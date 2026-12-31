@@ -11,7 +11,7 @@ describe("journeyFrom", () => {
       'First commit on 3 November 2026: "Start the reminder".',
       "Busiest week of the last year: 15 November 2026, with 17 commits.",
       "Big rewrite in the week of 15 November 2026: 700 lines removed, 900 added.",
-      'Latest commit on 20 December 2026, number 42: "Fix double messages".',
+      'Latest commit on 20 December 2026: "Fix double messages".',
     ]);
     expect(journeyFrom({ first, latest: first, count: 1, activity: [{ week, total: 1 }], frequency: [[week, 9000, -20]] })).toHaveLength(1);
     expect(journeyFrom({})).toEqual([]);

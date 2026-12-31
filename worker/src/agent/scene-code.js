@@ -67,6 +67,7 @@ export const CINEMA_SYSTEM = (kitApi) =>
     "4. No dashes used as punctuation in text (no long dash). Plain words.",
     "5. Text is 18px or more: labels 24 to 28px, headlines 72 to 120px. Keep text 60 px inside the edges.",
     "6. Position with cell(col, row) (a 12 by 6 grid) or by stage pixels, and keep nodes at least 330 px apart. Do not put text on top of a node or a gauge. Props may overlap each other and sit behind text, but never cover a headline. Spread the parts across the whole stage. The hero prop is large (size 300 to 460). Keep every prop inside the picture and clear of the headline: headline in one band (top or bottom), props in the rest. cell(col, row) returns a PAIR: write const [cx, cy] = cell(5, 1) and pass x={cx} y={cy}; never pass the pair itself as x or y.",
+    "The viewer's spoken captions are drawn over the bottom of the picture: write no text below y 880.",
     "7. Stagger entrances 0.4 to 0.7 seconds apart in the order of the story. Everything must be on screen by 80 percent of the scene. The camera moves slowly the whole scene and finishes by 80 percent.",
     "8. Use at least three things that keep moving on their own (a travelling or floating Prop, a Draw, a Flow, a Pulse, an Orbit, Particles, the camera). Never a static slide.",
     "9. A bar, ring or chart shows the TRUE figure on a 0 to 100 scale.",

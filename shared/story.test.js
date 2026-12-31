@@ -81,3 +81,15 @@ describe("the length of a story video", () => {
     expect(Math.min(...scenes.map((scene) => scene.duration_ms))).toBeGreaterThanOrEqual(5000);
   });
 });
+
+describe("what a story scene writes on screen", () => {
+  it("never cuts a sentence: long lines stay in the narration, the bug scene shows short labels, the journey shows dates", () => {
+    const long = "The reminders were sent twice every single time because the timer started again after each restart.";
+    const scenes = scenesOfStory({ lines: [{ part: "why", text: long, source: { kind: "creator" } }, { part: "bug", text: long, source: { kind: "answer", id: "hard" } }, { part: "bug", text: long, source: { kind: "answer", id: "worked" } }], signature: {}, journey: ['First commit on 3 November 2026: "Start".', 'Latest commit on 20 December 2026: "Fix".'] });
+    expect(scenes[0].plan.facts).toEqual({ title: "Why I built it" });
+    expect(scenes[1].plan.facts.stops).toEqual(["The problem", "What worked"]);
+    expect(scenes[2].plan.facts.stops).toEqual(["First commit, 3 November 2026", "Latest commit, 20 December 2026"]);
+    expect(JSON.stringify(scenes.map((scene) => scene.plan.facts))).not.toContain("...");
+    expect(scenes[0].notes).toBe(long);
+  });
+});

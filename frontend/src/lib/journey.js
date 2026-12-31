@@ -13,14 +13,14 @@ const REWRITE_LINES = 500;
  * @param {Array<[number, number, number]>} [history.frequency]     [week, added, removed (negative)]
  * @returns {string[]} up to four sentences, oldest first
  */
-export function journeyFrom({ first, latest, count = null, activity = [], frequency = [] } = {}) {
+export function journeyFrom({ first, latest, activity = [], frequency = [] } = {}) {
   const out = [];
   if (first?.date) out.push(`First commit on ${day(first.date)}: "${firstLine(first.message)}".`);
   const busiest = [...(activity ?? [])].sort((a, b) => b.total - a.total)[0];
   if (busiest?.total > 1) out.push(`Busiest week of the last year: ${day(busiest.week * 1000)}, with ${busiest.total} commits.`);
   const rewrite = [...(frequency ?? [])].filter(([, added, removed]) => -removed >= REWRITE_LINES && -removed >= added * 0.4).sort((a, b) => a[2] - b[2])[0];
   if (rewrite) out.push(`Big rewrite in the week of ${day(rewrite[0] * 1000)}: ${-rewrite[2]} lines removed, ${rewrite[1]} added.`);
-  if (latest?.date && latest.date !== first?.date) out.push(`Latest commit on ${day(latest.date)}${count ? `, number ${count}` : ""}: "${firstLine(latest.message)}".`);
+  if (latest?.date && latest.date !== first?.date) out.push(`Latest commit on ${day(latest.date)}: "${firstLine(latest.message)}".`);
   return out;
 }
 

@@ -170,6 +170,15 @@ export const PARTS = [
 ];
 
 const cut = (text, max) => (text.length <= max ? text : `${text.slice(0, max).replace(/\s+\S*$/, "")}...`);
+/** A line may also be written on screen only when it is short: a sentence cut off in the middle looks broken, and the captions already show it. */
+const SCREEN = 60;
+const onScreen = (text) => (text.length <= SCREEN ? text : null);
+const BUG_LABELS = { hard: "The problem", failed: "What did not work", worked: "What worked", nearly: "The low point" };
+/** "First commit, 27 November 2026" from the full sentence that is spoken. */
+const milestone = (sentence) => {
+  const found = /^(First commit|Latest commit|Busiest week|Big rewrite)\D*?(\d{1,2} \w+ \d{4})/.exec(sentence);
+  return found ? `${found[1]}, ${found[2]}` : cut(sentence, SCREEN);
+};
 
 /** The ending the creator signs. Only a https link is kept. */
 export function cleanSignature(value) {
@@ -198,11 +207,11 @@ export function scenesOfStory({ lines, signature, journey = [], vibe = "notebook
     const notes = own.map((line) => line.text).join(" ");
     const seconds = Math.min(Math.max(Math.ceil(notes.split(/\s+/).length / 2.6) + 1, 5), 20);
     const facts = { title: part.title };
-    if (part.id === "claim") Object.assign(facts, { file: own[0].source.path ?? "", lines: own[0].source.quote ? [cut(own[0].source.quote, 70)] : [], caption: cut(own[0].text, 80) });
-    else if (part.id === "journey") facts.stops = own.map((line) => cut(line.text, 70));
+    if (part.id === "claim") Object.assign(facts, { file: own[0].source.path ?? "", lines: own[0].source.quote ? [cut(own[0].source.quote, 70)] : [] });
+    else if (part.id === "journey") facts.stops = own.map((line) => milestone(line.text));
     else if (part.id === "ending") Object.assign(facts, { title: sign.name, caption: sign.line, link: sign.link.replace(/^https:\/\//, "") });
-    else if (part.id === "bug") facts.stops = own.slice(0, 3).map((line) => cut(line.text, 60));
-    else facts.caption = cut(own[0].text, 80);
+    else if (part.id === "bug") facts.stops = [...new Set(own.map((line) => BUG_LABELS[line.source.id]).filter(Boolean))];
+    else if (onScreen(own[0].text)) facts.caption = own[0].text;
     scenes.push({
       key: `scene-${scenes.length + 1}`,
       title: part.title,
