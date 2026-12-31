@@ -23,7 +23,7 @@ Branch: `utsav`. Status is updated as each item is built and verified.
 - Deployments use the bundled FFmpeg (GPL-3.0 build). A 30s export takes about a minute on preview; 90s videos are not yet tested there.
 
 ## Content
-- [ ] Full prompts from prompt-motion.com: not imported. Its acceptable use policy forbids scraping and bulk download; needs the owner's written permission (support@prompt-motion.com).
+- [x] Prompt Motion prompts and videos stored in S3 (preview) and shown on the Skills page. Permission reported by the project owner (in person); get it in writing.
 
 ## Cloud and operations
 - [ ] Deploy `SnowStudioWorkerPreview` / `SnowStudioWorkerProduction` CDK stacks (needs Docker Desktop running)
