@@ -3,6 +3,7 @@
 // file, and a signed-out visitor reads the note and leaves a reaction. The answers below are made up TEST data, never shown as anyone's story.
 //
 //   AWS_PROFILE=snow node backend/test/story.preview.js <site> <backend url>
+//   REPO=https://github.com/owner/name   also imports a project and expects a claim traced to its code
 import { randomBytes } from "node:crypto";
 import { chromium } from "playwright-core";
 import { createServerAdmin } from "@aws-amplifygen3/auth-js/server";
@@ -22,7 +23,17 @@ const check = (name, ok, extra = "") => {
   if (ok) passed += 1;
   else failed += 1;
 };
-const ANSWERS = [
+const repo = process.env.REPO ?? "";
+const repoName = repo.replace(/^https:\/\/github\.com\//, "");
+// With a repository the test answers talk about a game whose server checks battles, so there is code to quote.
+const GAME = [
+  "I built it for test players who want a fair pirate game in the browser.",
+  "I wanted nobody to be able to cheat by sending a made up battle result.",
+  "The hardest problem was that the browser could report a false win for a battle.",
+  "The server now replays the inputs of each battle before it pays any loot.",
+  "I am proud because the server decides every battle result.",
+];
+const ANSWERS = repo ? GAME : [
   "I built it for a test person who keeps forgetting which plants to water.",
   "I wanted a reminder because the plants kept drying out on busy days.",
   "The reminder was sent twice because the timer started again after a restart.",
@@ -53,8 +64,13 @@ try {
   await page.getByLabel("Password", { exact: true }).fill(password);
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
   await page.waitForURL("**/dashboard", { timeout: 60000 });
+  if (repo) {
+    await page.getByLabel("GitHub repository address").fill(repo);
+    await page.getByRole("button", { name: "Add my project" }).click();
+    await page.getByText(new RegExp(`Imported ${repoName.replace("/", "\\/")}: \\d+ files`)).waitFor({ timeout: 600000 });
+  }
   await page.goto(`${site}/story`);
-  await page.getByLabel("Your project").selectOption("none");
+  await page.getByLabel("Your project").selectOption(repo ? { label: repoName } : { value: "none" });
   let next = 0;
   for (let turn = 0; turn < 20 && (await page.getByTestId("story-ask").count()); turn += 1) {
     const label = await page.locator("label[for=story-answer]").innerText();
@@ -76,6 +92,10 @@ try {
   const lines = await page.getByTestId("story-lines").locator("textarea").evaluateAll((items) => items.map((item) => item.value));
   check("The real model writes a script that passes the checks", lines.length >= 3, `${lines.length} lines`);
   console.log(lines.map((line) => `      ${line}`).join("\n"));
+  if (repo) {
+    const checked = await page.getByTestId("story-lines").getByText(/^Checked against /).allInnerTexts();
+    check("At least one line is checked against real lines of the code", checked.length >= 1, checked.join("; "));
+  }
   await page.getByRole("button", { name: "This is my story" }).click();
   await page.getByRole("heading", { name: "Your voice" }).waitFor({ timeout: 60000 });
   await page.locator(".story-scene").first().waitFor({ timeout: 60000 });
@@ -94,6 +114,12 @@ try {
   await open.goto(`${site}/t/${slug}`);
   await open.getByTestId("story-note").waitFor({ timeout: 90000 });
   check("A visitor without an account sees the creator's note", (await open.getByTestId("story-note").innerText()).includes("A test of the story page."));
+  if (repo) {
+    await open.getByText("Traced to the code").click();
+    const href = await open.getByTestId("story-note").locator("details a").first().getAttribute("href");
+    const target = await fetch(href.split("#")[0]);
+    check("The claim links to the exact lines on GitHub", /\/blob\/[0-9a-f]{40}\/.+#L\d+-L\d+$/.test(href) && target.ok, href);
+  }
   await open.getByRole("button", { name: /^Love it/ }).click();
   await open.waitForTimeout(2500);
   await open.reload();
