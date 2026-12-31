@@ -20,7 +20,7 @@ const MIME_MAP: Record<string, string> = {
   '.md': 'text/markdown; charset=utf-8',
 };
 
-const VALID_KINDS = new Set(['uploads', 'audio', 'outputs', 'clips', 'code']);
+const VALID_KINDS = new Set(['uploads', 'audio', 'outputs', 'clips']);
 
 export async function GET(
   req: NextRequest,
@@ -42,10 +42,12 @@ export async function GET(
   }
 
   const ext = path.extname(name).toLowerCase();
-  const contentType = MIME_MAP[ext] ?? streamRes.contentType ?? 'application/octet-stream';
+  // Never trust the uploader's stored content type: unknown types download as binary.
+  const contentType = MIME_MAP[ext] ?? 'application/octet-stream';
   const headers: Record<string, string> = {
     'Content-Type': contentType,
     'Accept-Ranges': 'bytes',
+    'X-Content-Type-Options': 'nosniff',
   };
   if (streamRes.contentLength !== undefined) {
     headers['Content-Length'] = String(streamRes.contentLength);
@@ -53,7 +55,7 @@ export async function GET(
   if (streamRes.contentRange) {
     headers['Content-Range'] = streamRes.contentRange;
   }
-  if (req.nextUrl.searchParams.get('download') === '1') {
+  if (req.nextUrl.searchParams.get('download') === '1' || !MIME_MAP[ext]) {
     headers['Content-Disposition'] = `attachment; filename="${name}"`;
   }
 

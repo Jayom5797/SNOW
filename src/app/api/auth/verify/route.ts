@@ -62,11 +62,18 @@ export async function POST(req: NextRequest) {
         verificationMode: 'otp',
         deliveredViaSes: mail.deliveredViaSes,
         note: mail.note,
-        devCode: mail.deliveredViaSes ? undefined : issued.code,
+        devCode:
+          mail.deliveredViaSes || process.env.NODE_ENV === 'production' ? undefined : issued.code,
       });
     }
 
     // OTP verification (local fallback mode)
+    if (isAmplifyAuthEnabled()) {
+      return NextResponse.json(
+        { error: 'Open the confirmation link we emailed you, then sign in.' },
+        { status: 400 }
+      );
+    }
     const code = String(body.code || '').trim();
     if (code.length !== 6) {
       return NextResponse.json({ error: 'Enter the 6-digit verification code.' }, { status: 400 });

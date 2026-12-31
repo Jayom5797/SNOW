@@ -1,5 +1,13 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { GoogleGenAI } from '@google/genai';
+import {
+  canViewJob,
+  isJobOwner,
+  loginRequired,
+  requireOwnedJob,
+  toViewerJob,
+} from '@/lib/access';
+import { getCurrentSessionUser } from '@/lib/auth';
 import { getEnv } from '@/lib/env';
 import { generateStoryboardWithGemini } from '@/lib/gemini-director';
 import { getJobAsync, listJobsAsync, saveJobAsync } from '@/lib/job-store';
@@ -36,9 +44,11 @@ async function saveCode(jobId: string, code: string): Promise<void> {
 }
 
 export async function GET(req: NextRequest) {
-  const jobs = await listJobsAsync(30);
+  const user = await getCurrentSessionUser();
+  const jobs = (await listJobsAsync(100)).filter((j) => canViewJob(j, user)).slice(0, 30);
   const requestedId = req.nextUrl.searchParams.get('jobId');
-  const activeJob = (requestedId ? await getJobAsync(requestedId) : jobs[0]) ?? null;
+  const requested = requestedId ? await getJobAsync(requestedId) : jobs[0];
+  const activeJob = requested && canViewJob(requested, user) ? requested : null;
 
   if (!activeJob) {
     return NextResponse.json({
@@ -58,8 +68,11 @@ export async function GET(req: NextRequest) {
       aspectRatio: j.storyboard.aspectRatio,
       hasAudio: Boolean(j.narrationAudioUrl),
     })),
-    activeJob,
-    code: await readSavedCode(activeJob),
+    activeJob: toViewerJob(activeJob, user),
+    // Saved code runs in the browser, so only its author ever receives it.
+    code: isJobOwner(activeJob, user)
+      ? await readSavedCode(activeJob)
+      : generateEditableVideoCode(activeJob),
     remotionCode: generateRemotionReactExport(activeJob.storyboard),
   });
 }
@@ -76,9 +89,10 @@ export async function POST(req: NextRequest) {
       if (!jobId || !code) {
         return NextResponse.json({ error: 'Missing jobId or code.' }, { status: 400 });
       }
-      await saveCode(jobId, code);
-      const job = await getJobAsync(jobId);
-      if (job && body.storyboard) {
+      const { job, denied } = await requireOwnedJob(jobId);
+      if (denied) return denied;
+      await saveCode(job.id, code);
+      if (body.storyboard) {
         job.storyboard = body.storyboard;
         await saveJobAsync(job);
       }
@@ -87,6 +101,8 @@ export async function POST(req: NextRequest) {
 
     // 2. AI-edit existing React/Canvas video code using Free Tier gemini-3.8-flash
     if (action === 'ai-edit') {
+      const { job: ownedJob, denied } = await requireOwnedJob(String(body.jobId || ''));
+      if (denied) return denied;
       const env = getEnv();
       const currentCode = String(body.currentCode || '');
       const instruction = String(body.instruction || '').trim();
@@ -135,15 +151,15 @@ ${currentCode}`;
         );
       }
 
-      if (body.jobId && /^[a-zA-Z0-9_-]+$/.test(String(body.jobId))) {
-        await saveCode(String(body.jobId), updatedCode);
-      }
+      await saveCode(ownedJob.id, updatedCode);
 
       return NextResponse.json({ ok: true, code: updatedCode });
     }
 
     // 3. Generate a brand-new video + editable React code from a prompt
     if (action === 'new-from-prompt') {
+      const user = await getCurrentSessionUser();
+      if (!user) return loginRequired();
       await warmSnowCatalogFromS3();
       const prompt = String(body.prompt || '').trim();
       if (prompt.length < 3) {
@@ -183,6 +199,9 @@ ${currentCode}`;
         resources: [],
         storyboard,
         usedFallbackPlanner,
+        ownerId: user.id,
+        ownerName: user.name,
+        ownerEmail: user.email,
       };
       await saveJobAsync(newJob);
 
@@ -200,8 +219,8 @@ ${currentCode}`;
 
     // 4. Reset code back to freshly generated from storyboard
     if (action === 'reset' && body.jobId) {
-      const job = await getJobAsync(String(body.jobId));
-      if (!job) return NextResponse.json({ error: 'Job not found.' }, { status: 404 });
+      const { job, denied } = await requireOwnedJob(String(body.jobId));
+      if (denied) return denied;
       const code = generateEditableVideoCode(job);
       await saveCode(job.id, code);
       return NextResponse.json({

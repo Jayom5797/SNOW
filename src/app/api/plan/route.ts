@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { loginRequired, sanitizeResources } from '@/lib/access';
 import { getCurrentSessionUser } from '@/lib/auth';
 import { generateStoryboardWithGemini } from '@/lib/gemini-director';
 import { saveJobAsync } from '@/lib/job-store';
@@ -11,6 +12,7 @@ export const runtime = 'nodejs';
 export async function POST(req: NextRequest) {
   try {
     const user = await getCurrentSessionUser();
+    if (!user) return loginRequired();
     const body = await req.json();
     const parsed = PlanRequestSchema.safeParse(body);
     if (!parsed.success) {
@@ -21,7 +23,11 @@ export async function POST(req: NextRequest) {
     }
 
     await warmSnowCatalogFromS3();
-    const input = parsed.data;
+    const resources = sanitizeResources(parsed.data.resources);
+    if (!resources) {
+      return NextResponse.json({ error: 'Invalid uploaded resource.' }, { status: 400 });
+    }
+    const input = { ...parsed.data, resources };
     const { storyboard, usedFallbackPlanner, notice } =
       await generateStoryboardWithGemini(input);
 
@@ -44,9 +50,9 @@ export async function POST(req: NextRequest) {
       storyboard,
       usedFallbackPlanner,
       isPublic: true,
-      ownerId: user?.id,
-      ownerName: user?.name || 'Snow Creator',
-      ownerEmail: user?.email,
+      ownerId: user.id,
+      ownerName: user.name || 'Snow Creator',
+      ownerEmail: user.email,
       views: 0,
       likes: 0,
       comments: [],

@@ -3,7 +3,8 @@ import path from 'node:path';
 import { NextRequest, NextResponse } from 'next/server';
 import { ensureDir, getEnv } from '@/lib/env';
 import { encodeFramesToMp4 } from '@/lib/ffmpeg';
-import { getJobAsync, updateJobAsync } from '@/lib/job-store';
+import { requireOwnedJob } from '@/lib/access';
+import { updateJobAsync } from '@/lib/job-store';
 import { getObjectBuffer, isS3Enabled, putObjectBuffer } from '@/lib/storage';
 
 export const runtime = 'nodejs';
@@ -19,10 +20,8 @@ export async function POST(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const job = await getJobAsync(id);
-  if (!job) {
-    return NextResponse.json({ error: 'Job not found' }, { status: 404 });
-  }
+  const { job, denied } = await requireOwnedJob(id);
+  if (denied) return denied;
 
   const env = getEnv();
   const framesDir = path.join(env.clipsDir, `frames-${id}`);

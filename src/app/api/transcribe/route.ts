@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { loginRequired } from '@/lib/access';
+import { getCurrentSessionUser } from '@/lib/auth';
 import {
   getProviderStatus,
   getRecordingTranscriptionStatus,
@@ -8,6 +10,7 @@ import {
 export const runtime = 'nodejs';
 
 export async function GET(req: NextRequest) {
+  if (!(await getCurrentSessionUser())) return loginRequired();
   const jobName = req.nextUrl.searchParams.get('jobName')?.trim();
   if (!jobName) {
     return NextResponse.json({
@@ -29,6 +32,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
+    if (!(await getCurrentSessionUser())) return loginRequired();
     const status = getProviderStatus();
     if (!status.transcribeEnabled) {
       return NextResponse.json(
@@ -42,7 +46,7 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const s3Key = String(body.s3Key || '').trim();
-    if (!s3Key || !s3Key.startsWith('uploads/')) {
+    if (!/^uploads\/[a-zA-Z0-9._-]+$/.test(s3Key)) {
       return NextResponse.json(
         { error: 'Provide an s3Key under uploads/ (e.g. uploads/res-123.wav).' },
         { status: 400 }

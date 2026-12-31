@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { canViewJob, jobNotFound, requireOwnedJob, toViewerJob } from '@/lib/access';
+import { getCurrentSessionUser } from '@/lib/auth';
 import { deleteJobAsync, getJobAsync, saveJobAsync } from '@/lib/job-store';
 import { StoryboardSchema } from '@/lib/schemas';
 
@@ -12,10 +14,8 @@ export async function DELETE(
   if (!/^[a-zA-Z0-9_-]+$/.test(id)) {
     return NextResponse.json({ error: 'Invalid job ID' }, { status: 400 });
   }
-  const existing = await getJobAsync(id);
-  if (!existing) {
-    return NextResponse.json({ error: 'Job not found' }, { status: 404 });
-  }
+  const { denied } = await requireOwnedJob(id);
+  if (denied) return denied;
   await deleteJobAsync(id);
   return NextResponse.json({ ok: true });
 }
@@ -26,10 +26,9 @@ export async function GET(
 ) {
   const { id } = await context.params;
   const job = await getJobAsync(id);
-  if (!job) {
-    return NextResponse.json({ error: 'Job not found' }, { status: 404 });
-  }
-  return NextResponse.json({ job });
+  const user = await getCurrentSessionUser();
+  if (!job || !canViewJob(job, user)) return jobNotFound();
+  return NextResponse.json({ job: toViewerJob(job, user) });
 }
 
 export async function PATCH(
@@ -37,10 +36,8 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> }
 ) {
   const { id } = await context.params;
-  const job = await getJobAsync(id);
-  if (!job) {
-    return NextResponse.json({ error: 'Job not found' }, { status: 404 });
-  }
+  const { job, denied } = await requireOwnedJob(id);
+  if (denied) return denied;
 
   try {
     const body = await req.json();
