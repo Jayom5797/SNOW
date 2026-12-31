@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { loginRequired, sanitizeResources } from '@/lib/access';
 import { getCurrentSessionUser } from '@/lib/auth';
+import { keepAliveJson } from '@/lib/keep-alive';
 import { generateStoryboardWithGemini } from '@/lib/gemini-director';
 import { saveJobAsync } from '@/lib/job-store';
 import { warmSnowCatalogFromS3 } from '@/lib/snow-catalog';
@@ -22,12 +23,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    await warmSnowCatalogFromS3();
     const resources = sanitizeResources(parsed.data.resources);
     if (!resources) {
       return NextResponse.json({ error: 'Invalid uploaded resource.' }, { status: 400 });
     }
     const input = { ...parsed.data, resources };
+
+    return keepAliveJson(async () => {
+    await warmSnowCatalogFromS3();
     const { storyboard, usedFallbackPlanner, notice } =
       await generateStoryboardWithGemini(input);
 
@@ -59,7 +62,8 @@ export async function POST(req: NextRequest) {
     };
 
     await saveJobAsync(job);
-    return NextResponse.json({ job, notice });
+    return { job, notice };
+    });
   } catch (err) {
     const msg = err instanceof Error ? err.message : 'Failed to create storyboard.';
     return NextResponse.json({ error: msg }, { status: 500 });

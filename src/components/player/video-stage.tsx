@@ -183,7 +183,7 @@ export function VideoStage({
         body: JSON.stringify({ voice: job.ttsVoice || 'Kore' }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Voiceover failed.');
+      if (!res.ok || data.error) throw new Error(data.error || 'Voiceover failed.');
       if (data.job) onJobUpdated(data.job as StudioJob);
     } catch (err) {
       setActionError(err instanceof Error ? err.message : 'Voiceover failed.');

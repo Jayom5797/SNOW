@@ -7,6 +7,7 @@ import {
   requireOwnedJob,
   toViewerJob,
 } from '@/lib/access';
+import { keepAliveJson } from '@/lib/keep-alive';
 import { getCurrentSessionUser } from '@/lib/auth';
 import { getEnv } from '@/lib/env';
 import { generateStoryboardWithGemini } from '@/lib/gemini-director';
@@ -119,6 +120,7 @@ export async function POST(req: NextRequest) {
         );
       }
 
+      return keepAliveJson(async () => {
       const ai = new GoogleGenAI({ apiKey: env.apiKey });
       const prompt = `You are a creative motion-graphics engineer editing a Snow Studio live video file.
 Update the JavaScript/TSX file below according to the user's instruction.
@@ -145,22 +147,19 @@ ${currentCode}`;
         .trim();
 
       if (!updatedCode.includes('VIDEO_CONFIG') || !updatedCode.includes('SCENES')) {
-        return NextResponse.json(
-          { error: 'Gemini did not return valid VIDEO_CONFIG and SCENES exports. Try rephrasing.' },
-          { status: 422 }
-        );
+        return { error: 'Gemini did not return valid VIDEO_CONFIG and SCENES exports. Try rephrasing.' };
       }
 
       await saveCode(ownedJob.id, updatedCode);
 
-      return NextResponse.json({ ok: true, code: updatedCode });
+      return { ok: true, code: updatedCode };
+      });
     }
 
     // 3. Generate a brand-new video + editable React code from a prompt
     if (action === 'new-from-prompt') {
       const user = await getCurrentSessionUser();
       if (!user) return loginRequired();
-      await warmSnowCatalogFromS3();
       const prompt = String(body.prompt || '').trim();
       if (prompt.length < 3) {
         return NextResponse.json({ error: 'Enter a video prompt first.' }, { status: 400 });
@@ -168,6 +167,9 @@ ${currentCode}`;
       const durationSec = Math.max(30, Math.min(90, Number(body.durationSec) || 45));
       const aspectRatio = body.aspectRatio === '9:16' ? '9:16' : '16:9';
       const themeId = String(body.themeId || 'auto');
+
+      return keepAliveJson(async () => {
+      await warmSnowCatalogFromS3();
 
       const { storyboard, usedFallbackPlanner, notice } =
         await generateStoryboardWithGemini({
@@ -208,12 +210,13 @@ ${currentCode}`;
       const code = generateEditableVideoCode(newJob);
       await saveCode(newJob.id, code);
 
-      return NextResponse.json({
+      return {
         ok: true,
         job: newJob,
         code,
         remotionCode: generateRemotionReactExport(newJob.storyboard),
         notice,
+      };
       });
     }
 

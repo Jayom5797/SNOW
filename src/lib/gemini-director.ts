@@ -451,14 +451,14 @@ function buildFallbackStoryboard(
   };
 }
 
-const PLANNING_BUDGET_MS = 50_000;
+const PLANNING_BUDGET_MS = 45_000;
 
 export async function generateStoryboardWithGemini(
   request: PlanRequest
 ): Promise<{ storyboard: Storyboard; usedFallbackPlanner: boolean; notice?: string }> {
   const env = getEnv();
 
-  // Deployed requests are cut off at 60s, so planning works to a fixed deadline.
+  // The function limit is 60s, so planning works to a fixed deadline.
   const deadline = Date.now() + PLANNING_BUDGET_MS;
 
   // Step 1: Nova picks the skills. Its style then drives the palette and the prompt.

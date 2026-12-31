@@ -139,7 +139,7 @@ export default function StudioPage() {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Failed to generate storyboard.');
+      if (!res.ok || data.error) throw new Error(data.error || 'Failed to generate storyboard.');
       setJob(data.job as StudioJob);
       setActiveTime(0);
       if (data.notice) setNotice(data.notice);

@@ -751,7 +751,7 @@ export function drawOverlay(ctx, state) {
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'AI edit failed.');
+      if (!res.ok || data.error) throw new Error(data.error || 'AI edit failed.');
 
       const js = stripExportsForEval(data.code);
       const parsed = new Function(
