@@ -36,6 +36,9 @@ import { runQa } from '@/lib/studio/qa';
 import { SceneLayers } from '@/components/snow-studio/scene-layers';
 import { requestSceneDesign } from '@/lib/design-client';
 import { compileDraw } from '@/lib/studio/sandbox';
+import { ComponentInspector } from '@/components/snow-studio/component-inspector';
+import { componentBox, corners, drawSelection, hitComponent, type Box } from '@/lib/studio/art-edit';
+import type { ArtComponent } from '@/lib/studio/scene-art';
 import { finalizeExport } from '@/lib/export-client';
 import { LAYER_COLORS, resolveStylePack } from '@/lib/studio/settings';
 import { ThinkingOrb } from '@/components/ui/thinking-orb';
@@ -237,7 +240,9 @@ export function CodeStudioClient() {
   const [showQa, setShowQa] = useState(false);
   const [showSheet, setShowSheet] = useState(false);
   const [editAll, setEditAll] = useState(false);
-  const [artIndex, setArtIndex] = useState(0);
+  const [artIndex, setArtIndex] = useState(-1);
+  const artBoxRef = useRef<Box | null>(null);
+  const artDragRef = useRef<{ mode: 'move' | 'resize'; startX: number; startY: number; origin: ArtComponent; cx: number; cy: number; before: Storyboard; moved: boolean } | null>(null);
   const [artDraft, setArtDraft] = useState<string | null>(null);
   const [designing, setDesigning] = useState<string | null>(null);
   const [codeView, setCodeView] = useState<'overlay' | 'ship' | 'remotion'>('overlay');
@@ -464,16 +469,30 @@ export function drawOverlay(ctx, state) {
       const ctx = canvas.getContext('2d');
       if (!ctx) return;
 
+      const sceneId = storyboard.scenes[selectedSceneIdx]?.id;
+      const art = sceneId ? storyboard.studio?.art?.[sceneId]?.components : undefined;
+      const editingArt = editorMode === 'edit' && !playing && Boolean(art?.length);
       renderStoryboardFrame({
         ctx,
         width: canvasW,
         height: canvasH,
-        storyboard,
+        // Camera recipes are paused while editing so the selection box lines up with the art.
+        storyboard: editingArt ? { ...storyboard, studio: { ...storyboard.studio, recipes: {} } } : storyboard,
         currentTimeSec: t,
         showSubtitles,
         fx: effectiveFx,
         customOverlay: overlayFn,
       });
+      artBoxRef.current = null;
+      const chosen = editingArt ? art?.[artIndex] : undefined;
+      const timing = timings[selectedSceneIdx];
+      if (chosen && !chosen.hidden && timing && t >= timing.startSec && t < timing.endSec) {
+        const box = componentBox(chosen, storyboard, selectedSceneIdx, t - timing.startSec, canvasW, canvasH);
+        if (box) {
+          artBoxRef.current = box;
+          drawSelection(ctx, box, chosen.name, Boolean(chosen.locked));
+        }
+      }
 
       if (showSafeZones) {
         ctx.save();
@@ -486,7 +505,7 @@ export function drawOverlay(ctx, state) {
         ctx.restore();
       }
     },
-    [storyboard, canvasW, canvasH, showSubtitles, effectiveFx, overlayFn, showSafeZones]
+    [storyboard, canvasW, canvasH, showSubtitles, effectiveFx, overlayFn, showSafeZones, selectedSceneIdx, artIndex, editorMode, playing, timings]
   );
 
   useEffect(() => {
@@ -772,13 +791,41 @@ export function drawOverlay(ctx, state) {
   };
 
   const artComponents = selectedScene ? storyboard?.studio?.art?.[selectedScene.id]?.components : undefined;
-  const updateArt = (index: number, patch: { code?: string; hidden?: boolean }) => {
+  const setComponents = (
+    change: (list: ArtComponent[]) => ArtComponent[],
+    apply: (update: (prev: Storyboard) => Storyboard) => void = commitStoryboard
+  ) => {
     if (!selectedScene) return;
     const sceneId = selectedScene.id;
-    commitStoryboard((prev) => {
-      const components = (prev.studio?.art?.[sceneId]?.components || []).map((c, i) => (i === index ? { ...c, ...patch } : c));
+    apply((prev) => {
+      const components = change(prev.studio?.art?.[sceneId]?.components || []);
       return { ...prev, studio: { ...prev.studio, art: { ...prev.studio?.art, [sceneId]: { components } } } };
     });
+  };
+  const patchArt = (index: number, patch: Partial<ArtComponent>, set: (update: (prev: Storyboard) => Storyboard) => void) =>
+    setComponents(
+      (list) => list.map((c, i) => (i === index ? { ...c, ...patch } : c)),
+      set
+    );
+  const updateArt = (index: number, patch: Partial<ArtComponent>) =>
+    setComponents((list) =>
+      list.map((c, i) => (i === index ? { ...c, ...patch } : c))
+    );
+  /** A whole drag becomes a single undo step. */
+  const endArtDrag = () => {
+    const drag = artDragRef.current;
+    artDragRef.current = null;
+    if (drag?.moved) setHistoryStack((h) => [...h.slice(-19), drag.before]);
+  };
+  const moveArt = (index: number, direction: -1 | 1) => {
+    const target = index + direction;
+    setComponents((list) => {
+      if (target < 0 || target >= list.length) return list;
+      const next = [...list];
+      [next[index], next[target]] = [next[target], next[index]];
+      return next;
+    });
+    setArtIndex(target);
   };
   const applyArtCode = () => {
     if (artDraft === null) return;
@@ -1035,7 +1082,9 @@ export function drawOverlay(ctx, state) {
       {/* Main 3-Column IDE Workspace */}
       <div className="grid flex-1 grid-cols-1 lg:grid-cols-[240px_minmax(0,1fr)_350px]">
         {/* LEFT PANE: Component Tree */}
-        <aside className="flex flex-col border-b border-[#1D2736] bg-[#0B1018] lg:border-r lg:border-b-0">
+        <aside className="border-b border-[#1D2736] bg-[#0B1018] lg:relative lg:border-r lg:border-b-0">
+          {/* Absolute on desktop so long lists scroll here and never push the preview. */}
+          <div className="flex flex-col lg:absolute lg:inset-0 lg:overflow-y-auto">
           <div className="flex items-center justify-between border-b border-[#1D2736] px-3 py-2.5">
             <span className="font-mono-code text-[11px] font-semibold uppercase tracking-wider text-[#8EA3BA]">
               Components ({storyboard.scenes.length})
@@ -1050,7 +1099,7 @@ export function drawOverlay(ctx, state) {
             </button>
           </div>
 
-          <div className="flex-1 space-y-1 overflow-y-auto p-2">
+          <div className="min-h-[200px] flex-1 space-y-1 overflow-y-auto p-2">
             {timings.map((t, idx) => {
               const selected = idx === selectedSceneIdx;
               const isPlayingHere = activeTiming?.index === idx;
@@ -1152,7 +1201,13 @@ export function drawOverlay(ctx, state) {
               onSelect={(i) => {
                 setArtIndex(i);
                 setArtDraft(null);
-                setInspectorTab('code');
+                setSelectedLayer(null);
+                // Show the scene so the selection box is visible.
+                if (selectedTiming && (activeTime < selectedTiming.startSec || activeTime >= selectedTiming.endSec)) {
+                  setPlaying(false);
+                  setActiveTime(selectedTiming.startSec + Math.min(3, selectedTiming.durationSec / 2));
+                }
+                if (inspectorTab !== 'code') setInspectorTab('props');
               }}
               onToggle={(i, hidden) => updateArt(i, { hidden })}
               onDesignScene={() => selectedScene && void designScenes([selectedScene.id])}
@@ -1254,6 +1309,7 @@ export function drawOverlay(ctx, state) {
               <option value="warm-parchment">Warm Parchment</option>
             </select>
           </div>
+          </div>
         </aside>
 
         {/* CENTER PANE: Frame-Accurate Preview Stage */}
@@ -1271,7 +1327,7 @@ export function drawOverlay(ctx, state) {
             <div className="flex w-full max-w-[920px] items-center justify-between px-1 font-mono-code text-[10.5px]">
               {editorMode === 'edit' ? (
                 <span className="text-[#E9AD52]">
-                  ● EDIT MODE · Click any component on the canvas (Ship, Waves, Moon, Lighthouse, Compass) to select
+                  ● EDIT MODE · Click a component to select it, drag to move, drag a corner to resize
                 </span>
               ) : (
                 <span className="text-[#57C4D8]">
@@ -1299,6 +1355,33 @@ export function drawOverlay(ctx, state) {
                   const rect = e.currentTarget.getBoundingClientRect();
                   const cx = ((e.clientX - rect.left) / rect.width) * canvasW;
                   const cy = ((e.clientY - rect.top) / rect.height) * canvasH;
+                  const art = storyboard.studio?.art?.[activeTiming.scene.id]?.components;
+                  if (art?.length) {
+                    const sceneIndex = activeTiming.index;
+                    const local = Math.max(0, activeTime - activeTiming.startSec);
+                    const box = artBoxRef.current;
+                    const onHandle = box && sceneIndex === selectedSceneIdx && corners(box).some(([x, y]) => Math.hypot(cx - Math.max(6, Math.min(canvasW - 6, x)), cy - Math.max(6, Math.min(canvasH - 6, y))) < 18);
+                    const index = onHandle ? artIndex : hitComponent(art, storyboard, sceneIndex, local, canvasW, canvasH, cx, cy);
+                    setPlaying(false);
+                    setSelectedSceneIdx(sceneIndex);
+                    setSelectedLayer(null);
+                    setArtIndex(index);
+                    setArtDraft(null);
+                    if (index < 0) return;
+                    setInspectorTab('props');
+                    let origin = art[index];
+                    if (origin.locked) return;
+                    const bounds = componentBox(origin, storyboard, sceneIndex, local, canvasW, canvasH);
+                    if (!bounds) return;
+                    const centerX = bounds.x + bounds.w / 2;
+                    const centerY = bounds.y + bounds.h / 2;
+                    // First adjustment: pivot on the component's own center so it resizes in place.
+                    if (origin.pivotX === undefined && !origin.x && !origin.y && (origin.scale ?? 1) === 1 && !origin.rotate) {
+                      origin = { ...origin, pivotX: centerX / canvasW, pivotY: centerY / canvasH };
+                    }
+                    artDragRef.current = { mode: onHandle ? 'resize' : 'move', startX: cx, startY: cy, origin, cx: centerX, cy: centerY, before: storyboard, moved: false };
+                    return;
+                  }
                   const hit = hitTestVisualLayer(
                     cx,
                     cy,
@@ -1350,6 +1433,20 @@ export function drawOverlay(ctx, state) {
                   }
                 }}
                 onMouseMove={(e) => {
+                  const drag = artDragRef.current;
+                  if (drag && editorMode === 'edit') {
+                    const bounds = e.currentTarget.getBoundingClientRect();
+                    const px = ((e.clientX - bounds.left) / bounds.width) * canvasW;
+                    const py = ((e.clientY - bounds.top) / bounds.height) * canvasH;
+                    if (!drag.moved && Math.hypot(px - drag.startX, py - drag.startY) < 3) return;
+                    drag.moved = true;
+                    const patch =
+                      drag.mode === 'move'
+                        ? { x: (drag.origin.x ?? 0) + (px - drag.startX) / canvasW, y: (drag.origin.y ?? 0) + (py - drag.startY) / canvasH }
+                        : { scale: Math.max(0.1, Math.min(6, ((drag.origin.scale ?? 1) * Math.hypot(px - drag.cx, py - drag.cy)) / Math.max(20, Math.hypot(drag.startX - drag.cx, drag.startY - drag.cy)))) };
+                    patchArt(artIndex, { pivotX: drag.origin.pivotX, pivotY: drag.origin.pivotY, ...patch }, (update) => setStoryboard((prev) => (prev ? update(prev) : prev)));
+                    return;
+                  }
                   const d = dragRef.current;
                   if (!d || editorMode !== 'edit') return;
                   const rect = e.currentTarget.getBoundingClientRect();
@@ -1381,9 +1478,11 @@ export function drawOverlay(ctx, state) {
                 }}
                 onMouseUp={() => {
                   dragRef.current = null;
+                  endArtDrag();
                 }}
                 onMouseLeave={() => {
                   dragRef.current = null;
+                  endArtDrag();
                 }}
                 onClick={() => {
                   if (editorMode === 'preview') {
@@ -1536,7 +1635,8 @@ export function drawOverlay(ctx, state) {
         </main>
 
         {/* RIGHT PANE: Remotion Props / Component Code / AI Inspector */}
-        <aside className="flex flex-col border-t border-[#1D2736] bg-[#0B1018] lg:border-t-0 lg:border-l">
+        <aside className="border-t border-[#1D2736] bg-[#0B1018] lg:relative lg:border-t-0 lg:border-l">
+          <div className="flex flex-col lg:absolute lg:inset-0">
           <div className="grid grid-cols-4 border-b border-[#1D2736] bg-[#0D131D] text-xs font-medium">
             {(
               [
@@ -1563,6 +1663,27 @@ export function drawOverlay(ctx, state) {
           </div>
 
           <div className="flex-1 overflow-y-auto p-3.5">
+            {inspectorTab === 'props' && !selectedLayer && artComponents?.[artIndex] && (
+              <div className="mb-3 border-b border-[#1D2736] pb-3">
+                <ComponentInspector
+                  component={artComponents[artIndex]}
+                  index={artIndex}
+                  total={artComponents.length}
+                  onChange={(patch) => updateArt(artIndex, patch)}
+                  onMove={(direction) => moveArt(artIndex, direction)}
+                  onDuplicate={() => {
+                    const copy = artComponents[artIndex];
+                    setComponents((list) => [...list, { ...copy, name: `${copy.name}Copy`.slice(0, 40), locked: false, x: (copy.x ?? 0) + 0.04, y: (copy.y ?? 0) + 0.04 }]);
+                    setArtIndex(artComponents.length);
+                  }}
+                  onDelete={() => {
+                    setComponents((list) => list.filter((_, i) => i !== artIndex));
+                    setArtIndex(-1);
+                  }}
+                />
+              </div>
+            )}
+
             {inspectorTab === 'props' && selectedLayer && (
               <div className="mb-3 flex items-center justify-between rounded-lg border border-[#243245] bg-[#101824] px-2.5 py-2 text-xs">
                 <span className={isSelectedLayerLocked ? 'font-semibold text-[#E07A5F]' : 'text-[#9FB3C8]'}>
@@ -2733,6 +2854,7 @@ export function drawOverlay(ctx, state) {
               </form>
             )}
             </fieldset>
+          </div>
           </div>
         </aside>
       </div>

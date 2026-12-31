@@ -6,6 +6,26 @@ export interface ArtComponent {
   name: string;
   code: string;
   hidden?: boolean;
+  locked?: boolean;
+  /** Editor adjustments. x/y are fractions of the frame; pivot is set from the component's own bounds. */
+  x?: number;
+  y?: number;
+  scale?: number;
+  rotate?: number;
+  opacity?: number;
+  pivotX?: number;
+  pivotY?: number;
+  /** Replacement colors, keyed by the upper-case hex written in the code. */
+  colors?: Record<string, string>;
+}
+
+function recolor(component: ArtComponent) {
+  const { code, colors } = component;
+  if (!colors || !Object.keys(colors).length) return code;
+  return code.replace(/#[0-9a-fA-F]{6}\b/g, (hex) => {
+    const next = colors[hex.toUpperCase()];
+    return next && /^#[0-9a-fA-F]{6}$/.test(next) ? next : hex;
+  });
 }
 
 // Only these reach scene code. No canvas element, no image or filter URLs, no pixel reads.
@@ -23,18 +43,20 @@ const PROPS = [
 
 const FONT = '"Inter Tight", "Plus Jakarta Sans", system-ui, sans-serif';
 
-function facade(ctx: CanvasRenderingContext2D) {
+function facade(ctx: CanvasRenderingContext2D, opacity = 1) {
   const target = ctx as unknown as Record<string, unknown>;
   const safe: Record<string, unknown> = {};
   for (const name of METHODS) safe[name] = (target[name] as (...a: unknown[]) => unknown)?.bind(ctx);
   for (const prop of PROPS) {
+    const factor = prop === 'globalAlpha' ? opacity : 1;
     Object.defineProperty(safe, prop, {
-      get: () => target[prop],
+      get: () => (factor === 1 ? target[prop] : Number(target[prop]) / (factor || 1)),
       set: (v) => {
-        target[prop] = v;
+        target[prop] = factor === 1 ? v : Number(v) * factor;
       },
     });
   }
+  if (opacity !== 1) ctx.globalAlpha *= opacity;
   return Object.freeze(safe);
 }
 
@@ -147,12 +169,19 @@ export function drawComponents(
   const failed: string[] = [];
   for (const component of components) {
     if (component.hidden) continue;
-    const draw = compiled(component.code);
+    const draw = compiled(recolor(component));
     ctx.save();
+    const px = (component.pivotX ?? 0.5) * w;
+    const py = (component.pivotY ?? 0.5) * h;
+    ctx.translate(px + (component.x ?? 0) * w, py + (component.y ?? 0) * h);
+    ctx.rotate(((component.rotate ?? 0) * Math.PI) / 180);
+    ctx.scale(component.scale ?? 1, component.scale ?? 1);
+    ctx.translate(-px, -py);
     try {
       if (!draw) throw new Error('invalid');
       const state = { ...sceneState(scene, palette, w, h, time), ...helpers(ctx, w, h) };
-      draw(safe, state);
+      // The component's opacity multiplies whatever alpha its code sets.
+      draw(component.opacity === undefined || component.opacity === 1 ? safe : facade(ctx, component.opacity), state);
     } catch {
       failed.push(component.name);
     }

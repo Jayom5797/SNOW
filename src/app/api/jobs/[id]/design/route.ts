@@ -31,11 +31,16 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     // Re-read so a slow generation does not overwrite changes made meanwhile.
     const latest = (await getJobAsync(id)) ?? job;
     const studio = latest.storyboard.studio ?? {};
+    const before = studio.art?.[scene.id]?.components ?? [];
+    const merged = components.map((c) => {
+      const old = before.find((o) => o.name === c.name);
+      return old ? { ...old, code: c.code } : c;
+    });
     await saveJobAsync({
       ...latest,
       outputVideoUrl: undefined,
-      storyboard: { ...latest.storyboard, studio: { ...studio, art: { ...studio.art, [scene.id]: { components } } } },
+      storyboard: { ...latest.storyboard, studio: { ...studio, art: { ...studio.art, [scene.id]: { components: merged } } } },
     });
-    return { sceneId: scene.id, components, model };
+    return { sceneId: scene.id, components: merged, model };
   });
 }

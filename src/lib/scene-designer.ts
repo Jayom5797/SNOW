@@ -12,7 +12,7 @@ const RULES = `You are a senior motion-graphics artist. Write the Canvas 2D draw
 Return ONLY JSON: {"components":[{"name":"PascalCaseName","code":"..."}]}
 
 COMPONENTS
-- 4 to 6 components, under 170 lines of code in total, drawn in array order: first the full-frame background, then scenery, then the main subject, then text.
+- 5 to 8 components, under 190 lines of code in total. Every distinct object the viewer would want to move or resize on its own (a laptop, a person, a bee, a chart, the title) is its OWN component. Drawn in array order: first the full-frame background, then scenery, then the main subject, then text.
 - Name each one after what it draws for THIS topic (for example Honeycomb, WorkerBee, FlowerMeadow, Title). Never generic names like Layer1.
 - Draw the actual subject of the scene with real shapes: people, objects, creatures, places, charts. Rich and specific, with depth, gradients, light and continuous motion. No plain boxes of text as the main visual.
 

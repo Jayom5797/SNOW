@@ -126,8 +126,23 @@ export const StudioSchema = z.object({
       z.string(),
       z.object({
         components: z
-          .array(z.object({ name: z.string().max(40), code: z.string().max(8000), hidden: z.boolean().optional() }))
-          .max(8),
+          .array(
+            z.object({
+              name: z.string().max(40),
+              code: z.string().max(8000),
+              hidden: z.boolean().optional(),
+              locked: z.boolean().optional(),
+              x: num(-2, 2).optional(),
+              y: num(-2, 2).optional(),
+              scale: num(0.05, 8).optional(),
+              rotate: num(-360, 360).optional(),
+              opacity: num(0, 1).optional(),
+              pivotX: num(-1, 2).optional(),
+              pivotY: num(-1, 2).optional(),
+              colors: z.record(z.string(), z.string().max(9)).optional(),
+            })
+          )
+          .max(12),
       })
     )
     .optional(),
