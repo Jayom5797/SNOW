@@ -34,7 +34,8 @@ export async function requestSceneDesign(
   sceneId: string,
   instruction?: string
 ): Promise<ArtComponent[]> {
-  const components = await post(jobId, sceneId, instruction);
+  // Busy models often succeed on a second try.
+  const components = await post(jobId, sceneId, instruction).catch(() => post(jobId, sceneId, instruction));
   const failed = broken(components, storyboard, sceneId);
   if (!failed.length) return components;
   // One repair pass: the server now holds these components as the current ones.
