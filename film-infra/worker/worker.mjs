@@ -3,6 +3,7 @@
 // Tasks that call Kiro also get KIRO_API_KEYS as a secret. The task holds no AWS credentials:
 // everything goes through the Snow API, and files go out through presigned upload links.
 import { runCollect } from './collect.mjs';
+import { runDirector } from './director.mjs';
 import { runKit } from './kit.mjs';
 import { runProbe } from './probe.mjs';
 import { runMux, runRender } from './render.mjs';
@@ -75,6 +76,10 @@ async function main() {
   }
   if (job.kind === 'kit') {
     await report({ type: 'result', result: await runKit({ job, keys, report, uploadUrls, downloadUrls }) });
+    return;
+  }
+  if (job.kind === 'film') {
+    await report({ type: 'result', result: await runDirector({ job, keys, report, uploadUrls, downloadUrls }) });
     return;
   }
   if (job.kind === 'render') {

@@ -13,7 +13,7 @@
 // Every resource is tagged project=snow-v2, component=film-engine. Nothing here prints a key or token.
 import { spawnSync } from 'node:child_process';
 import { createHmac, randomBytes } from 'node:crypto';
-import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -373,38 +373,34 @@ async function main() {
     const res = await fetch('https://snow-v2.amplify.app/api/film/worker/report', { method: 'POST', headers: { 'content-type': 'application/json', 'x-film-job-token': jobToken, 'user-agent': 'snow-film-cli/1' }, body: JSON.stringify({ jobId: id, type: 'result', result: { director: 'cli', durationSec: timeline.durationSec } }) });
     console.log(`film ${id}: report answered ${res.status}`);
     if (!res.ok) throw new Error(await res.text());
-    const read = (jobId) => {
-      aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${jobId}/job.json`, file, '--only-show-errors'], { json: false, allowFail: true });
-      return JSON.parse(readFileSync(file, 'utf8'));
-    };
-    let shown = 0;
-    for (let i = 0; i < 180; i++) {
-      await sleep(10_000);
-      const cur = read(id);
-      for (const e of cur.events.slice(shown)) console.log(`  ${e.at.slice(11, 19)} ${e.message}`);
-      shown = cur.events.length;
-      if (cur.status === 'completed' || cur.status === 'failed') {
-        const wall = Math.round((Date.now() - started) / 1000);
-        console.log(`status: ${cur.status}${cur.error ? `, error: ${cur.error}` : ''}; ${wall} s from the report to the end`);
-        const out = path.join(os.tmpdir(), `film-${id}`);
-        const stats = [];
-        for (const p of cur.renders ?? []) {
-          const r = read(p.jobId);
-          stats.push({ index: p.index, jobId: p.jobId, status: r.status, error: r.error, created: r.createdAt, updated: r.updatedAt, stats: r.result?.stats });
-        }
-        if (cur.muxJobId) {
-          aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${cur.muxJobId}/final.mp4`, path.join(out, 'final.mp4'), '--only-show-errors'], { json: false, allowFail: true });
-          aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${cur.muxJobId}/sheet.jpg`, path.join(out, 'sheet.jpg'), '--only-show-errors'], { json: false, allowFail: true });
-          const m = read(cur.muxJobId);
-          stats.push({ mux: cur.muxJobId, status: m.status, error: m.error, result: m.result, created: m.createdAt, updated: m.updatedAt });
-        }
-        writeFileSync(path.join(out, 'render-stats.json'), JSON.stringify({ film: cur, parts: stats, wallSec: wall }, null, 2));
-        console.log(`files in ${out}`);
-        rmSync(dir, { recursive: true, force: true });
-        return;
-      }
-    }
-    throw new Error('the film did not finish in 30 minutes');
+    await waitForFilm(id, started, dir);
+    return;
+  }
+
+  if (cmd === 'direct') {
+    // The full film from a finished kit: the director (script, voice, timeline), then the parallel render and the join.
+    // The same job the "Make the film" button starts; choices.json of the kit is used when it exists.
+    const kitJobId = rest[0];
+    if (!/^kit-[A-Za-z0-9_-]+$/.test(kitJobId ?? '')) throw new Error('Usage: direct <kitJobId> [--duration 180] [--voice Matthew]');
+    const o = outputs();
+    const token = getSecret(PARAM_TOKEN);
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'film-direct-'));
+    const file = path.join(dir, 'job.json');
+    aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${kitJobId}/job.json`, file, '--only-show-errors'], { json: false });
+    const kitJob = JSON.parse(readFileSync(file, 'utf8'));
+    if (kitJob.status !== 'completed') throw new Error(`kit ${kitJobId} is ${kitJob.status}`);
+    const id = `film-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+    const now = new Date().toISOString();
+    const voice = flagValue('voice');
+    const job = { id, kind: 'film', status: 'queued', stage: 'directing', createdAt: now, updatedAt: now, ownerId: 'cli', input: { kitJobId, sourceJobId: kitJobId, readJobs: [kitJobId, kitJob.input.sourceJobId], durationSec: Number(flagValue('duration') ?? 180), story: kitJob.input.story ?? {}, maxCredits: Number(flagValue('credits') ?? 3), ...(voice ? { voice } : {}) }, events: [{ at: now, message: `Film created by the CLI from kit ${kitJobId}.` }], usage: [] };
+    writeFileSync(file, JSON.stringify(job));
+    aws(['s3', 'cp', file, `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${id}/job.json`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
+    const started = Date.now();
+    const res = await fetch(o.DispatchUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-cli/1' }, body: JSON.stringify({ jobId: id, kind: 'film', callbackBase: 'https://snow-v2.amplify.app' }) });
+    if (!res.ok) throw new Error(`dispatch answered ${res.status}: ${await res.text()}`);
+    console.log(`film ${id} started`);
+    await waitForFilm(id, started, dir);
+    return;
   }
 
   if (cmd === 'scan-logs') {
@@ -473,6 +469,47 @@ async function main() {
 
   console.error('Usage: node scripts/film-infra.mjs secrets | deploy | build | link-amplify <email> | probe | collect <repo> [live] | scan-logs | status | destroy --yes');
   process.exit(2);
+}
+
+/** Follows a film job to its end, then downloads the video, the contact sheet, the script and per-part timings. */
+async function waitForFilm(id, started, dir) {
+  const file = path.join(dir, 'poll.json');
+  const read = (jobId) => {
+    aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${jobId}/job.json`, file, '--only-show-errors'], { json: false, allowFail: true });
+    return JSON.parse(readFileSync(file, 'utf8'));
+  };
+  let shown = 0;
+  for (let i = 0; i < 240; i++) {
+    await sleep(10_000);
+    const cur = read(id);
+    for (const e of cur.events.slice(shown)) console.log(`  ${e.at.slice(11, 19)} ${e.message}`);
+    shown = cur.events.length;
+    if (cur.status === 'completed' || cur.status === 'failed') {
+      const wall = Math.round((Date.now() - started) / 1000);
+      console.log(`status: ${cur.status}${cur.error ? `, error: ${cur.error}` : ''}; ${wall} s in all`);
+      const out = path.join(os.tmpdir(), `film-${id}`);
+      mkdirSync(out, { recursive: true });
+      const get = (key, name) => aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${key}`, path.join(out, name), '--only-show-errors'], { json: false, allowFail: true });
+      get(`${id}/script.json`, 'script.json');
+      get(`${id}/timeline.json`, 'timeline.json');
+      const stats = [];
+      for (const p of cur.renders ?? []) {
+        const r = read(p.jobId);
+        stats.push({ index: p.index, jobId: p.jobId, status: r.status, error: r.error, created: r.createdAt, updated: r.updatedAt, stats: r.result?.stats });
+      }
+      if (cur.muxJobId) {
+        get(`${cur.muxJobId}/final.mp4`, 'final.mp4');
+        get(`${cur.muxJobId}/sheet.jpg`, 'sheet.jpg');
+        const m = read(cur.muxJobId);
+        stats.push({ mux: cur.muxJobId, status: m.status, error: m.error, result: m.result, created: m.createdAt, updated: m.updatedAt });
+      }
+      writeFileSync(path.join(out, 'render-stats.json'), JSON.stringify({ film: cur, parts: stats, wallSec: wall }, null, 2));
+      console.log(`files in ${out}`);
+      rmSync(dir, { recursive: true, force: true });
+      return;
+    }
+  }
+  throw new Error('the film did not finish in 40 minutes');
 }
 
 function stackExists() {

@@ -15,6 +15,10 @@ interface JobView {
   error?: string;
   kitJobId?: string;
 }
+interface FilmLinks {
+  videoUrl: string;
+  sheetUrl: string | null;
+}
 interface KitComponent {
   id: string;
   kind: string;
@@ -63,6 +67,8 @@ export default function NewFilmPage() {
   const [chosen, setChosen] = useState<Set<string>>(new Set());
   const [missed, setMissed] = useState('');
   const [saved, setSaved] = useState('');
+  const [film, setFilm] = useState<JobView | null>(null);
+  const [links, setLinks] = useState<FilmLinks | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const stop = () => {
@@ -127,8 +133,39 @@ export default function NewFilmPage() {
     }
   };
 
+  const make = async () => {
+    if (!kitJob) return;
+    setSaved('');
+    setError('');
+    setFilm(null);
+    setLinks(null);
+    try {
+      const data = await readJson<{ filmId: string }>(
+        await fetch(`/api/film/kit/${kitJob.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chosen: [...chosen], hidden: [], missed: missed || undefined, make: true, durationSec }) })
+      );
+      stop();
+      timer.current = setInterval(async () => {
+        try {
+          const r = await readJson<{ job: JobView; links: FilmLinks | null }>(await fetch(`/api/film/jobs/${data.filmId}`, { cache: 'no-store' }));
+          setFilm(r.job);
+          if (r.job.status === 'completed') {
+            setLinks(r.links);
+            stop();
+          }
+          if (r.job.status === 'failed') stop();
+        } catch (err) {
+          setError(err instanceof Error ? err.message : 'Could not read the progress.');
+          stop();
+        }
+      }, 4000);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start the film.');
+    }
+  };
+
   const running = Boolean(collect && !kit && collect.status !== 'failed' && kitJob?.status !== 'failed');
-  const events = [...(collect?.events ?? []), ...(kitJob?.events ?? [])];
+  const making = Boolean(film && film.status !== 'completed' && film.status !== 'failed');
+  const events = [...(collect?.events ?? []), ...(kitJob?.events ?? []), ...(film?.events ?? [])];
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
@@ -245,8 +282,22 @@ export default function NewFilmPage() {
               <label className={label} htmlFor="missed">Something we missed?</label>
               <textarea id="missed" className={field} rows={2} placeholder="A file path, or describe the effect or screen" value={missed} onChange={(e) => setMissed(e.target.value)} />
             </div>
-            <button type="button" className={primary} onClick={() => void save()}>Save my choices ({chosen.size})</button>
+            <div className="flex flex-wrap gap-3">
+              <button type="button" className={primary} disabled={making || chosen.size === 0} onClick={() => void make()}>
+                {making ? 'Making the film...' : `Make the film (${chosen.size} parts, ${durationSec} s)`}
+              </button>
+              <button type="button" className="rounded-lg border border-[var(--border)] px-4 py-2 text-sm" onClick={() => void save()}>Only save my choices</button>
+            </div>
             {saved && <p className="text-sm text-[var(--fg-muted)]">{saved}</p>}
+            {film?.status === 'failed' && <p className="text-sm text-[var(--danger)]">{film.error || 'The film failed.'}</p>}
+          </section>
+        )}
+
+        {links?.videoUrl && (
+          <section className="space-y-3">
+            <h2 className="text-lg font-semibold">Your film</h2>
+            <video src={links.videoUrl} controls className="w-full rounded-xl border border-[var(--border)] bg-black" />
+            <a href={links.videoUrl} download className="text-sm text-[var(--accent)] underline">Download the video</a>
           </section>
         )}
       </main>

@@ -23,6 +23,40 @@ export async function createAndDispatch(job: FilmJob): Promise<{ ok: true; id: s
   }
 }
 
+/**
+ * Starts the director for a kit whose choices are saved. The film job then drives its own render and join
+ * (see render.ts). Returns the film job id, or an error the user can read.
+ */
+export async function startFilmFor(kit: FilmJob, options: { durationSec?: number } = {}): Promise<{ ok: true; id: string } | { ok: false; id: string | null; error: string }> {
+  const collectId = kit.input.sourceJobId;
+  if (kit.kind !== 'kit' || kit.status !== 'completed' || !collectId) return { ok: false, id: null, error: 'The kit is not ready.' };
+  const capacity = await checkFilmCapacity();
+  if (!capacity.ok) return { ok: false, id: null, error: capacity.reason ?? 'Films are paused.' };
+  const now = new Date().toISOString();
+  const film: FilmJob = {
+    id: safeId('film'),
+    kind: 'film',
+    status: 'queued',
+    stage: 'directing',
+    createdAt: now,
+    updatedAt: now,
+    ownerId: kit.ownerId,
+    ownerEmail: kit.ownerEmail,
+    input: {
+      kitJobId: kit.id,
+      sourceJobId: kit.id,
+      readJobs: [kit.id, collectId],
+      durationSec: Math.min(180, Math.max(30, options.durationSec ?? kit.input.durationSec ?? 90)),
+      story: kit.input.story,
+      maxCredits: 3,
+    },
+    events: [{ at: now, message: `Film created from kit ${kit.id}.` }],
+    usage: [],
+  };
+  const started = await createAndDispatch(film);
+  return started.ok ? started : { ok: false, id: film.id, error: started.error };
+}
+
 /** Starts the kit job for a finished collect job. Called by the server when the collect worker reports its result. */
 export async function startKitFor(collect: FilmJob): Promise<string | null> {
   if (collect.kitJobId) return collect.kitJobId;

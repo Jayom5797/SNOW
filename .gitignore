@@ -47,3 +47,7 @@ generated/
 /.amplify/
 infra/cdk.out/
 infra/node_modules/
+
+# film worker: dependencies installed only for local checks; the image installs its own
+film-infra/worker/node_modules/
+film-infra/worker/package-lock.json

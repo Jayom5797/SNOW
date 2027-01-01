@@ -122,6 +122,28 @@ Resources:
                 Action: ssm:GetParameters
                 Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/snow-film/*'
 
+  # The one AWS permission a worker container has: speaking text with Amazon Polly (for the film's voice).
+  # Kiro runs with no trusted tools, so text in a prompt cannot make it use these credentials.
+  VoiceTaskRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+            Condition:
+              ArnLike:
+                'aws:SourceArn': !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:*'
+      Policies:
+        - PolicyName: polly-speak-only
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: polly:SynthesizeSpeech
+                Resource: '*'
+
   TaskDefinition:
     Type: AWS::ECS::TaskDefinition
     Properties:
@@ -131,6 +153,7 @@ Resources:
       Cpu: !Ref WorkerCpu
       Memory: !Ref WorkerMemory
       ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !GetAtt VoiceTaskRole.Arn
       RuntimePlatform:
         CpuArchitecture: X86_64
         OperatingSystemFamily: LINUX
@@ -230,7 +253,9 @@ Resources:
                 Resource: '*'
               - Effect: Allow
                 Action: iam:PassRole
-                Resource: !GetAtt ExecutionRole.Arn
+                Resource:
+                  - !GetAtt ExecutionRole.Arn
+                  - !GetAtt VoiceTaskRole.Arn
                 Condition:
                   StringEquals:
                     'iam:PassedToService': ecs-tasks.amazonaws.com

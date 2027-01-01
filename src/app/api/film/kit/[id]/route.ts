@@ -4,6 +4,7 @@ import { loginRequired } from '@/lib/access';
 import { getCurrentSessionUser } from '@/lib/auth';
 import { isFilmAdmin } from '@/lib/film/guard';
 import { getFilmJob } from '@/lib/film/jobs';
+import { startFilmFor } from '@/lib/film/start';
 import { getObjectJson, getObjectJsonWithEtag, presignGetUrl, putObjectJsonIfMatch } from '@/lib/storage';
 
 export const runtime = 'nodejs';
@@ -49,12 +50,15 @@ const Choices = z.object({
   chosen: z.array(z.string().max(40)).max(60),
   hidden: z.array(z.string().max(40)).max(60).default([]),
   missed: z.string().max(1500).optional(),
+  /** Save and start making the film. */
+  make: z.boolean().optional(),
+  durationSec: z.number().int().min(30).max(180).optional(),
 });
 
 /** Saves which components the user wants in the film. */
 export async function POST(req: NextRequest, context: { params: Promise<{ id: string }> }) {
   const { id } = await context.params;
-  const { denied } = await ownedKitJob(id);
+  const { job, denied } = await ownedKitJob(id);
   if (denied) return denied;
   const parsed = Choices.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid choices.' }, { status: 400 });
@@ -65,10 +69,17 @@ export async function POST(req: NextRequest, context: { params: Promise<{ id: st
     return NextResponse.json({ error: 'Unknown component.' }, { status: 400 });
   }
   const key = `films/${id}/choices.json`;
-  const value = { ...parsed.data, savedAt: new Date().toISOString() };
-  for (let attempt = 0; attempt < 5; attempt++) {
+  const { make, durationSec, ...choices } = parsed.data;
+  const value = { ...choices, savedAt: new Date().toISOString() };
+  let saved = false;
+  for (let attempt = 0; attempt < 5 && !saved; attempt++) {
     const current = await getObjectJsonWithEtag(key);
-    if (await putObjectJsonIfMatch(key, value, current ? current.etag || null : null)) return NextResponse.json({ choices: value });
+    saved = await putObjectJsonIfMatch(key, value, current ? current.etag || null : null);
   }
-  return NextResponse.json({ error: 'Could not save the choices.' }, { status: 503 });
+  if (!saved) return NextResponse.json({ error: 'Could not save the choices.' }, { status: 503 });
+  if (!make) return NextResponse.json({ choices: value });
+  if (!choices.chosen.length) return NextResponse.json({ error: 'Choose at least one part for the film.' }, { status: 400 });
+  const film = await startFilmFor(job, { durationSec });
+  if (!film.ok) return NextResponse.json({ choices: value, filmId: film.id, error: film.error }, { status: 503 });
+  return NextResponse.json({ choices: value, filmId: film.id });
 }

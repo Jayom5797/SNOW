@@ -119,13 +119,24 @@
       for (const [id, pts] of Object.entries(targets)) {
         // decoded values come in the source's own range (the tree's run 0..~30); brightness wants 0..1
         let max = 0;
-        for (const p of pts) if (p[3] > max) max = p[3];
+        let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
+        for (const p of pts) {
+          if (p[3] > max) max = p[3];
+          if (p[0] < x0) x0 = p[0];
+          if (p[0] > x1) x1 = p[0];
+          if (p[1] < y0) y0 = p[1];
+          if (p[1] > y1) y1 = p[1];
+        }
         const scale = max > 1 ? 1 / max : 1;
+        // every shape is centred and fitted to -1..1, so "x, y, scale" in the schedule mean the same for any source
+        const cx = (x0 + x1) / 2;
+        const cy = (y0 + y1) / 2;
+        const half = Math.max(1e-6, (x1 - x0) / 2, (y1 - y0) / 2);
         const out = new Array(n);
         const step = pts.length / n;
         for (let i = 0; i < n; i++) {
           const p = pts[Math.floor(i * step) % pts.length];
-          out[i] = [p[0], p[1], p[2] || 0, p[3] === undefined ? 1 : Math.sqrt(p[3] * scale)];
+          out[i] = [(p[0] - cx) / half, (p[1] - cy) / half, p[2] || 0, p[3] === undefined ? 1 : Math.sqrt(p[3] * scale)];
         }
         sampled[id] = out;
       }
@@ -174,7 +185,7 @@
         const x = lerp(from[0], to[0], k) + Math.cos(p.phase) * wob + Math.sin(t * 0.9 + p.phase) * 1.2 * U;
         const y = lerp(from[1], to[1], k) + Math.sin(p.phase) * wob + Math.cos(t * 0.8 + p.phase) * 1.2 * U;
         const v = curPts[i][3];
-        const a = alphaGlobal * (0.35 + 0.65 * v);
+        const a = alphaGlobal * (0.55 + 0.45 * v);
         ctx.fillStyle = `rgba(${Math.min(255, col[0] + 60 * v)},${Math.min(255, col[1] + 60 * v)},${Math.min(255, col[2] + 50 * v)},${a})`;
         const s = p.size * U;
         ctx.fillRect(x - s / 2, y - s / 2, s, s);
@@ -192,8 +203,20 @@
       c.height = Math.max(1, img.height || 1);
       const x = c.getContext('2d');
       x.drawImage(img, 0, 0, c.width, c.height);
+      if (color === 'auto') {
+        // only a logo that is mostly dark is recoloured; a light or colourful one is kept as it is
+        const d = x.getImageData(0, 0, c.width, c.height).data;
+        let sum = 0;
+        let n = 0;
+        for (let i = 0; i < d.length; i += 16) {
+          if (d[i + 3] < 128) continue;
+          sum += (d[i] + d[i + 1] + d[i + 2]) / 765;
+          n++;
+        }
+        if (!n || sum / n >= 0.35) return (tintCache[key] = img);
+      }
       x.globalCompositeOperation = 'source-in';
-      x.fillStyle = color === 'text' ? pal.text : color === 'accent' ? pal.accent : color;
+      x.fillStyle = color === 'text' || color === 'auto' ? pal.text : color === 'accent' ? pal.accent : color;
       x.fillRect(0, 0, c.width, c.height);
       return (tintCache[key] = c);
     }
@@ -302,8 +325,9 @@
         const cx = side === 'left' ? W * 0.36 : side === 'right' ? W * 0.64 : W * 0.5;
         const enter = expo(e.start, e.start + 1.1, t);
         const cy = H * (e.y ?? 0.5) + (1 - enter) * 60 * U;
-        const scroll = lerp(e.from || 0, e.to || 0, smooth(e.start + 0.8, e.end - 0.8, t));
         const maxScroll = Math.max(0, img.height / css - viewCss.h);
+        const to = e.toFrac !== undefined ? e.toFrac * maxScroll : e.to || 0;
+        const scroll = lerp(e.from || 0, to, smooth(e.start + 0.8, e.end - 0.8, t));
         const sy = clamp(scroll, 0, maxScroll);
         const x = cx - pw / 2;
         const y = cy - ph / 2;
@@ -386,7 +410,7 @@
         const left = 0.1 * W;
         const right = 0.9 * W;
         const top = (e.title ? 0.3 : 0.22) * H;
-        const bottom = 0.86 * H;
+        const bottom = (timeline.words && timeline.words.length ? 0.76 : 0.86) * H; // room for captions
         const pos = {};
         keys.forEach((k, ci) => {
           const list = cols[k];
@@ -485,7 +509,7 @@
           const hs = fit(head, Math.min(30 * U, bh * 0.34), 650);
           let ns = 0;
           if (note) {
-            ns = Math.max(14 * U, fit(note, Math.min(21 * U, bh * 0.24), 450));
+            ns = Math.max(18 * U, fit(note, Math.min(21 * U, bh * 0.24), 450));
             ctx.font = font(ns, 450, fam);
             const words = note.split(' ');
             while (words.length > 1 && ctx.measureText(note).width > bw - 24 * U) {
@@ -546,12 +570,15 @@
           });
         }
         if (e.source) {
+          // under the supporting line, clear of the captions at the bottom
+          const lines = e.text ? layoutWords(ctx, plain(e.text).split(/\s+/).filter(Boolean), 40 * U, 500, fam, 0.7 * W).lines.length : 0;
+          const sy = Math.min(H * 0.8, below + lines * 40 * U * 1.25 + 30 * U);
           ctx.globalAlpha = a * 0.75;
           ctx.fillStyle = pal.muted;
           ctx.font = font(24 * U, 500, fam);
-          ctx.fillText(e.source, cx, H * 0.9);
+          ctx.fillText(e.source, cx, sy);
           const sw = ctx.measureText(e.source).width;
-          boxes.push({ id: e.id, text: e.source, x: ctx.textAlign === 'left' ? cx : cx - sw / 2, y: H * 0.9 - 20 * U, w: sw, h: 24 * U, size: 24 * U, alpha: ctx.globalAlpha });
+          boxes.push({ id: e.id, text: e.source, x: ctx.textAlign === 'left' ? cx : cx - sw / 2, y: sy - 20 * U, w: sw, h: 24 * U, size: 24 * U, alpha: ctx.globalAlpha });
         }
         ctx.restore();
       },
@@ -641,8 +668,9 @@
     const on = [];
     for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) {
       const k = (y * w + i) * 4;
+      // opaque pixels count, dark or light: a dark logo on a clear background still has a shape
       const lum = (d[k] + d[k + 1] + d[k + 2]) / 765;
-      if (d[k + 3] > 100 && lum > 0.08) on.push([i, y, lum]);
+      if (d[k + 3] > 100) on.push([i, y, Math.max(lum, 0.5)]);
     }
     if (!on.length) return [];
     const rnd = seeded(seed || 7);

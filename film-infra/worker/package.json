@@ -4,6 +4,7 @@
   "type": "module",
   "description": "Runtime dependencies of the film worker image.",
   "dependencies": {
+    "@aws-sdk/client-polly": "3.1200.0",
     "fflate": "0.8.2",
     "playwright-core": "1.66.0",
     "zod": "^4.6.7"

@@ -1,0 +1,398 @@
+// 'film' jobs: the director. It turns a kit and the user's choices into a narrated timeline.
+//  1. Kiro writes the script: chapters of narration, each with one shot that uses a kit component.
+//     Checked in code: shape, component ids, numbers only from the kit's sourced text, the user's must-say line.
+//  2. Amazon Polly speaks each chapter (in parallel) and returns the time of every word.
+//  3. The timeline is built from those times, so words, shots and captions land on the voice.
+// The server then renders the timeline in parallel segments and joins them (render.mjs).
+import { spawn } from 'node:child_process';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { z } from 'zod';
+import { extractJson, runKiro } from './kiro.mjs';
+
+const MODEL = 'claude-sonnet-5.5';
+const WORDS_PER_SEC = 2.45; // neural voices at the default rate, measured on the first films (estimate, refined below)
+const LEAD = 1.2;
+const GAP = 0.45;
+const OUTRO = 3.2;
+
+const fetchJson = async (url) => {
+  const res = await fetch(url, { signal: AbortSignal.timeout(60_000) });
+  if (!res.ok) throw new Error(`download answered ${res.status}`);
+  return res.json();
+};
+
+function run(cmd, args) {
+  return new Promise((resolve, reject) => {
+    const p = spawn(cmd, args, { stdio: ['ignore', 'pipe', 'pipe'] });
+    let out = '';
+    let err = '';
+    p.stdout.on('data', (d) => (out += d));
+    p.stderr.on('data', (d) => (err += d));
+    p.on('error', reject);
+    p.on('close', (code) => (code === 0 ? resolve(out) : reject(new Error(`${cmd} exited ${code}: ${err.slice(-400)}`))));
+  });
+}
+
+// ---------------------------------------------------------------- text helpers
+export const plain = (s) =>
+  String(s ?? '')
+    .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3]/gu, '')
+    .replace(/<br\s*\/?>/gi, ' ')
+    .replace(/<[^>]+>/g, '')
+    .replace(/[*_`#]+/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+export const numbersIn = (s) => (String(s).match(/\d[\d,.]*/g) ?? []).map((n) => n.replace(/[,.]+$/, '').replace(/,/g, ''));
+/** The maker's must-say items: one per line. */
+export const mustSayLines = (story) =>
+  String(story?.mustSay ?? '')
+    .split('\n')
+    .map(plain)
+    .filter((l) => l.length >= 2)
+    .slice(0, 5);
+const wordCount = (s) => plain(s).split(/\s+/).filter(Boolean).length;
+const norm = (s) => plain(s).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
+
+// ---------------------------------------------------------------- what the script may use
+/** The shots the kit offers, described for the model, plus the text that grounds facts and numbers. */
+export function shotMenu(kit, chosenIds) {
+  const chosen = new Set(chosenIds?.length ? chosenIds : kit.components.filter((c) => c.status === 'ready' && (c.score ?? 0) >= 6).map((c) => c.id));
+  const usable = [];
+  for (const c of kit.components) {
+    if (!chosen.has(c.id) || c.status !== 'ready') continue;
+    const base = { id: c.id, title: plain(c.title), why: plain(c.why) };
+    if (c.kind === 'screen' && c.screen?.screenshot) usable.push({ ...base, shot: 'screen', seen: plain(c.seen).slice(0, 400) });
+    else if (c.kind === 'diagram' && c.graph?.nodes?.length) usable.push({ ...base, shot: 'diagram', nodes: c.graph.nodes.slice(0, 14).map((n) => plain(n.label).slice(0, 60)) });
+    else if (c.kind === 'fact' && c.sources?.length) usable.push({ ...base, shot: 'fact', quote: plain(c.sources[0].text).slice(0, 300) });
+    else if (c.kind === 'point-set') usable.push({ ...base, shot: 'particles' });
+    else if (c.kind === 'svg-path') usable.push({ ...base, shot: 'logo' });
+  }
+  const grounding = [
+    kit.summary?.name,
+    kit.summary?.oneLine,
+    ...(kit.summary?.features ?? []).map((f) => f.text),
+    ...kit.components.flatMap((c) => [c.title, c.seen, ...(c.sources ?? []).map((s) => s.text), ...(c.graph?.nodes ?? []).map((n) => n.label)]),
+  ]
+    .filter(Boolean)
+    .map(plain)
+    .join('\n');
+  return { usable, grounding, chosen: [...chosen] };
+}
+
+const Shot = z.object({
+  use: z.string().min(1).max(40),
+  heading: z.string().max(60).optional(),
+  words: z.string().max(120).optional(),
+  highlight: z.array(z.string().max(30)).max(3).optional(),
+});
+const Script = z.object({
+  title: z.string().min(1).max(60),
+  tagline: z.string().min(1).max(80),
+  chapters: z
+    .array(z.object({ narration: z.string().min(8).max(420), shot: Shot }))
+    .min(4)
+    .max(26),
+});
+
+/** Checks the model's script against the kit. Returns a list of problems in plain words. */
+export function checkScript(script, { usable, grounding, targetWords, mustSay }) {
+  const errors = [];
+  const ids = new Map(usable.map((u) => [u.id, u]));
+  const allowed = new Set(numbersIn(grounding));
+  const used = new Map();
+  script.chapters.forEach((ch, i) => {
+    const n = i + 1;
+    const u = ch.shot.use;
+    if (u !== 'title' && u !== 'words' && !ids.has(u)) errors.push(`chapter ${n}: shot.use "${u}" is not a component id, "title" or "words"`);
+    if (u === 'words' && !ch.shot.words) errors.push(`chapter ${n}: a words shot needs shot.words`);
+    used.set(u, (used.get(u) ?? 0) + 1);
+    const wc = wordCount(ch.narration);
+    if (wc > 55) errors.push(`chapter ${n}: narration has ${wc} words; keep each chapter under 55`);
+    for (const text of [ch.narration, ch.shot.heading, ch.shot.words]) {
+      for (const num of numbersIn(text ?? '')) if (!allowed.has(num)) errors.push(`chapter ${n}: the number ${num} is not in the kit's sourced text`);
+    }
+    if (/[\p{Extended_Pictographic}]/u.test(ch.narration)) errors.push(`chapter ${n}: narration has emoji`);
+  });
+  for (const u of usable) if (!used.has(u.id)) errors.push(`component ${u.id} (${u.title}) was chosen by the user but is not used`);
+  for (const [u, count] of used) if (ids.get(u)?.shot === 'screen' && count > 2) errors.push(`screen ${u} is used ${count} times; at most 2`);
+  const total = script.chapters.reduce((s, c) => s + wordCount(c.narration), 0);
+  if (total < targetWords * 0.75 || total > targetWords * 1.15) errors.push(`the narration has ${total} words; it must be between ${Math.round(targetWords * 0.8)} and ${Math.round(targetWords * 1.1)}`);
+  const spokenText = norm(script.chapters.map((c) => c.narration).join(' '));
+  for (const line of mustSay ?? []) if (!spokenText.includes(norm(line))) errors.push(`the narration must contain, word for word: "${line}"`);
+  return errors;
+}
+
+function scriptPrompt({ kit, usable, story, durationSec, targetWords }) {
+  const lines = usable.map((u) => `- ${u.id} [${u.shot}] ${u.title}. ${u.why}${u.seen ? ` On screen: ${u.seen}` : ''}${u.quote ? ` Source text: "${u.quote}"` : ''}${u.nodes ? ` Boxes: ${u.nodes.join('; ')}` : ''}`);
+  const storyLines = Object.entries(story ?? {})
+    .filter(([, v]) => typeof v === 'string' && v.trim())
+    .map(([k, v]) => `- ${k}: ${plain(v).slice(0, 700)}`);
+  const features = (kit.summary?.features ?? []).map((f) => `- ${plain(f.text)}`);
+  return `You are writing the narration for a ${durationSec}-second launch video of a software product. A voice will read it; the screen shows one shot per chapter.
+
+Product: ${plain(kit.summary?.name)}
+What it does: ${plain(kit.summary?.oneLine)}
+Features from the README:
+${features.join('\n') || '- (none)'}
+
+What the maker told us (use it as written; never invent story details):
+${storyLines.join('\n') || '- (nothing)'}
+
+Shots you can use (id [kind] title, notes):
+${lines.join('\n')}
+Also: "title" (the product name and a tagline on screen) and "words" (a short line of large text, given in shot.words).
+
+Return one JSON object, nothing else:
+{"title":"product name","tagline":"up to 8 words","chapters":[{"narration":"what the voice says","shot":{"use":"component id | title | words","heading":"up to 6 words on screen, for fact, diagram and screen shots","words":"for words shots: up to 12 words","highlight":["one word from words or heading"]}}]}
+
+Rules:
+- ${Math.max(6, Math.round(durationSec / 14))} to ${Math.round(durationSec / 8)} chapters, ${targetWords} words of narration in total (about ${WORDS_PER_SEC} words a second). Each chapter 10 to 45 words.
+- Use every shot listed above at least once. A screen at most twice. Put related shots next to each other.
+- Start with the strongest opening (a particles or logo shot if there is one, otherwise "title"). End on the product name.
+- Say only what the notes and source texts support. Never write a number, name, customer or result that is not in them.
+- Plain spoken English: short sentences, no emoji, no markdown, no hype words. Talk to the viewer.
+- The narration of a chapter must fit its shot: describe what is on screen while it is shown.${mustSayLines(story).map((l) => `\n- Say this word for word: "${l}"`).join('')}`;
+}
+
+// ---------------------------------------------------------------- voice
+// loaded when a film is voiced, so the pure parts of this file can be checked without the AWS SDK installed
+const pollySdk = () => import('@aws-sdk/client-polly');
+
+async function speak(polly, text, voice) {
+  const { SynthesizeSpeechCommand } = await pollySdk();
+  const base = { Engine: 'neural', VoiceId: voice, Text: text, TextType: 'text' };
+  const [audio, marks] = await Promise.all([
+    polly.send(new SynthesizeSpeechCommand({ ...base, OutputFormat: 'mp3', SampleRate: '24000' })),
+    polly.send(new SynthesizeSpeechCommand({ ...base, OutputFormat: 'json', SpeechMarkTypes: ['word'] })),
+  ]);
+  const mp3 = Buffer.from(await audio.AudioStream.transformToByteArray());
+  const words = Buffer.from(await marks.AudioStream.transformToByteArray())
+    .toString('utf8')
+    .split('\n')
+    .filter(Boolean)
+    .map((l) => JSON.parse(l))
+    .filter((m) => m.type === 'word')
+    .map((m) => ({ w: m.value, t: m.time / 1000 }));
+  return { mp3, words };
+}
+
+async function durationOf(file) {
+  const out = await run('ffprobe', ['-v', 'error', '-show_entries', 'format=duration', '-of', 'default=nw=1:nk=1', file]);
+  return Number(out.trim()) || 0;
+}
+
+// ---------------------------------------------------------------- palette
+function hexToHsl(hex) {
+  const h = hex.replace('#', '');
+  const [r, g, b] = [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  const s = max === min ? 0 : l > 0.5 ? (max - min) / (2 - max - min) : (max - min) / (max + min);
+  return { l, s };
+}
+export function paletteFrom(kit) {
+  const colors = (kit.components.find((c) => c.kind === 'palette')?.colors ?? []).map((c) => c.value).filter((v) => /^#[0-9a-f]{6}$/i.test(v));
+  const pal = {};
+  const darks = colors.filter((c) => hexToHsl(c).l < 0.12 && hexToHsl(c).l > 0.01);
+  if (darks.length) pal.bg = darks[0];
+  const accents = colors.filter((c) => hexToHsl(c).s > 0.45 && hexToHsl(c).l > 0.5 && hexToHsl(c).l < 0.88).sort((a, b) => hexToHsl(b).s - hexToHsl(a).s);
+  if (accents[0]) pal.accent = accents[0];
+  if (accents[1]) pal.accent2 = accents[1];
+  return pal;
+}
+
+// ---------------------------------------------------------------- timeline
+/** Builds the engine timeline from the checked script and the spoken word times. Pure, so it can be checked locally. */
+export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey }) {
+  const byId = new Map(kit.components.map((c) => [c.id, c]));
+  const events = [];
+  const particles = [];
+  const assets = { images: {}, svgs: {}, points: {} };
+  const words = [];
+  const last = chapters[chapters.length - 1];
+  const durationSec = Math.round((last.start + last.duration + OUTRO) * 10) / 10;
+  events.push({ id: 'bg', type: 'background', start: 0, end: durationSec });
+
+  chapters.forEach((ch, i) => {
+    const next = chapters[i + 1];
+    const start = i === 0 ? 0 : ch.start - 0.25;
+    const end = next ? next.start + 0.15 : durationSec;
+    for (let k = 0; k < ch.words.length; k++) {
+      const w = ch.words[k];
+      words.push({ w: w.w, t: ch.start + w.t, e: ch.start + (ch.words[k + 1]?.t ?? ch.duration) });
+    }
+    const shot = script.chapters[i].shot;
+    const heading = shot.heading ? plain(shot.heading) : null;
+    const c = byId.get(shot.use);
+    const id = `ch${i + 1}`;
+    if (shot.use === 'title' || !c) {
+      if (shot.use === 'words' && shot.words) {
+        events.push({ id, type: 'words', start, end, size: 76, text: plain(shot.words), highlight: (shot.highlight ?? []).map((h) => norm(h)), wordTimes: null });
+      } else {
+        events.push({ id, type: 'title', start, end, y: 0.46, size: 104, kicker: null, text: plain(script.title), sub: plain(script.tagline) });
+      }
+      return;
+    }
+    if (c.kind === 'screen') {
+      const img = `screen_${c.id}`;
+      assets.images[img] = `${collectJobId}/${c.screen.screenshot}`;
+      events.push({ id, type: 'screen', start, end, image: img, scale: 1.5, from: 0, toFrac: 0.55, width: 0.64, y: 0.53 });
+      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.3, end, size: 46, y: 0.075, text: heading, highlight: (shot.highlight ?? []).map(norm) });
+    } else if (c.kind === 'diagram') {
+      const nodes = c.graph.nodes;
+      const edges = c.graph.edges ?? [];
+      // at most 10 boxes: those with edges first, so the picture keeps its connections
+      const linked = new Set(edges.flatMap((e) => [e.from, e.to]));
+      const keep = [...nodes.filter((n) => linked.has(n.id)), ...nodes.filter((n) => !linked.has(n.id))].slice(0, 10);
+      const keepIds = new Set(keep.map((n) => n.id));
+      events.push({
+        id,
+        type: 'diagram',
+        start,
+        end,
+        title: heading ?? plain(c.title),
+        nodes: keep.map((n) => ({ id: n.id, label: String(n.label ?? n.id).replace(/<br\s*\/?>/gi, '\n') })),
+        edges: edges.filter((e) => keepIds.has(e.from) && keepIds.has(e.to)).map((e) => ({ from: e.from, to: e.to })),
+      });
+    } else if (c.kind === 'fact') {
+      const src = c.sources[0];
+      events.push({ id, type: 'fact', start, end, value: heading ?? plain(c.title), size: 100, text: plain(src.text), source: `${src.file}${src.line ? `, line ${src.line}` : ''}` });
+    } else if (c.kind === 'point-set') {
+      const pid = `pts_${c.id}`;
+      assets.points[pid] = `${kitJobId}/kit/data/${c.id}.json`;
+      particles.push({ target: pid, start: start + 0.2, end: end - 0.2, x: 0.5, y: 0.45, scale: 0.78, morph: Math.min(3.2, (end - start) / 3) });
+      if (heading) events.push({ id: `${id}h`, type: 'title', start: start + Math.min(3, (end - start) / 3), end, y: 0.83, size: 64, text: heading });
+    } else if (c.kind === 'svg-path') {
+      const sid = `svg_${c.id}`;
+      assets.svgs[sid] = `${kitJobId}/kit/data/${c.id}.json`;
+      const pid = `pts_${c.id}`;
+      assets.points[pid] = { fromImage: sid, count: 9000 };
+      // a dark logo is drawn light on the dark film
+      const morphEnd = start + Math.min(3.5, (end - start) * 0.45);
+      particles.push({ target: pid, start: start + 0.2, end: morphEnd + 0.6, x: 0.5, y: 0.42, scale: 0.5, morph: morphEnd - start - 0.2 });
+      events.push({ id, type: 'logo', start: morphEnd, end, image: sid, width: 0.22, x: 0.5, y: 0.42, tint: 'auto' });
+      events.push({ id: `${id}h`, type: 'title', start: morphEnd + 0.3, end, y: 0.78, size: 70, text: heading ?? plain(script.title) });
+    }
+  });
+  events.push({ id: 'captions', type: 'captions', start: 0, end: durationSec });
+  return {
+    version: 1,
+    durationSec,
+    fps: 30,
+    width: 1920,
+    height: 1080,
+    font: 'Inter, "Helvetica Neue", Arial, sans-serif',
+    palette,
+    assets,
+    particles,
+    events,
+    words,
+    audio: audioKey,
+  };
+}
+
+// ---------------------------------------------------------------- the job
+export async function runDirector({ job, keys, report, uploadUrls, downloadUrls }) {
+  const kitJobId = job.input?.kitJobId ?? job.input?.sourceJobId;
+  if (!kitJobId) throw new Error('The film job needs its kit.');
+  const durationSec = Math.min(180, Math.max(30, Number(job.input?.durationSec ?? 90)));
+  const maxCredits = Number(job.input?.maxCredits ?? 3);
+  const voice = /^[A-Z][a-z]+$/.test(job.input?.voice ?? '') ? job.input.voice : 'Matthew';
+  const story = job.input?.story ?? {};
+  const event = (message) => report({ type: 'event', message }).catch(() => undefined);
+  let credits = 0;
+  const onUsage = async (usage) => {
+    credits += usage.credits ?? 0;
+    const answer = await report({ type: 'usage', usage });
+    return answer?.continue !== false && credits < maxCredits;
+  };
+
+  const links = await downloadUrls(kitJobId, ['kit.json', 'choices.json']);
+  const byName = Object.fromEntries(links.map((l) => [l.name, l.url]));
+  if (!byName['kit.json']) throw new Error('The kit has no kit.json.');
+  const kit = await fetchJson(byName['kit.json']);
+  const choices = byName['choices.json'] ? await fetchJson(byName['choices.json']).catch(() => null) : null;
+  const collectJobId = kit.sourceJobId;
+  const { usable, grounding, chosen } = shotMenu(kit, choices?.chosen);
+  if (!usable.length) throw new Error('None of the chosen components can be shown yet.');
+  const targetWords = Math.round((durationSec - LEAD - OUTRO) * WORDS_PER_SEC * 0.92);
+  await event(`director: ${usable.length} shots from ${chosen.length} chosen components, aiming at ${targetWords} words for ${durationSec} s`);
+
+  // 1. the script
+  const work = mkdtempSync(path.join(tmpdir(), 'direct-'));
+  const prompt = scriptPrompt({ kit, usable, story, durationSec, targetWords });
+  const ctx = { usable, grounding: `${grounding}\n${Object.values(story).filter((v) => typeof v === 'string').join('\n')}`, targetWords, mustSay: mustSayLines(story) };
+  let script = null;
+  let problems = [];
+  let reply = await runKiro({ keys, prompt, model: MODEL, cwd: work, onUsage, step: 'script' });
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (!reply.ok) throw new Error(`Kiro could not write the script: ${reply.error}`);
+    const parsed = Script.safeParse(extractJson(reply.text));
+    problems = parsed.success ? checkScript(parsed.data, ctx) : parsed.error.issues.slice(0, 12).map((i) => `${i.path.join('.')}: ${i.message}`);
+    if (parsed.success && !problems.length) {
+      script = parsed.data;
+      break;
+    }
+    if (parsed.success && attempt === 1) {
+      // second try still has problems: keep it only when they are about length or coverage, never about made-up numbers
+      if (!problems.some((p) => /number|not a component|word for word|emoji/.test(p))) script = parsed.data;
+      break;
+    }
+    if (attempt === 1 || credits >= maxCredits) break;
+    await event(`director: script had ${problems.length} problems; asking once for a fix`);
+    reply = await runKiro({ keys, prompt: `${prompt}\n\nYour previous reply had these problems. Return the corrected JSON object only:\n${problems.join('\n')}\n\nPrevious reply:\n${String(reply.text).slice(0, 14_000)}`, model: MODEL, cwd: work, onUsage, step: 'script-fix' });
+  }
+  if (!script) throw new Error(`The script did not pass its checks: ${problems.slice(0, 4).join('; ')}`);
+  script.chapters = script.chapters.map((c) => ({ ...c, narration: plain(c.narration) }));
+  await event(`director: script ready, ${script.chapters.length} chapters, ${script.chapters.reduce((s, c) => s + wordCount(c.narration), 0)} words${problems.length ? ` (kept with: ${problems.slice(0, 2).join('; ')})` : ''}`);
+
+  // 2. the voice, all chapters at once (a few at a time, to stay under Polly's request rate)
+  const { PollyClient } = await pollySdk();
+  const polly = new PollyClient({ region: process.env.AWS_REGION || 'us-east-1' });
+  const spoken = new Array(script.chapters.length);
+  let next = 0;
+  const t0 = Date.now();
+  await Promise.all(
+    Array.from({ length: 4 }, async () => {
+      while (next < script.chapters.length) {
+        const i = next++;
+        const { mp3, words } = await speak(polly, script.chapters[i].narration, voice);
+        const file = path.join(work, `ch${String(i).padStart(2, '0')}.mp3`);
+        writeFileSync(file, mp3);
+        spoken[i] = { file, words, duration: await durationOf(file) };
+      }
+    })
+  );
+  let cursor = LEAD;
+  const chapters = spoken.map((s) => {
+    const ch = { start: Math.round(cursor * 100) / 100, duration: s.duration, words: s.words };
+    cursor += s.duration + GAP;
+    return ch;
+  });
+  await event(`director: voice ${voice} spoke ${chapters.length} chapters in ${Math.round((Date.now() - t0) / 100) / 10}s; ${Math.round(cursor)} s of narration`);
+
+  // one narration track, every chapter placed at its start time
+  const wav = path.join(work, 'narration.wav');
+  const inputs = spoken.flatMap((s) => ['-i', s.file]);
+  const filter = `${spoken.map((_, i) => `[${i}:a]adelay=${Math.round(chapters[i].start * 1000)}:all=1[a${i}]`).join(';')};${spoken.map((_, i) => `[a${i}]`).join('')}amix=inputs=${spoken.length}:normalize=0:dropout_transition=0,apad=pad_dur=${OUTRO}[out]`;
+  await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...inputs, '-filter_complex', filter, '-map', '[out]', '-ar', '48000', '-ac', '2', wav]);
+
+  // 3. the timeline
+  const timeline = buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette: paletteFrom(kit), audioKey: `${job.id}/narration.wav` });
+  writeFileSync(path.join(work, 'timeline.json'), JSON.stringify(timeline));
+  writeFileSync(path.join(work, 'script.json'), JSON.stringify({ script, voice, chapters: chapters.map((c) => ({ start: c.start, duration: c.duration })) }, null, 2));
+  const files = [
+    ['narration.wav', 'audio/wav'],
+    ['timeline.json', 'application/json'],
+    ['script.json', 'application/json'],
+  ];
+  const { uploads } = await uploadUrls(files.map(([name, type]) => ({ name, type })));
+  for (const u of uploads) {
+    const res = await fetch(u.url, { method: 'PUT', headers: { 'content-type': u.contentType }, body: readFileSync(path.join(work, u.name)), signal: AbortSignal.timeout(120_000) });
+    if (!res.ok) throw new Error(`upload of ${u.name} answered ${res.status}`);
+  }
+  return { durationSec: timeline.durationSec, chapters: chapters.length, words: timeline.words.length, voice, credits: Math.round(credits * 1000) / 1000, script: { title: script.title, tagline: script.tagline } };
+}

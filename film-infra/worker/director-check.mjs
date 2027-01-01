@@ -1,0 +1,52 @@
+// Local check of the director's pure parts on a downloaded kit: the shot menu, the script checks and the timeline.
+// The script here is a hand-written stand-in (no Kiro call) and the word times are made up at 2.45 words a second.
+// Run: node film-infra/worker/director-check.mjs <kit folder> <kitJobId> [timeline out]
+import assert from 'node:assert/strict';
+import { readFileSync, writeFileSync } from 'node:fs';
+import path from 'node:path';
+import { buildTimeline, checkScript, mustSayLines, numbersIn, paletteFrom, shotMenu } from './director.mjs';
+
+const [dir, kitJobId, out] = process.argv.slice(2);
+const kit = JSON.parse(readFileSync(path.join(dir, 'kit.json'), 'utf8'));
+const { usable, grounding } = shotMenu(kit, null);
+console.log(`shots: ${usable.map((u) => `${u.id}:${u.shot}`).join(' ')}`);
+
+const pick = (shot) => usable.filter((u) => u.shot === shot).map((u) => u.id);
+const filler = 'This part shows what the product does and why it matters to the people who use it every day.';
+const chapters = [
+  ...pick('particles').map((id) => ({ narration: filler, shot: { use: id, heading: 'Put ideas to the test' } })),
+  { narration: filler, shot: { use: 'title' } },
+  ...pick('screen').map((id) => ({ narration: filler, shot: { use: id, heading: 'The sample review' } })),
+  ...pick('fact').map((id) => ({ narration: filler, shot: { use: id, heading: 'Unknown stays unknown' } })),
+  ...pick('diagram').map((id) => ({ narration: filler, shot: { use: id, heading: 'How it is built' } })),
+  { narration: filler, shot: { use: 'words', words: 'Evidence first. A person decides.', highlight: ['evidence'] } },
+  ...pick('logo').map((id) => ({ narration: filler, shot: { use: id } })),
+];
+const script = { title: kit.summary.name, tagline: 'Put ideas to the test', chapters };
+const total = chapters.reduce((s, c) => s + c.narration.split(' ').length, 0);
+
+// the checks catch a made-up number, a missing must-say line and an unknown id
+assert.deepEqual(numbersIn('from 69 to 84, and 1,200 users.'), ['69', '84', '1200']);
+assert.deepEqual(mustSayLines({ mustSay: 'AWS Hackathon\n\n  Built in 30 days ' }), ['AWS Hackathon', 'Built in 30 days']);
+const ctx = { usable, grounding, targetWords: total, mustSay: ['never invented'] };
+const bad = structuredClone(script);
+bad.chapters[0].narration += ' It has 4000 users.';
+bad.chapters.push({ narration: filler, shot: { use: 'c999' } });
+const errors = checkScript(bad, ctx);
+assert.ok(errors.some((e) => e.includes('number 4000')), 'made-up number caught');
+assert.ok(errors.some((e) => e.includes('c999')), 'unknown id caught');
+assert.ok(errors.some((e) => e.includes('word for word')), 'must-say caught');
+const okErrors = checkScript(script, { ...ctx, mustSay: [] });
+console.log(`script check on the stand-in: ${okErrors.length ? okErrors.join('; ') : 'no problems'}`);
+
+let cursor = 1.2;
+const timed = chapters.map((c) => {
+  const words = c.narration.split(' ').map((w, i) => ({ w, t: i / 2.45 }));
+  const ch = { start: cursor, duration: words.length / 2.45 + 0.3, words };
+  cursor += ch.duration + 0.45;
+  return ch;
+});
+const timeline = buildTimeline({ kit, kitJobId, collectJobId: kit.sourceJobId, script, chapters: timed, palette: paletteFrom(kit), audioKey: 'film-x/narration.wav' });
+console.log(`timeline: ${timeline.durationSec} s, ${timeline.events.length} events, ${timeline.words.length} words, palette ${JSON.stringify(timeline.palette)}`);
+console.log(`assets: ${JSON.stringify(timeline.assets)}`);
+if (out) writeFileSync(out, JSON.stringify(timeline, null, 1));

@@ -3,6 +3,7 @@ import { loginRequired } from '@/lib/access';
 import { getCurrentSessionUser } from '@/lib/auth';
 import { isFilmAdmin } from '@/lib/film/guard';
 import { getFilmJob } from '@/lib/film/jobs';
+import { presignGetUrl } from '@/lib/storage';
 
 export const runtime = 'nodejs';
 
@@ -14,5 +15,12 @@ export async function GET(_req: NextRequest, context: { params: Promise<{ id: st
   if (!job || !(isFilmAdmin(user) || job.ownerId === user.id)) {
     return NextResponse.json({ error: 'Job not found' }, { status: 404 });
   }
-  return NextResponse.json({ job }, { headers: { 'Cache-Control': 'no-store' } });
+  // a finished film comes with short-lived links to the video and its contact sheet
+  const links = job.video
+    ? {
+        videoUrl: await presignGetUrl(job.video.key, 3600),
+        sheetUrl: job.video.sheet ? await presignGetUrl(job.video.sheet, 3600) : null,
+      }
+    : null;
+  return NextResponse.json({ job, links }, { headers: { 'Cache-Control': 'no-store' } });
 }
