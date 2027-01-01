@@ -92,7 +92,9 @@ export async function runCollect({ job, report, uploadUrls }) {
       await uploader.flush();
       result.capture = {
         pages: manifest.pages.map((p) => ({ url: p.url, status: p.status, title: p.title, boxes: p.boxes.length, canvases: p.canvases.length, screenshot: p.screenshot?.file ?? null, errors: p.errors })),
-        sequences: manifest.sequences.map((s) => ({ name: s.name, frames: s.frames.length })),
+        sequences: manifest.sequences.map((s) => ({ name: s.name, frames: s.frames.length, produced: s.framesProduced, seconds: Math.round(s.totalMs / 100) / 10 })),
+        linkDebug: manifest.linkDebug,
+        pageState: manifest.pageState,
         webgl: { renderer: manifest.webgl.renderer, contexts: manifest.webgl.contexts.length, lost: manifest.webgl.lost },
         chromiumSandbox: manifest.chromiumSandbox,
         blockedRequests: manifest.blocked.length,

@@ -1,12 +1,16 @@
 // Captures the public pages of a live site: full-page screenshots at 1.5x, the boxes of headings, buttons and numbers,
-// and frame sequences over time (the first seconds after load, then a scroll pass), because effects change state.
-// The browser has no secrets: it gets a minimal environment, and every request it makes passes the private-address guard.
+// and frame sequences over time, because effects change state (on ReAmplify the ribbon is drawn before the tree forms).
+// Frames come from Chrome's screencast, which streams without blocking: one screenshot can take seconds under
+// software rendering. The browser has no secrets: it gets a minimal environment, and every request it makes
+// passes the private-address guard.
 import { chromium } from 'playwright-core';
 import { checkPublicUrl, hostIsPublic } from './guard.mjs';
 
 const VIEW = { width: 1280, height: 800 };
 const DSF = 1.5;
 const MAX_EXTRA_PAGES = 5;
+const MAX_CANVAS_SEQUENCES = 3;
+const LOAD_RECORD_MS = 40_000;
 const MAX_FULLPAGE_CSS_HEIGHT = 16_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (s, n = 200) => (String(s).length > n ? `${String(s).slice(0, n)}...` : String(s));
@@ -101,6 +105,68 @@ const motionBetween = (a, b) => {
   return Math.round((s / a.length) * 100) / 100;
 };
 
+/**
+ * Records the page with Chrome's screencast while `action` runs. Frames arrive only when the picture changes,
+ * each with the time it was produced and the scroll position.
+ */
+async function recordFrames(ctx, page, action) {
+  const cdp = await ctx.newCDPSession(page);
+  const raw = [];
+  const t0 = Date.now();
+  cdp.on('Page.screencastFrame', (ev) => {
+    raw.push({ data: ev.data, at: Date.now() - t0, scrollY: Math.round(ev.metadata?.scrollOffsetY ?? 0) });
+    cdp.send('Page.screencastFrameAck', { sessionId: ev.sessionId }).catch(() => undefined);
+  });
+  await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 65, maxWidth: VIEW.width, maxHeight: VIEW.height, everyNthFrame: 1 });
+  let outcome;
+  try {
+    outcome = await action(t0);
+  } finally {
+    await cdp.send('Page.stopScreencast').catch(() => undefined);
+    await cdp.detach().catch(() => undefined);
+  }
+  return { raw, outcome, totalMs: Date.now() - t0 };
+}
+
+/** Keeps at most `max` frames, spread evenly, always the first and the last. */
+function thin(items, max) {
+  if (items.length <= max) return items;
+  const out = [];
+  for (let i = 0; i < max; i++) out.push(items[Math.round((i * (items.length - 1)) / (max - 1))]);
+  return out;
+}
+
+async function storeFrames(analyzer, put, prefix, raw, max) {
+  const frames = [];
+  const grids = [];
+  for (const [i, f] of thin(raw, max).entries()) {
+    const jpg = Buffer.from(f.data, 'base64');
+    const file = `${prefix}/f${String(i + 1).padStart(3, '0')}.jpg`;
+    put(file, jpg, 'image/jpeg');
+    const a = await analyze(analyzer, jpg).catch(() => null);
+    grids.push(a?.grid ?? null);
+    frames.push({ file, tMs: f.at, scrollY: f.scrollY, mean: a?.mean ?? null, std: a?.std ?? null, colors: a?.colors ?? null, motion: motionBetween(grids[i - 1], a?.grid) });
+  }
+  return { frames, produced: raw.length };
+}
+
+/** Jumps to a scroll position at once. Many sites set smooth scrolling, which would still be gliding when recording ends. */
+function scrollInstant(page, y) {
+  return page.evaluate((top) => window.scrollTo({ top, left: 0, behavior: 'instant' }), y);
+}
+
+/** Waits until the page shows real content, not only its loading skeleton (single-page apps draw after the load event). */
+async function waitForContent(page) {
+  await page.waitForFunction(() => (document.body?.innerText ?? '').trim().length > 300, null, { timeout: 10_000 }).catch(() => undefined);
+}
+
+/** Stops the page's animation loop so a full-page screenshot is not fighting software-rendered WebGL for the main thread. */
+function freezeAnimations(page) {
+  return page.evaluate(() => {
+    window.requestAnimationFrame = () => 0;
+  });
+}
+
 async function pageBoxes(page) {
   return page.evaluate(() => {
     const out = [];
@@ -108,7 +174,16 @@ async function pageBoxes(page) {
     const sx = window.scrollX;
     const sy = window.scrollY;
     const TAGS = new Set(['H1', 'H2', 'H3', 'H4', 'BUTTON', 'A', 'STRONG', 'B', 'TH', 'LABEL', 'SUMMARY']);
-    for (const el of document.body.querySelectorAll('*')) {
+    // Walks the page including the inside of shadow roots, where many component libraries put their content.
+    const all = [];
+    const collect = (root) => {
+      for (const el of root.querySelectorAll('*')) {
+        all.push(el);
+        if (el.shadowRoot) collect(el.shadowRoot);
+      }
+    };
+    collect(document.body);
+    for (const el of all) {
       if (out.length >= 300) break;
       const cs = getComputedStyle(el);
       if (cs.display === 'none' || cs.visibility === 'hidden' || Number(cs.opacity) === 0) continue;
@@ -125,10 +200,9 @@ async function pageBoxes(page) {
       seen.add(key);
       out.push(box);
     }
-    return out;
+    return { boxes: out, shadowRoots: all.filter((e) => e.shadowRoot).length, elements: all.length };
   });
 }
-
 async function pageCanvases(page) {
   return page.evaluate(() =>
     [...document.querySelectorAll('canvas')].map((c) => {
@@ -138,25 +212,36 @@ async function pageCanvases(page) {
   );
 }
 
+/** Same-site pages to visit. Hash routes such as /#/library count as pages; plain #anchors do not. */
 async function pageLinks(page, origin) {
-  const hrefs = await page.evaluate(() => [...document.querySelectorAll('header a[href], nav a[href], a[href]')].map((a) => (typeof a.href === 'string' ? a.href : '')));
+  const hrefs = await page.evaluate(() => [...document.querySelectorAll('a[href]')].map((a) => (typeof a.href === 'string' ? a.href : '')).filter(Boolean));
   const seen = new Set();
   const out = [];
+  const rejected = [];
   for (const h of hrefs) {
     let u;
     try {
       u = new URL(h);
     } catch {
+      rejected.push(`not a URL: ${short(h, 60)}`);
       continue;
     }
-    if (u.origin !== origin || /\.(pdf|zip|png|jpe?g|gif|svg|webp|mp4|webm|ico|css|js|json|xml|txt)$/i.test(u.pathname)) continue;
-    if (/log-?out|sign-?out|delete|remove|unsubscribe/i.test(u.pathname)) continue;
-    const key = u.pathname.replace(/\/+$/, '') || '/';
+    if (u.origin !== origin) {
+      rejected.push(`other site: ${short(h, 60)}`);
+      continue;
+    }
+    if (/\.(pdf|zip|png|jpe?g|gif|svg|webp|mp4|webm|ico|css|js|json|xml|txt)$/i.test(u.pathname) || u.pathname.startsWith('/api/')) {
+      rejected.push(`file or api: ${short(u.pathname, 60)}`);
+      continue;
+    }
+    if (/log-?out|sign-?out|delete|remove|unsubscribe/i.test(`${u.pathname}${u.hash}`)) continue;
+    const route = u.hash.startsWith('#/') ? `${u.pathname}${u.hash}` : u.pathname;
+    const key = route.replace(/\/+$/, '') || '/';
     if (key === '/' || seen.has(key)) continue;
     seen.add(key);
-    out.push(`${u.origin}${u.pathname}`);
+    out.push(`${u.origin}${route}`);
   }
-  return out.slice(0, MAX_EXTRA_PAGES);
+  return { links: out.slice(0, MAX_EXTRA_PAGES), debug: { anchorsSeen: hrefs.length, candidates: out.length, sample: hrefs.slice(0, 12).map((h) => short(h, 90)), rejected: rejected.slice(0, 8) } };
 }
 
 /**
@@ -167,7 +252,7 @@ export async function captureSite({ liveUrl, put, flush, log }) {
   const blocked = [];
   const warnings = [];
   const { browser, sandbox } = await launch(log);
-  const manifest = { liveUrl: start.href, capturedAt: new Date().toISOString(), viewport: { ...VIEW, deviceScaleFactor: DSF }, chromiumSandbox: sandbox, pages: [], sequences: [], webgl: { renderer: null, contexts: [], lost: 0 }, blocked, warnings };
+  const manifest = { liveUrl: start.href, capturedAt: new Date().toISOString(), viewport: { ...VIEW, deviceScaleFactor: DSF }, chromiumSandbox: sandbox, pages: [], sequences: [], webgl: { renderer: null, contexts: [], lost: 0 }, linkDebug: null, blocked, warnings };
   try {
     const ctx = await guardedContext(browser, blocked);
     const analyzerCtx = await browser.newContext();
@@ -179,51 +264,122 @@ export async function captureSite({ liveUrl, put, flush, log }) {
       const id = `p${pageNo}`;
       const page = await ctx.newPage();
       const entry = { id, url, title: null, status: null, screenshot: null, boxes: [], canvases: [], errors: [] };
+      let links = [];
       try {
-        const resp = await page.goto(url, { waitUntil: 'load', timeout: 45_000 });
-        entry.status = resp ? resp.status() : null;
+        if (first) {
+          // Record from before the navigation until well after the page loaded: effects change state over time (ReAmplify's tree forms from its ribbon a few seconds after the app starts).
+          const rec = await recordFrames(ctx, page, async (t0) => {
+            const resp = await page.goto(url, { waitUntil: 'load', timeout: 45_000 });
+            const loadedAt = Date.now() - t0;
+            await sleep(LOAD_RECORD_MS);
+            return { status: resp ? resp.status() : null, loadedAt };
+          });
+          entry.status = rec.outcome.status;
+          const stored = await storeFrames(analyzer, put, 'capture/seq-load', rec.raw, 60);
+          manifest.sequences.push({ name: 'load', pageId: id, loadedAtMs: rec.outcome.loadedAt, totalMs: rec.totalMs, framesProduced: stored.produced, frames: stored.frames });
+          manifest.pageState = await page.evaluate(() => {
+            const tree = document.querySelector('#tree');
+            const r = tree ? tree.getBoundingClientRect() : null;
+            return {
+              hidden: document.hidden,
+              visibilityState: document.visibilityState,
+              reducedMotion: matchMedia('(prefers-reduced-motion: reduce)').matches,
+              tree: tree ? { className: String(tree.className).slice(0, 80), forming: tree.classList.contains('lp-forming'), canvases: tree.querySelectorAll('canvas').length, rect: { x: Math.round(r.x), y: Math.round(r.y + scrollY), w: Math.round(r.width), h: Math.round(r.height) } } : null,
+            };
+          });          log(`capture: load sequence ${stored.frames.length} frames (${stored.produced} produced) over ${Math.round(rec.totalMs / 100) / 10}s`);
+        } else {
+          const resp = await page.goto(url, { waitUntil: 'load', timeout: 45_000 });
+          entry.status = resp ? resp.status() : null;
+          await waitForContent(page);
+        }
         entry.title = await page.title().catch(() => null);
+        await flush();
 
         if (first) {
-          // Frame sequence right after load: effects change state, and the first seconds matter.
-          const t0 = Date.now();
-          const frames = [];
-          const grids = [];
-          let n = 0;
-          while (Date.now() - t0 < 8000 && n < 40) {
-            const at = Date.now() - t0;
-            const jpg = await page.screenshot({ type: 'jpeg', quality: 70, scale: 'css' });
-            n++;
-            const file = `capture/seq-load/f${String(n).padStart(3, '0')}.jpg`;
-            put(file, jpg, 'image/jpeg');
-            const a = await analyze(analyzer, jpg);
-            grids.push(a.grid);
-            frames.push({ file, tMs: at, mean: a.mean, std: a.std, colors: a.colors, motion: motionBetween(grids[n - 2], a.grid) });
-            await sleep(Math.max(0, 250 - (Date.now() - t0 - at)));
-          }
-          manifest.sequences.push({ name: 'load', pageId: id, frames });
-          await flush();
-
-          // Scroll pass: effects tied to scroll.
-          const scrollFrames = [];
+          entry.canvases = await pageCanvases(page);
           const total = await page.evaluate(() => document.documentElement.scrollHeight);
+
+          // Scroll pass: effects tied to scroll. One screenshot per step; how long each takes shows in tMs.
+          const shoot = async () => {
+            const at = Date.now();
+            const jpg = await page.screenshot({ type: 'jpeg', quality: 65, scale: 'css', timeout: 15_000 });
+            return { data: jpg.toString('base64'), at };
+          };
+          const scrollStart = Date.now();
+          const scrollRaw = [];
           const steps = Math.min(24, Math.max(1, Math.ceil(Math.min(total, 14_000) / 600)));
           for (let i = 0; i < steps; i++) {
             const y = Math.min(i * 600, Math.max(0, total - VIEW.height));
-            await page.evaluate((yy) => window.scrollTo(0, yy), y);
-            await sleep(450);
-            const jpg = await page.screenshot({ type: 'jpeg', quality: 70, scale: 'css' });
-            const file = `capture/seq-scroll/f${String(i + 1).padStart(3, '0')}.jpg`;
-            put(file, jpg, 'image/jpeg');
-            scrollFrames.push({ file, scrollY: y });
+            await scrollInstant(page, y);
+            await sleep(500);
+            try {
+              const s = await shoot();
+              scrollRaw.push({ data: s.data, at: s.at - scrollStart, scrollY: y });
+            } catch (err) {
+              entry.errors.push(`scroll step ${i + 1}: ${short(err.message, 80)}`);
+            }
           }
-          manifest.sequences.push({ name: 'scroll', pageId: id, pageHeight: total, frames: scrollFrames });
-          await page.evaluate(() => window.scrollTo(0, 0));
-          await sleep(300);
+          const storedScroll = await storeFrames(analyzer, put, 'capture/seq-scroll', scrollRaw, 40);
+          manifest.sequences.push({ name: 'scroll', pageId: id, pageHeight: total, totalMs: Date.now() - scrollStart, framesProduced: storedScroll.produced, frames: storedScroll.frames });
+          log(`capture: scroll sequence ${storedScroll.frames.length} frames over ${Math.round((Date.now() - scrollStart) / 100) / 10}s`);
           await flush();
 
-          // Canvases: are they drawn, or blank (software rendering can fail on WebGL)?
-          entry.canvases = await pageCanvases(page);
+          // Big canvases below the fold (scroll-triggered effects): bring each to the middle of the screen and photograph it for up to 9 s.
+          const below = entry.canvases.filter((c) => c.w * c.h >= 100_000 && c.y > VIEW.height).sort((a, b) => a.y - b.y).slice(0, MAX_CANVAS_SEQUENCES);
+          for (const [i, c] of below.entries()) {
+            // A canvas inside a position:sticky container is driven by scroll position: its picture depends on how far the
+            // container has scrolled, not on time. Sweep the container's whole range. Otherwise record it over time.
+            const pinned = await page.evaluate((index) => {
+              const el0 = document.querySelectorAll('canvas')[index];
+              for (let el = el0; el && el !== document.body; el = el.parentElement) {
+                if (getComputedStyle(el).position === 'sticky' && el.parentElement) {
+                  const r = el.parentElement.getBoundingClientRect();
+                  return { top: Math.round(r.top + scrollY), height: Math.round(r.height), stickyClass: String(el.className).slice(0, 40) };
+                }
+              }
+              return null;
+            }, entry.canvases.indexOf(c));
+            const start2 = Date.now();
+            const raw2 = [];
+            let kind = 'time';
+            if (pinned && pinned.height > VIEW.height * 1.3) {
+              kind = 'scroll-sweep';
+              const from = pinned.top;
+              const to = Math.max(from, pinned.top + pinned.height - VIEW.height);
+              const n = Math.min(16, Math.max(4, Math.ceil((to - from) / 220)));
+              for (let k = 0; k < n; k++) {
+                const y = Math.round(from + ((to - from) * k) / (n - 1));
+                await scrollInstant(page, y);
+                await sleep(400);
+                try {
+                  const s = await shoot();
+                  raw2.push({ data: s.data, at: s.at - start2, scrollY: y });
+                } catch (err) {
+                  entry.errors.push(`canvas ${i + 1} sweep ${k + 1}: ${short(err.message, 80)}`);
+                }
+              }
+            } else {
+              const y = Math.max(0, c.y - Math.max(0, (VIEW.height - c.h) / 2));
+              await scrollInstant(page, y);
+              await sleep(400);
+              while (Date.now() - start2 < 9000 && raw2.length < 10) {
+                try {
+                  const s = await shoot();
+                  raw2.push({ data: s.data, at: s.at - start2, scrollY: y });
+                } catch (err) {
+                  entry.errors.push(`canvas ${i + 1}: ${short(err.message, 80)}`);
+                  break;
+                }
+              }
+            }
+            const s2 = await storeFrames(analyzer, put, `capture/seq-canvas-${i + 1}`, raw2, 24);
+            manifest.sequences.push({ name: `canvas-${i + 1}`, kind, pinned, pageId: id, canvas: { id: c.id, x: c.x, y: c.y, w: c.w, h: c.h }, totalMs: Date.now() - start2, framesProduced: s2.produced, frames: s2.frames });
+            log(`capture: canvas ${i + 1} (${c.w}x${c.h} at y=${c.y}) ${kind} ${s2.frames.length} frames${pinned ? `, pinned range ${pinned.top}..${pinned.top + pinned.height}` : ''}`);
+          }          await scrollInstant(page, 0);
+          await sleep(400);
+          await flush();
+
+          // Are the canvases in the first screen drawn, or blank (software rendering can fail on WebGL)?
           for (const c of entry.canvases) {
             if (c.w * c.h < 40_000 || c.y > VIEW.height) continue;
             const clip = { x: Math.max(0, c.x), y: Math.max(0, c.y), width: Math.min(c.w, VIEW.width - Math.max(0, c.x)), height: Math.min(c.h, VIEW.height - Math.max(0, c.y)) };
@@ -248,28 +404,33 @@ export async function captureSite({ liveUrl, put, flush, log }) {
               return gl ? (ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : 'webgl (renderer hidden)') : 'no webgl';
             })
             .catch(() => null);
+          const found = await pageLinks(page, start.origin);
+          links = found.links;
+          manifest.linkDebug = found.debug;
         }
 
+        const measured = await pageBoxes(page);
+        entry.boxes = measured.boxes;
+        entry.dom = { elements: measured.elements, shadowRoots: measured.shadowRoots };
+        await freezeAnimations(page);
         const cssHeight = await page.evaluate(() => document.documentElement.scrollHeight);
         const clipHeight = Math.min(cssHeight, MAX_FULLPAGE_CSS_HEIGHT);
-        const shot = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: true, ...(cssHeight > clipHeight ? { clip: { x: 0, y: 0, width: VIEW.width, height: clipHeight } } : {}) });
+        const shot = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: true, timeout: 120_000, ...(cssHeight > clipHeight ? { clip: { x: 0, y: 0, width: VIEW.width, height: clipHeight } } : {}) });
         const file = `capture/${id}-full.jpg`;
         put(file, shot, 'image/jpeg');
         entry.screenshot = { file, cssWidth: VIEW.width, cssHeight: clipHeight, fullCssHeight: cssHeight, pixelScale: DSF, truncated: cssHeight > clipHeight };
-        entry.boxes = await pageBoxes(page);
         await flush();
-        return { entry, links: first ? await pageLinks(page, start.origin) : [] };
       } catch (err) {
         entry.errors.push(short(err.message, 200));
-        return { entry, links: [] };
       } finally {
         await page.close().catch(() => undefined);
       }
+      return { entry, links };
     };
 
     const home = await visit(start.href, true);
     manifest.pages.push(home.entry);
-    log(`capture: home ${home.entry.status}, ${home.entry.boxes.length} boxes, ${manifest.sequences.length} sequences, ${home.links.length} more pages to visit`);
+    log(`capture: home ${home.entry.status}, ${home.entry.boxes.length} boxes, ${home.entry.canvases.length} canvases, ${home.links.length} more pages to visit`);
     for (const link of home.links) {
       const r = await visit(link, false);
       manifest.pages.push(r.entry);
@@ -280,6 +441,8 @@ export async function captureSite({ liveUrl, put, flush, log }) {
     if (manifest.webgl.contexts.length === 0) warnings.push('No WebGL context was created on the home page.');
     const blank = manifest.pages.flatMap((p) => p.canvases).filter((c) => c.likelyBlank);
     if (blank.length) warnings.push(`${blank.length} canvas(es) look blank in the capture (software rendering may not have drawn them).`);
+    const load = manifest.sequences.find((s) => s.name === 'load');
+    if (load && load.frames.length < 5) warnings.push(`Only ${load.frames.length} frames were produced in the first seconds, so early animation may be missing.`);
     await analyzerCtx.close();
     await ctx.close();
   } finally {
