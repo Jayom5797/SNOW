@@ -249,7 +249,7 @@ Resources:
                 Action: ecs:TagResource
                 Resource: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/snow-film/*'
               - Effect: Allow
-                Action: ecs:ListTasks
+                Action: [ecs:ListTasks, ecs:DescribeTasks]
                 Resource: '*'
               - Effect: Allow
                 Action: iam:PassRole
@@ -289,7 +289,7 @@ Resources:
           TOKEN_PARAM: /snow-film/worker-token
       Code:
         ZipFile: |
-          const { ECSClient, RunTaskCommand, ListTasksCommand } = require('@aws-sdk/client-ecs');
+          const { ECSClient, RunTaskCommand, ListTasksCommand, DescribeTasksCommand } = require('@aws-sdk/client-ecs');
           const { SSMClient, GetParameterCommand } = require('@aws-sdk/client-ssm');
           const { timingSafeEqual, createHmac } = require('node:crypto');
           const ecs = new ECSClient({}), ssm = new SSMClient({});
@@ -308,7 +308,13 @@ Resources:
             const def = { probe: E.TASK_DEF_WORKER, kit: E.TASK_DEF_WORKER, film: E.TASK_DEF_WORKER, collect: E.TASK_DEF_CAPTURE, render: E.TASK_DEF_RENDER, mux: E.TASK_DEF_RENDER }[b.kind];
             if (!def) return reply(400, { error: 'bad kind' });
             const running = await ecs.send(new ListTasksCommand({ cluster: E.CLUSTER, desiredStatus: 'RUNNING' }));
-            if (running.taskArns.length >= Number(E.MAX_RUNNING)) return reply(429, { error: 'too many films running' });
+            let count = running.taskArns.length;
+            // "freeing" names a job whose task has just reported its end and is about to exit: its slot counts as free
+            if (count >= Number(E.MAX_RUNNING) && /^[A-Za-z0-9_-]{6,64}$/.test(b.freeing ?? '')) {
+              const d = await ecs.send(new DescribeTasksCommand({ cluster: E.CLUSTER, tasks: running.taskArns.slice(0, 100), include: ['TAGS'] }));
+              count -= (d.tasks ?? []).filter((t) => (t.tags ?? []).some((g) => g.key === 'job' && g.value === b.freeing)).length;
+            }
+            if (count >= Number(E.MAX_RUNNING)) return reply(429, { error: 'too many films running' });
             const out = await ecs.send(new RunTaskCommand({
               cluster: E.CLUSTER, taskDefinition: def, launchType: 'FARGATE', count: 1,
               networkConfiguration: { awsvpcConfiguration: { subnets: E.SUBNETS.split(','), securityGroups: [E.SECURITY_GROUP], assignPublicIp: 'ENABLED' } },
@@ -367,6 +373,9 @@ Resources:
                 Action: ecs:StopTask
                 Resource: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/snow-film/*'
               - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/snow-film/worker-token'
+              - Effect: Allow
                 Action: [logs:CreateLogStream, logs:PutLogEvents]
                 Resource: !GetAtt WatchdogLogGroup.Arn
 
@@ -384,31 +393,45 @@ Resources:
         Variables:
           CLUSTER: !Ref Cluster
           MAX_MINUTES: !Ref MaxTaskMinutes
+          DRAIN_URL: !Sub 'https://${CallbackHost}/api/film/worker/drain'
+          TOKEN_PARAM: /snow-film/worker-token
       Code:
         ZipFile: |
+          // Every minute: stops tasks older than the limit, then asks the app to start jobs waiting for a free worker.
           const { ECSClient, ListTasksCommand, DescribeTasksCommand, StopTaskCommand } = require('@aws-sdk/client-ecs');
-          const ecs = new ECSClient({});
+          const { SSMClient, GetParameterCommand } = require('@aws-sdk/client-ssm');
+          const ecs = new ECSClient({}), ssm = new SSMClient({});
+          let token;
           exports.handler = async () => {
-            const { CLUSTER, MAX_MINUTES } = process.env;
+            const { CLUSTER, MAX_MINUTES, DRAIN_URL, TOKEN_PARAM } = process.env;
             const { taskArns } = await ecs.send(new ListTasksCommand({ cluster: CLUSTER }));
-            if (!taskArns.length) return { stopped: 0 };
-            const { tasks } = await ecs.send(new DescribeTasksCommand({ cluster: CLUSTER, tasks: taskArns }));
-            const limit = Date.now() - Number(MAX_MINUTES) * 60000;
             let stopped = 0;
-            for (const t of tasks) {
-              const since = t.startedAt ?? t.createdAt;
-              if (since && since.getTime() < limit) {
-                await ecs.send(new StopTaskCommand({ cluster: CLUSTER, task: t.taskArn, reason: 'watchdog: older than limit' }));
-                stopped++;
+            if (taskArns.length) {
+              const { tasks } = await ecs.send(new DescribeTasksCommand({ cluster: CLUSTER, tasks: taskArns }));
+              const limit = Date.now() - Number(MAX_MINUTES) * 60000;
+              for (const t of tasks) {
+                const since = t.startedAt ?? t.createdAt;
+                if (since && since.getTime() < limit) {
+                  await ecs.send(new StopTaskCommand({ cluster: CLUSTER, task: t.taskArn, reason: 'watchdog: older than limit' }));
+                  stopped++;
+                }
               }
             }
-            return { stopped };
+            let drained = null;
+            try {
+              token ??= (await ssm.send(new GetParameterCommand({ Name: TOKEN_PARAM, WithDecryption: true }))).Parameter.Value;
+              const res = await fetch(DRAIN_URL, { method: 'POST', headers: { 'x-film-token': token, 'user-agent': 'snow-film-watchdog/1' }, signal: AbortSignal.timeout(20000) });
+              drained = res.status;
+            } catch (e) {
+              drained = String(e && e.message);
+            }
+            return { stopped, drained };
           };
 
   WatchdogRule:
     Type: AWS::Events::Rule
     Properties:
-      ScheduleExpression: rate(5 minutes)
+      ScheduleExpression: rate(1 minute)
       State: ENABLED
       Targets:
         - Id: watchdog

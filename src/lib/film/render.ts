@@ -1,7 +1,7 @@
 import { safeId } from '../utils';
 import { getObjectJson } from '../storage';
 import { createAndDispatch } from './start';
-import { getFilmJob, updateFilmJob, type FilmJob, type FilmRenderPart, type FilmSegment } from './jobs';
+import { getFilmJob, updateFilmJob, type FilmJob, type FilmJobKind, type FilmRenderPart, type FilmSegment } from './jobs';
 
 /**
  * Rendering a film: the timeline is split into segments that render in separate tasks at the same time,
@@ -123,6 +123,12 @@ export async function onRenderFinished(renderJobId: string, ok: boolean): Promis
   mux.id = muxId;
   const started = await createAndDispatch(mux);
   if (!started.ok) await failFilm(filmId, `The join could not start: ${started.error}`);
+}
+
+/** A queued job that could not be started at all: the film moves on as if its task had failed. */
+export async function onJobStartFailed(jobId: string, kind: FilmJobKind): Promise<void> {
+  if (kind === 'render') await onRenderFinished(jobId, false);
+  if (kind === 'mux') await onMuxFinished(jobId, false);
 }
 
 /** The mux job reported: the film is finished, or it failed. */

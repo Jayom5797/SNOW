@@ -278,7 +278,12 @@
         const lh = size * 1.14;
         const total = lines.length * lh;
         const y0 = (e.y ?? 0.5) * H - total / 2 + size * 0.8;
-        const times = e.wordTimes && e.wordTimes.length === list.length ? e.wordTimes : list.map((_, i) => e.start + 0.2 + (i * Math.max(0.2, e.end - e.start - 1.2)) / Math.max(1, list.length));
+        // wordTimes: given times; reveal: seconds between words (headings come in quickly); otherwise spread over the event
+        const times = e.wordTimes && e.wordTimes.length === list.length
+          ? e.wordTimes
+          : e.reveal
+            ? list.map((_, i) => e.start + 0.2 + i * e.reveal)
+            : list.map((_, i) => e.start + 0.2 + (i * Math.max(0.2, e.end - e.start - 1.2)) / Math.max(1, list.length));
         let k = 0;
         ctx.save();
         ctx.textBaseline = 'alphabetic';

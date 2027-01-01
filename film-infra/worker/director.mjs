@@ -251,8 +251,9 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
 
   chapters.forEach((ch, i) => {
     const next = chapters[i + 1];
-    const start = i === 0 ? 0 : ch.start - 0.25;
-    const end = next ? next.start + 0.15 : durationSec;
+    // shots hand over instead of overlapping: the outgoing one has faded out when the next one starts fading in
+    const start = i === 0 ? 0 : ch.start - 0.3;
+    const end = next ? next.start - 0.3 : durationSec;
     // captions come in phrases that never cross a sentence or a chapter: a new one after . ! ? , ; : (at 4+ words) or at 8 words
     phrase++;
     let inPhrase = 0;
@@ -273,7 +274,7 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
     const id = `ch${i + 1}`;
     if (shot.use === 'title' || !c) {
       if (shot.use === 'words' && shot.words) {
-        events.push({ id, type: 'words', start, end, size: 76, text: plain(shot.words), highlight: (shot.highlight ?? []).map((h) => norm(h)), wordTimes: null });
+        events.push({ id, type: 'words', start, end, size: 76, text: plain(shot.words), highlight: (shot.highlight ?? []).map((h) => norm(h)), reveal: 0.22 });
       } else {
         events.push({ id, type: 'title', start, end, y: 0.46, size: 104, kicker: null, text: plain(script.title), sub: plain(script.tagline) });
       }
@@ -283,7 +284,7 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
       const img = `screen_${c.id}`;
       assets.images[img] = `${collectJobId}/${c.screen.screenshot}`;
       events.push({ id, type: 'screen', start, end, image: img, scale: 1.5, from: 0, toFrac: 0.55, width: 0.64, y: 0.53 });
-      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.3, end, size: 46, y: 0.075, text: heading, highlight: (shot.highlight ?? []).map(norm) });
+      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.3, end, size: 46, y: 0.075, text: heading, reveal: 0.14, highlight: (shot.highlight ?? []).map(norm) });
     } else if (c.kind === 'diagram') {
       const nodes = c.graph.nodes;
       const edges = c.graph.edges ?? [];

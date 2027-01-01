@@ -46,8 +46,30 @@ export function redactKeys<T>(value: T): T {
   return walk(value) as T;
 }
 
-/** Starts a worker task for a job through the dispatcher Lambda. Returns the task ARN. */
-export async function dispatchFilmJob(jobId: string, kind: FilmJobKind): Promise<string> {
+/** A dispatch the dispatcher refused. status 429 means every worker slot is taken: the job can wait in the queue. */
+export class DispatchError extends Error {
+  readonly status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.status = status;
+  }
+}
+
+/** True when the request carries the master worker token (the watchdog uses it). */
+export function masterAuthOk(req: NextRequest): boolean {
+  const want = process.env.FILM_WORKER_TOKEN?.trim();
+  const given = req.headers.get('x-film-token') ?? '';
+  if (!want || !given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/**
+ * Starts a worker task for a job through the dispatcher Lambda. Returns the task ARN.
+ * `freeing` names a job whose task has just finished, so its slot may be reused before the task has exited.
+ */
+export async function dispatchFilmJob(jobId: string, kind: FilmJobKind, freeing?: string): Promise<string> {
   const url = process.env.FILM_DISPATCH_URL?.trim();
   const token = process.env.FILM_WORKER_TOKEN?.trim();
   const base = process.env.APP_URL?.trim().replace(/\/+$/, '');
@@ -56,7 +78,7 @@ export async function dispatchFilmJob(jobId: string, kind: FilmJobKind): Promise
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-app/1' },
-    body: JSON.stringify({ jobId, kind, callbackBase: base }),
+    body: JSON.stringify({ jobId, kind, callbackBase: base, ...(freeing ? { freeing } : {}) }),
     signal: AbortSignal.timeout(25_000),
   });
   const text = await res.text();
@@ -67,7 +89,7 @@ export async function dispatchFilmJob(jobId: string, kind: FilmJobKind): Promise
     // not JSON; fall through to the status check
   }
   if (!res.ok) {
-    throw new Error(body.error ? `The worker could not start (${res.status}): ${body.error}` : `The worker could not start (${res.status}).`);
+    throw new DispatchError(body.error ? `The worker could not start (${res.status}): ${body.error}` : `The worker could not start (${res.status}).`, res.status);
   }
   if (!body.taskArn) throw new Error('The worker did not return a task.');
   return body.taskArn;

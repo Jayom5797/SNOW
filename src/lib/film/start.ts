@@ -1,6 +1,7 @@
 import { safeId } from '../utils';
 import { checkFilmCapacity } from './config';
-import { dispatchFilmJob } from './guard';
+import { DispatchError, dispatchFilmJob } from './guard';
+import { enqueueFilmJob } from './queue';
 import { createFilmJob, updateFilmJob, type FilmJob } from './jobs';
 
 /** Creates a job and starts its worker task. A start that fails leaves the job marked failed with the reason. */
@@ -14,6 +15,14 @@ export async function createAndDispatch(job: FilmJob): Promise<{ ok: true; id: s
     });
     return { ok: true, id: job.id };
   } catch (err) {
+    // every worker slot is taken: the job waits in the queue and starts when a task finishes
+    if (err instanceof DispatchError && err.status === 429) {
+      await enqueueFilmJob(job.id, job.kind);
+      await updateFilmJob(job.id, (j) => {
+        j.events.push({ at: new Date().toISOString(), message: 'Waiting for a free worker.' });
+      });
+      return { ok: true, id: job.id };
+    }
     const message = err instanceof Error ? err.message : 'The worker could not start.';
     await updateFilmJob(job.id, (j) => {
       j.status = 'failed';

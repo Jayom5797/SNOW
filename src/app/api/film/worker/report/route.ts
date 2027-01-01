@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { checkFilmCapacity, recordCredits } from '@/lib/film/config';
 import { redactKeys, workerAuthOk } from '@/lib/film/guard';
 import { getFilmJob, totalCredits, updateFilmJob } from '@/lib/film/jobs';
-import { onMuxFinished, onRenderFinished, startRenders } from '@/lib/film/render';
+import { drainFilmQueue } from '@/lib/film/queue';
+import { onJobStartFailed, onMuxFinished, onRenderFinished, startRenders } from '@/lib/film/render';
 import { startKitFor } from '@/lib/film/start';
 
 export const runtime = 'nodejs';
@@ -86,6 +87,10 @@ export async function POST(req: NextRequest) {
     if (job.kind === 'mux') await onMuxFinished(job.id, ok);
   };
   await step().catch((err) => console.error('film step failed:', err instanceof Error ? err.message : err));
+  // this task is about to exit, so its slot can start a job that is waiting for one
+  if (finished && job) {
+    await drainFilmQueue(job.id, onJobStartFailed).catch((err) => console.error('queue drain failed:', err instanceof Error ? err.message : err));
+  }
 
   const capacity = await checkFilmCapacity();
   const overJobLimit = job?.input.maxCredits !== undefined && totalCredits(job) >= job.input.maxCredits;
