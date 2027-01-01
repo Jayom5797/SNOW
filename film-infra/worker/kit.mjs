@@ -28,6 +28,13 @@ const Spec = z.object({
   viewBox: z.string().max(60).optional(),
 });
 const KitReply = z.object({
+  // Components are checked one by one below, so one bad item does not reject the whole reply.
+  components: z.array(z.unknown()).max(40),
+  diagram: z.unknown().optional(),
+  summary: z.unknown(),
+  check: z.unknown().optional(),
+});
+const KitParts = z.object({
   components: z
     .array(
       z.object({
@@ -40,8 +47,8 @@ const KitReply = z.object({
         spec: Spec.optional(),
         screen: z.string().max(20).optional(),
         emptyState: z.boolean().optional(),
-        points: z.array(z.string().max(12)).max(6).optional(),
-        seen: z.string().max(200).optional(),
+        points: z.array(z.string().max(12)).max(12).optional(),
+        seen: z.string().max(500).optional(),
       })
     )
     .max(40),
@@ -55,14 +62,14 @@ const KitReply = z.object({
     .optional(),
   summary: z.object({
     name: z.string().max(80),
-    oneLine: z.string().max(240),
+    oneLine: z.string().max(300),
     features: z.array(z.string().max(12)).max(12),
   }),
   check: z.object({ left: z.string().max(20), right: z.string().max(20) }).optional(),
 });
 
 const CHECK_COLORS = [['red', [220, 30, 30]], ['green', [30, 170, 60]], ['blue', [30, 60, 220]], ['yellow', [240, 210, 20]], ['purple', [140, 40, 180]], ['orange', [240, 130, 20]]];
-const LookItem = z.object({ ref: z.string().max(40), recognizable: z.boolean(), upright: z.boolean(), note: z.string().max(600).optional() });
+const LookItem = z.object({ ref: z.string().max(40), recognizable: z.boolean().nullable(), upright: z.boolean().nullable(), note: z.string().max(600).optional() });
 // Models sometimes wrap the list in an object: accept {"results": [...]} and similar as well as a bare list.
 const LookReply = z.union([z.array(LookItem).max(20), z.record(z.string(), z.array(LookItem).max(20)).transform((o) => Object.values(o)[0] ?? [])]);
 
@@ -144,6 +151,7 @@ export async function runKit({ job, keys, report, uploadUrls, downloadUrls }) {
   };
   const event = (message) => report({ type: 'event', message }).catch(() => undefined);
   const warnings = [];
+  const debug = {};
 
   // 1. inputs from the collect job
   const links = await downloadUrls(source, ['scan.json', 'capture/manifest.json', 'archive.zip']);
@@ -187,7 +195,7 @@ export async function runKit({ job, keys, report, uploadUrls, downloadUrls }) {
     const points = (scan?.docs?.points ?? []).slice(0, 80).map((p, i) => ({ id: `p${i + 1}`, ...p }));
     const facts = (scan?.docs?.facts ?? []).slice(0, 40).map((f, i) => ({ id: `f${i + 1}`, ...f }));
     const palette = (scan?.brand?.colors ?? []).slice(0, 12);
-    const knownFiles = new Set([...(scan?.candidates ?? []).map((c) => c.file), ...(scan?.brand?.logos ?? []).map((l) => l.file), ...(scan?.codeGraph?.nodes ?? []).map((n) => n.id), ...(scan?.codeGraph?.groups ?? []).map((g) => g.id), ...(scan?.routes?.pages ?? []).map((p) => p.file)]);
+    const knownFiles = new Set([...(scan?.candidates ?? []).map((c) => c.file), ...(scan?.brand?.logos ?? []).map((l) => l.file), ...(scan?.codeGraph?.nodes ?? []).map((n) => n.id), ...(scan?.codeGraph?.groups ?? []).map((g) => g.id), ...(scan?.routes?.pages ?? []).map((p) => p.file), ...(scan?.docs?.points ?? []).map((p) => p.file), ...(scan?.docs?.facts ?? []).map((f) => f.file), ...(scan?.docs?.readme ? [scan.docs.readme] : []), ...(scan?.brand?.designDoc ? [scan.brand.designDoc] : [])]);
 
     // 4. one Kiro call: rank, describe, name decoder specs, build a diagram from the code graph if there is no Mermaid
     const candidateText = (scan?.candidates ?? [])
@@ -243,17 +251,44 @@ Return ONLY one JSON object with this shape:
 
 Rules:
 - List every reusable item you see: packed point sets, SVG paths and logos, each screenshot (rate it; mark empty or loading screens emptyState true with a low score), the palette, canvas or WebGL effects (kind live-effect, with file).
-- spec decoders: "base64-bitfields" {file, variable, bytesPerRecord, fields:[{name:"x"|"y"|"z"|"value", bits, offset?, scale?, flip?}]} for packed strings (read the file's comments for the bit layout; fields are read from the highest bits down; set flip on y when screen y grows downward), "numeric-array" {file, variable, fields:[names in order]}, "svg-path" {file, index?} for .svg files, "svg-path-string" {file, variable} for a path string in code. Only use files and variable names that appear above.
+- "spec" is only for kind point-set or svg-path, and "decoder" must be exactly one of these four, written as in the examples:
+  {"decoder":"base64-bitfields","file":"path/to/file.js","variable":"pointsVar","bytesPerRecord":3,"fields":[{"name":"x","bits":10},{"name":"y","bits":9,"flip":true},{"name":"value","bits":5}]}  for a packed base64 string: read the file's comments for the bit layout; fields are read from the highest bits down; set flip on y when screen y grows downward
+  {"decoder":"numeric-array","file":"path/to/file.js","variable":"coords","fields":[{"name":"x"},{"name":"y"},{"name":"z"}]}  for a flat number array
+  {"decoder":"svg-path","file":"path/to/logo.svg"}  for an .svg file (add "index":0 to pick one path)
+  {"decoder":"svg-path-string","file":"path/to/file.js","variable":"SHAPE"}  for a path string in code
+  Only use files and variable names that appear above. Other kinds (live-effect, screen, palette, fact) have no spec.
 - diagram: only when MERMAID DIAGRAMS is none. 3 to 10 nodes that explain the architecture to a viewer, built only from the CODE GRAPH; every node lists its sources. Otherwise null.
 - summary.features: ids of README points only. Never write a number that is not in those points.`;
     let kit = null;
     let reply = await runKiro({ keys, prompt, model: MODEL_KIT, cwd: work, onUsage, step: 'kit' });
     let problems = [];
+    const Component = KitParts.shape.components.element;
     const validate = (r) => {
-      const parsed = KitReply.safeParse(extractJson(r.text));
-      if (!parsed.success) return { errors: parsed.error.issues.slice(0, 12).map((i) => `${i.path.join('.')}: ${i.message}`) };
+      const outer = KitReply.safeParse(extractJson(r.text));
+      if (!outer.success) return { errors: outer.error.issues.slice(0, 12).map((i) => `${i.path.join('.')}: ${i.message}`) };
       const errors = [];
-      const v = parsed.data;
+      const notes = [];
+      // A spec is only meaningful on a shape. A bad spec on another kind is dropped; on a shape it is an error.
+      const components = [];
+      for (const [i, raw] of outer.data.components.entries()) {
+        const copy = raw && typeof raw === 'object' ? { ...raw } : raw;
+        if (copy && copy.spec !== undefined && !['point-set', 'svg-path'].includes(copy.kind)) delete copy.spec;
+        if (copy?.spec) {
+          (debug.specs ??= []).push(short(JSON.stringify(copy.spec), 400));
+          // Accept the obvious variants of a decoder name.
+          const alias = { 'svg': 'svg-path', 'svg-file': 'svg-path', 'svgpath': 'svg-path', 'base64-bits': 'base64-bitfields', 'bitfields': 'base64-bitfields', 'base64-bitfield': 'base64-bitfields', 'packed-base64': 'base64-bitfields', 'numeric': 'numeric-array', 'array': 'numeric-array', 'path-string': 'svg-path-string', 'svg-path-data': 'svg-path-string' };
+          const d = String(copy.spec.decoder ?? copy.spec.type ?? '').toLowerCase().trim();
+          copy.spec = { ...copy.spec, decoder: alias[d] ?? d };
+          delete copy.spec.type;
+        }
+        const one = Component.safeParse(copy);
+        if (one.success) components.push(one.data);
+        else notes.push(`component ${i} left out: ${one.error.issues.slice(0, 2).map((x) => `${x.path.join('.')}: ${x.message}`).join('; ')}`);
+      }
+      const rest = KitParts.omit({ components: true }).safeParse({ diagram: outer.data.diagram, summary: outer.data.summary, check: outer.data.check });
+      if (!rest.success) return { errors: rest.error.issues.slice(0, 12).map((x) => `${x.path.join('.')}: ${x.message}`) };
+      const v = { ...rest.data, components };
+      if (notes.length) debug.dropped = notes.slice(0, 20);
       for (const c of v.components) {
         if (c.file && !knownFiles.has(c.file) && !files.has(c.file)) errors.push(`${c.ref}: file ${c.file} is not in the repository list`);
         if (c.spec && !files.has(c.spec.file)) errors.push(`${c.ref}: spec file ${c.spec.file} is not one of the candidate files`);
@@ -274,6 +309,7 @@ Rules:
     };
     if (reply.ok) {
       let checked = validate(reply);
+      debug.firstProblems = checked.errors.slice(0, 20);
       if (checked.errors.length && !stop) {
         // one repair request, listing the problems
         await event(`kit: reply had ${checked.errors.length} problem(s), asking once for a fix`);
@@ -297,6 +333,8 @@ Rules:
     const okRefs = new Set(kit?.components.filter((c) => !problems.some((p) => p.startsWith(`${c.ref}:`))).map((c) => c.ref) ?? []);
     for (const c of kit?.components ?? []) {
       if (!okRefs.has(c.ref)) continue;
+      // Diagrams come from Mermaid or from the validated code-graph diagram below, never from a bare list entry.
+      if (c.kind === 'diagram') continue;
       const item = { id: c.ref, kind: c.kind, title: c.title, why: c.why, score: c.score, source: c.file ? { file: c.file } : null, by: 'kiro', status: 'ready', ...(c.seen ? { seen: c.seen } : {}) };
       if (c.kind === 'fact') {
         item.sources = (c.points ?? []).map((id) => points.find((p) => p.id === id)).filter(Boolean).map((p) => ({ file: p.file, line: p.line, text: p.text ?? (p.cells ?? []).join(' / ') }));
@@ -307,7 +345,22 @@ Rules:
         Object.assign(item, { screen: s, preview: `kit/previews/${s.ref}.jpg`, emptyState: Boolean(c.emptyState) });
       }
       if (c.spec) {
+        // A logo is usually several paths drawn together. Picking one path shows a broken mark ("ReAmplifv" in a test),
+        // so a file with a handful of paths is always used whole.
+        if (c.spec.decoder === 'svg-path' && c.spec.index !== undefined) {
+          const count = (files.get(c.spec.file)?.match(/<path\b/g) ?? []).length;
+          if (count <= 8) delete c.spec.index;
+        }
         const decoded = runDecoder(c.spec, files.get(c.spec.file));
+        if (decoded.ok) {
+          const fingerprint = JSON.stringify(decoded.kind === 'point-set' ? [decoded.count, decoded.points[0], decoded.points.at(-1)] : decoded.paths);
+          const twin = components.find((x) => x.fingerprint === fingerprint);
+          if (twin) {
+            twin.alsoIn = [...(twin.alsoIn ?? []), c.spec.file];
+            continue;
+          }
+          item.fingerprint = fingerprint;
+        }
         item.spec = c.spec;
         if (!decoded.ok) Object.assign(item, { status: 'failed', error: decoded.error });
         else {
@@ -328,7 +381,7 @@ Rules:
     for (const s of screens) if (!components.some((c) => c.kind === 'screen' && c.screen?.ref === s.ref)) components.push({ id: s.ref, kind: 'screen', title: s.title ?? s.url, why: 'Captured page', score: 4, by: 'code', status: 'ready', screen: s, preview: `kit/previews/${s.ref}.jpg` });
     for (const [i, m] of mermaid.entries()) components.push({ id: `mermaid${i + 1}`, kind: 'diagram', title: `Diagram from ${m.file}`, why: 'Mermaid diagram in the repository', score: 7, by: 'code', status: 'ready', source: { file: m.file, line: m.line }, graph: { nodes: m.nodes, edges: m.edges } });
     if (kit?.diagram && !mermaid.length && !problems.some((p) => p.startsWith('diagram'))) components.push({ id: 'diagram', kind: 'diagram', title: kit.diagram.title, why: 'Architecture built from the code graph', score: 7, by: 'kiro', status: 'ready', graph: kit.diagram });
-    for (const c of components.filter((x) => x.kind === 'palette' || x.kind === 'diagram')) {
+    for (const c of components.filter((x) => (x.kind === 'palette' && x.colors?.length) || (x.kind === 'diagram' && x.graph?.nodes?.length))) {
       const b64 = await page.evaluate((d) => window.draw(d), c.kind === 'palette' ? { kind: 'palette', colors: c.colors } : { kind: 'diagram', nodes: c.graph.nodes, edges: c.graph.edges });
       put(`kit/previews/${c.id}.png`, Buffer.from(b64, 'base64'), 'image/png');
       c.preview = `kit/previews/${c.id}.png`;
@@ -343,16 +396,24 @@ Rules:
         cwd: work,
         onUsage,
         step: 'kit-look',
-        prompt: `Each image is a decoded shape from a product's code, drawn as light dots or fills on a dark background. Use no tools. For each, say if it is a recognizable shape (not random noise) and if it is upright (not upside down or mirrored). Return ONLY a JSON array [{"ref":"...","recognizable":true,"upright":true,"note":"what it looks like"}].\n${shapes.map((s) => `${s.id}: ${path.join(work, `${s.id}.png`)} (${s.title})`).join('\n')}`,
+        prompt: `Look at each image file at the path given (the images are attached to this message by their paths). Each is a decoded shape from a product's code, drawn as light dots or fills on a dark background. For each, say if it is a recognizable shape (not random noise) and if it is upright (not upside down or mirrored). Also look at the CHECK image: its left and right halves are each one solid colour.
+Return ONLY a JSON object {"check":{"left":"colour","right":"colour"},"shapes":[{"ref":"...","recognizable":true,"upright":true,"note":"what it looks like"}]}.
+CHECK: ${path.join(work, 'check.png')}
+${shapes.map((s) => `${s.id}: ${path.join(work, `${s.id}.png`)} (${s.title})`).join('\n')}`,
       });
-      const parsed = look.ok ? LookReply.safeParse(extractJson(look.text)) : null;
+      const lookJson = look.ok ? extractJson(look.text) : null;
+      const lookRead = Boolean(lookJson?.check && String(lookJson.check.left).toLowerCase().includes(pair[0][0]) && String(lookJson.check.right).toLowerCase().includes(pair[1][0]));
+      const parsed = look.ok ? LookReply.safeParse(lookJson?.shapes ?? lookJson) : null;
+      if (look.ok && !lookRead) warnings.push('The vision check did not read its images (check image answered wrongly); shape previews are unchecked.');
+      debug.look = { ok: look.ok, error: look.error ?? null, errorType: look.errorType ?? null, seconds: look.seconds, credits: look.credits, textLength: look.text?.length ?? null, text: short(look.text ?? '', 1500) };
       if (parsed?.success) {
         for (const r of parsed.data) {
           const c = shapes.find((s) => s.id === r.ref);
           if (!c) continue;
           c.look = r;
-          if (!r.recognizable) Object.assign(c, { status: 'failed', error: `the decoded shape looks like noise${r.note ? ` (${r.note})` : ''}` });
-          else if (!r.upright) c.warning = `may be upside down or mirrored${r.note ? ` (${r.note})` : ''}`;
+          if (!lookRead || r.recognizable === null) continue;
+          if (r.recognizable === false) Object.assign(c, { status: 'failed', error: `the decoded shape looks like noise${r.note ? ` (${r.note})` : ''}` });
+          else if (r.upright === false) c.warning = `may be upside down or mirrored${r.note ? ` (${r.note})` : ''}`;
         }
       } else {
         const why = !look.ok ? look.error : parsed ? parsed.error.issues.slice(0, 2).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : 'no JSON in the reply';
@@ -371,6 +432,7 @@ Rules:
       credits: Math.round(credits * 10000) / 10000,
       models: { kit: MODEL_KIT, look: MODEL_LOOK },
       imagesRead,
+      debug,
     };
     put('kit.json', Buffer.from(JSON.stringify(result, null, 2)), 'application/json');
 
