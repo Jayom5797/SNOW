@@ -42,7 +42,7 @@ console.log(`script check on the stand-in: ${okErrors.length ? okErrors.join('; 
 let cursor = 1.2;
 const timed = chapters.map((c) => {
   const words = c.narration.split(' ').map((w, i) => ({ w, t: i / 2.45 }));
-  const ch = { start: cursor, duration: words.length / 2.45 + 0.3, words };
+  const ch = { start: cursor, duration: words.length / 2.45 + 0.3, words: words.map((w) => ({ ...w, w: w.w.replace(/[.,]$/, '') })), text: c.narration };
   cursor += ch.duration + 0.45;
   return ch;
 });

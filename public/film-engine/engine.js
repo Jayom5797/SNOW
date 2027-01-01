@@ -92,6 +92,33 @@
     const words = timeline.words || []; // [{w, t, e}] global spoken word times
     const boxes = []; // text boxes drawn this frame, for the checks
 
+    // caption phrases, worked out once: word indexes grouped by their phrase number
+    const phrases = (() => {
+      const out = [];
+      let cur = [];
+      let auto = 0;
+      words.forEach((w, k) => {
+        const prev = words[k - 1];
+        const p = w.p !== undefined ? w.p : auto;
+        const prevP = prev ? (prev.p !== undefined ? prev.p : null) : null;
+        if (cur.length && (w.p !== undefined ? p !== prevP : false)) {
+          out.push(cur);
+          cur = [];
+        }
+        cur.push(k);
+        if (w.p === undefined && (/[.!?]$/.test(w.w) || cur.length >= 7)) {
+          out.push(cur);
+          cur = [];
+          auto++;
+        }
+      });
+      if (cur.length) out.push(cur);
+      const index = new Array(words.length);
+      out.forEach((ph) => ph.forEach((k) => (index[k] = ph)));
+      return index;
+    })();
+    const phraseOf = (k) => phrases[k] || [k];
+
     // particle field: one set of particles for the whole film, moving between targets on its own schedule
     const field = (() => {
       const sched = timeline.particles || [];
@@ -407,8 +434,10 @@
         const cols = {};
         for (const n of nodes) (cols[layer[n.id]] = cols[layer[n.id]] || []).push(n);
         const keys = Object.keys(cols).map(Number).sort((x, y) => x - y);
-        const left = 0.1 * W;
-        const right = 0.9 * W;
+        // box width first, so the outer boxes (not their centres) keep a margin from the frame edge
+        const bw = Math.min(320 * U, ((0.9 * W) / Math.max(1, keys.length)) * 0.8);
+        const left = 0.05 * W + bw / 2;
+        const right = 0.95 * W - bw / 2;
         const top = (e.title ? 0.3 : 0.22) * H;
         const bottom = (timeline.words && timeline.words.length ? 0.76 : 0.86) * H; // room for captions
         const pos = {};
@@ -422,7 +451,6 @@
         const at = (n, i) => (n.at !== undefined ? n.at : e.start + 0.6 + (i * span * 0.7) / Math.max(1, nodes.length));
         const nodeAt = {};
         nodes.forEach((n, i) => (nodeAt[n.id] = at(n, i)));
-        const bw = Math.min(320 * U, ((right - left) / Math.max(1, keys.length)) * 0.82);
         const most = Math.max(...keys.map((k) => cols[k].length));
         const bh = Math.min(104 * U, ((bottom - top) / Math.max(1, most)) * 0.8);
         ctx.save();
@@ -603,28 +631,41 @@
       },
 
       /** Spoken words shown at the bottom, a few at a time, the current one brighter. */
+      /**
+       * Captions: one phrase at a time (words carry a phrase number p), the words already spoken bright and the rest dim.
+       * Without phrase numbers, a new phrase starts after a sentence end or every 7 words.
+       */
       captions(e, t) {
         if (!words.length) return;
-        const now = words.filter((w) => w.t <= t && t <= (w.e ?? w.t + 0.4) + 0.6);
-        if (!now.length) return;
-        const last = now[now.length - 1];
-        const i = words.indexOf(last);
-        const group = words.slice(Math.max(0, i - 5), i + 1).filter((w) => t - (w.e ?? w.t) < 2.5);
-        const text = group.map((w) => w.w).join(' ');
+        let i = -1;
+        for (let k = 0; k < words.length; k++) if (words[k].t <= t) i = k;
+        if (i < 0) return;
+        const phrase = phraseOf(i);
+        const lastWord = words[phrase[phrase.length - 1]];
+        const endT = (lastWord.e ?? lastWord.t + 0.4) + 0.5;
+        if (t > endT) return;
+        const fade = 1 - smooth(endT - 0.3, endT, t);
+        const list = phrase.map((k) => words[k]);
+        const text = list.map((w) => w.w).join(' ');
         ctx.save();
-        ctx.textAlign = 'center';
         const size = 34 * U;
         ctx.font = font(size, 600, fam);
-        const tw = ctx.measureText(text).width;
-        ctx.globalAlpha = 0.85;
+        const space = ctx.measureText(' ').width;
+        const widths = list.map((w) => ctx.measureText(w.w).width);
+        const tw = widths.reduce((a, b) => a + b, 0) + space * (list.length - 1);
+        ctx.globalAlpha = 0.85 * fade;
         ctx.fillStyle = rgba('#000000', 0.55);
         ctx.beginPath();
         ctx.roundRect(W / 2 - tw / 2 - 24 * U, H * 0.9 - size, tw + 48 * U, size * 1.6, 12 * U);
         ctx.fill();
-        ctx.globalAlpha = 1;
-        ctx.fillStyle = pal.text;
-        ctx.fillText(text, W / 2, H * 0.9 + size * 0.22);
-        boxes.push({ id: e.id || 'captions', text, x: W / 2 - tw / 2, y: H * 0.9 - size * 0.8, w: tw, h: size, size, alpha: 1 });
+        let x = W / 2 - tw / 2;
+        list.forEach((w, k) => {
+          ctx.globalAlpha = fade * (w.t <= t ? 1 : 0.42);
+          ctx.fillStyle = pal.text;
+          ctx.fillText(w.w, x, H * 0.9 + size * 0.22);
+          x += widths[k] + space;
+        });
+        boxes.push({ id: e.id || 'captions', text, x: W / 2 - tw / 2, y: H * 0.9 - size * 0.8, w: tw, h: size, size, alpha: fade });
         ctx.restore();
       },
     };

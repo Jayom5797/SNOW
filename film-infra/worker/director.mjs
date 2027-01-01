@@ -10,9 +10,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 import { extractJson, runKiro } from './kiro.mjs';
+import { labelOf } from './scan.mjs';
 
 const MODEL = 'claude-sonnet-5.5';
-const WORDS_PER_SEC = 2.45; // neural voices at the default rate, measured on the first films (estimate, refined below)
+// Polly neural Matthew at the default rate: 396 words took 141 s of speech in film-mydiqv4x-7de4e9 (2.8 words a second)
+const WORDS_PER_SEC = 2.8;
 const LEAD = 1.2;
 const GAP = 0.45;
 const OUTRO = 3.2;
@@ -205,6 +207,36 @@ export function paletteFrom(kit) {
 }
 
 // ---------------------------------------------------------------- timeline
+/**
+ * The punctuation right after word k in the chapter's narration. Polly's word marks carry the bare word,
+ * so the narration text is walked to find what follows it.
+ */
+function spokenAfter(ch, k) {
+  if (!ch.text) return '';
+  if (!ch.offsets) {
+    ch.offsets = [];
+    let pos = 0;
+    for (const w of ch.words) {
+      const at = ch.text.indexOf(w.w, pos);
+      const end = at < 0 ? pos : at + w.w.length;
+      ch.offsets.push(end);
+      pos = end;
+    }
+  }
+  const end = ch.offsets[k];
+  const m = /^[^\s\p{L}\p{N}]*/u.exec(ch.text.slice(end));
+  return m ? m[0] : '';
+}
+
+/** A quote for the screen: whole when short, otherwise cut at a word with an ellipsis. Table rows lose their bars. */
+export function screenQuote(text, maxWords = 24) {
+  const clean = plain(text).replace(/\s*\/\s*/g, ' / ').replace(/^\/\s*|\s*\/$/g, '');
+  const parts = clean.includes(' / ') ? clean.split(' / ').filter(Boolean) : null;
+  const joined = parts ? parts.slice(1).join(', ') : clean;
+  const list = joined.split(/\s+/);
+  return list.length <= maxWords ? joined : `${list.slice(0, maxWords).join(' ').replace(/[,;:]$/, '')}…`;
+}
+
 /** Builds the engine timeline from the checked script and the spoken word times. Pure, so it can be checked locally. */
 export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey }) {
   const byId = new Map(kit.components.map((c) => [c.id, c]));
@@ -215,14 +247,25 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
   const last = chapters[chapters.length - 1];
   const durationSec = Math.round((last.start + last.duration + OUTRO) * 10) / 10;
   events.push({ id: 'bg', type: 'background', start: 0, end: durationSec });
+  let phrase = -1;
 
   chapters.forEach((ch, i) => {
     const next = chapters[i + 1];
     const start = i === 0 ? 0 : ch.start - 0.25;
     const end = next ? next.start + 0.15 : durationSec;
+    // captions come in phrases that never cross a sentence or a chapter: a new one after . ! ? , ; : (at 4+ words) or at 8 words
+    phrase++;
+    let inPhrase = 0;
     for (let k = 0; k < ch.words.length; k++) {
       const w = ch.words[k];
-      words.push({ w: w.w, t: ch.start + w.t, e: ch.start + (ch.words[k + 1]?.t ?? ch.duration) });
+      const nextT = ch.words[k + 1]?.t;
+      words.push({ w: w.w, t: ch.start + w.t, e: ch.start + Math.min(nextT ?? ch.duration, w.t + 0.9), p: phrase });
+      inPhrase++;
+      const text = spokenAfter(ch, k);
+      if (/[.!?]/.test(text) || (/[,;:]/.test(text) && inPhrase >= 4) || inPhrase >= 8) {
+        phrase++;
+        inPhrase = 0;
+      }
     }
     const shot = script.chapters[i].shot;
     const heading = shot.heading ? plain(shot.heading) : null;
@@ -254,12 +297,13 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
         start,
         end,
         title: heading ?? plain(c.title),
-        nodes: keep.map((n) => ({ id: n.id, label: String(n.label ?? n.id).replace(/<br\s*\/?>/gi, '\n') })),
+        // labelOf again: kits made before the parser fix still carry shape brackets such as ([ ]) and ("...")
+        nodes: keep.map((n) => ({ id: n.id, label: labelOf(String(n.label ?? n.id)) ?? n.id })),
         edges: edges.filter((e) => keepIds.has(e.from) && keepIds.has(e.to)).map((e) => ({ from: e.from, to: e.to })),
       });
     } else if (c.kind === 'fact') {
       const src = c.sources[0];
-      events.push({ id, type: 'fact', start, end, value: heading ?? plain(c.title), size: 100, text: plain(src.text), source: `${src.file}${src.line ? `, line ${src.line}` : ''}` });
+      events.push({ id, type: 'fact', start, end, value: heading ?? plain(c.title), size: 100, text: screenQuote(src.text), source: `${src.file}${src.line ? `, line ${src.line}` : ''}` });
     } else if (c.kind === 'point-set') {
       const pid = `pts_${c.id}`;
       assets.points[pid] = `${kitJobId}/kit/data/${c.id}.json`;
@@ -318,7 +362,8 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
   const collectJobId = kit.sourceJobId;
   const { usable, grounding, chosen } = shotMenu(kit, choices?.chosen);
   if (!usable.length) throw new Error('None of the chosen components can be shown yet.');
-  const targetWords = Math.round((durationSec - LEAD - OUTRO) * WORDS_PER_SEC * 0.92);
+  // speech time is the film minus the lead-in, the outro and the pauses between chapters (about one chapter per 12 s)
+  const targetWords = Math.round((durationSec - LEAD - OUTRO - GAP * (durationSec / 12)) * WORDS_PER_SEC);
   await event(`director: ${usable.length} shots from ${chosen.length} chosen components, aiming at ${targetWords} words for ${durationSec} s`);
 
   // 1. the script
@@ -367,8 +412,8 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
     })
   );
   let cursor = LEAD;
-  const chapters = spoken.map((s) => {
-    const ch = { start: Math.round(cursor * 100) / 100, duration: s.duration, words: s.words };
+  const chapters = spoken.map((s, i) => {
+    const ch = { start: Math.round(cursor * 100) / 100, duration: s.duration, words: s.words, text: script.chapters[i].narration };
     cursor += s.duration + GAP;
     return ch;
   });
