@@ -1,64 +1,65 @@
 # Film engine progress
 
-Read `docs/FILM_ENGINE_PLAN.md` first (sections 9, 10, 15). This file records where the work stands, so a new session can resume.
+Read `docs/FILM_ENGINE_PLAN.md` first (sections 9, 10, 15, 16). This file records where the work stands, so a new session can resume.
 
-## Current state
+## Current state (2 Jan 2027)
 
-- Phase 0: done, approved by the owner.
-- Phase 1: built and measured (the `/film/probe` button still unchecked by the owner).
-- **Phase 2: done** (plan section 16). Collect job tested on ReAmplify, Master Planner, Snow and a too-large repo.
-- Next: Phase 3, the component kit, story questions and the choice screen.
-- Branch `jayom`. Pushing to `jayom` deploys snow-v2 production. Nothing is run locally.
-- AWS: stack `snow-film-engine` is live in account 700640308663 (us-east-1), tagged `project=snow-v2`, `component=film-engine`. Idle cost is nothing; a task costs about a cent while it runs (unmeasured, list prices in plan section 5.3).
-- Control script: `node scripts/film-infra.mjs secrets | deploy | build | link-amplify <email> | probe | scan-logs | status | destroy --yes`.
-- Amplify variables set on snow-v2 production: `FILM_WORKER_TOKEN` (secret), `FILM_DISPATCH_URL`, `FILM_ADMIN_EMAILS` (jayom5797@gmail.com; if the owner's sign-in email differs the page says "Only film admins", fix with `var set FILM_ADMIN_EMAILS`).
-- Kiro keys: 1 key (`KIRO_API_KEY`) in SSM `/snow-film/kiro-keys`. The app's `APP_URL` is set on production only, so the preview environment cannot dispatch jobs.
+- **Snow makes a narrated film end to end on the deployment**: repo and live site, then kit, then choices, then director (Kiro script and Polly voice), then parallel render, then join. Verified on ReAmplify (180 s) and Master Planner (90 s).
+- Phases 0 to 3: done. Phase 4 (render) and Phase 5 (director, voice): first working version, see results below.
+- Branch `jayom`. Pushing to `jayom` deploys snow-v2 production. Nothing heavy runs locally; local checks only use stand-ins (see "Local checks").
+- AWS: stack `snow-film-engine` in account 700640308663 (us-east-1), tagged `project=snow-v2`, `component=film-engine`.
+- Control script: `node scripts/film-infra.mjs secrets | deploy | build | link-amplify <email> | probe | collect <repo> [live] | film <repo> [live] | kit <collectJobId> | direct <kitJobId> [--duration 180] [--voice Matthew] | render <timeline.json> --read <jobIds> | scan-logs | status | destroy --yes`.
+- Kiro credits on the Snow key, whole project so far: 25.2 (ledger `films/usage/2027-01.json`, 46 runs).
 
-## Decisions
+## How a film runs
 
-| Date | Decision | By |
-|---|---|---|
-| 1 Jan 2027 | Kiro does all model work, Polly is the voice | owner |
-| 1 Jan 2027 | Simple video first (diagram, typography, screenshot demo), showpiece later | owner |
-| 1 Jan 2027 | Diagram from Mermaid, else from code, every node with a source | owner |
-| 1 Jan 2027 | Demo = screenshot series plus motion graphics, no live clicking | owner |
-| 1 Jan 2027 | User chooses which found components to use, can add one the scan missed | owner |
-| 1 Jan 2027 | Ask the user for story material, never invent it | owner |
-| 1 Jan 2027 | Tab open first, closed tab later | owner |
-| 1 Jan 2027 | No local Kiro install. Kiro measured on the worker | owner |
-| 1 Jan 2027 | Open to everyone. Global credit cap and kill switch replace the allowlist | owner |
-| 1 Jan 2027 | Public repositories only for now | owner |
-| 1 Jan 2027 | Keep the editor. Concept not yet explained, so nothing is designed or built for it | owner |
-| 1 Jan 2027 | Voice: Gemini TTS only if free and fast, samples in Phase 5 | owner |
-| 1 Jan 2027 | Fargate directly, one image, no task role | owner |
-| 1 Jan 2027 | GPU quota request stays unsent | owner asked, plan answers |
-| 1 Jan 2027 | No AWS Budget for now | owner |
-| 1 Jan 2027 | Phase 1 approved. I set the probe's own ceiling at 3 credits per run (no global cap value is set) | owner approved Phase 1, I chose the probe ceiling |
+| Step | Where | Job kind | Task definition |
+|---|---|---|---|
+| Read repo, capture site | Fargate | `collect` | `snow-film-capture` (no secrets) |
+| Components, story questions | Fargate | `kit` | `snow-film-worker` (Kiro key) |
+| User chooses on `/film/new`, presses "Make the film" | Amplify | `POST /api/film/kit/<id>` with `make: true` | |
+| Script (Kiro), voice (Polly neural, word times), timeline | Fargate | `film` | `snow-film-worker` (Kiro key, task role allows only `polly:SynthesizeSpeech`) |
+| Segments of 20 s, all at once (up to 9) | Fargate | `render` | `snow-film-render` (2 vCPU, no secrets) |
+| Join segments and narration, contact sheet | Fargate | `mux` | `snow-film-render` |
 
-## Phase 1 checks run
+The server moves the film on from worker reports (`src/lib/film/render.ts`). A segment that fails is tried once more. When all 12 task slots are taken, a job waits in `films/queue.json` and starts when a task ends or when the watchdog (every minute) calls `/api/film/worker/drain`.
 
-| Check | Result |
-|---|---|
-| Stack deploys | yes, including the two Function URL permissions |
-| Image builds in CodeBuild, Kiro CLI installs | yes (kiro-cli 3.14.0) |
-| Job started by the CLI runs on a Fargate task and reports back to snow-v2 | yes, 4 runs |
-| Worker and admin routes refuse without a token or session | yes, 401 |
-| Kill switch (monthly cap 0) stops a running job | yes, job stopped after its first report |
-| Start-route refusal at cap 0 | **not tested** (needs a signed-in admin) |
-| Worker logs contain no key or token | yes (`scan-logs`) |
-| Kiro measurements | see plan section 15 |
-| `/film/probe` page and `POST /api/film/probe` | **not tested** (needs the owner signed in) |
-| Watchdog stops an old task, `destroy` command | **not tested** |
+## Results
+
+| Film | Length | Director | Render (parallel) | Join | Total after choices |
+|---|---|---|---|---|---|
+| ReAmplify, hand-written timeline | 180 s | none | 9 segments, 31 to 91 ms a frame | 13 s | 184 s |
+| ReAmplify `film-mydjp7sy-0376bf` | 184.7 s | script 100 s, voice 4 s | 9 segments, about 2 min with task start | 86 s | 375 s |
+| Master Planner `film-mydk32w6-08a5b8` | 90 s | script 65 s, voice 2 s | 5 segments | | 290 s |
+| ReAmplify and Master Planner at the same time | | | 14 segments over a 12-task limit: queue used, both finished | | 375 s and 313 s |
+
+- ReAmplify from pasting the link: collect about 9 min, kit about 1.5 min, film about 6 min, so about 17 min plus the time the user takes to choose. Target was 15 to 20 min.
+- Script call: 2.05 credits for ReAmplify (one Sonnet 5.5 call), so about 3 to 4 credits per ReAmplify film with the kit. The per-film cap is 3 for the director.
+- Polly neural Matthew speaks 2.8 words a second (396 words in 141 s).
+
+## Known weaknesses (next iterations)
+
+- Screens show the whole 1280 px page inside a panel, so text is small. Next: zoom into measured element boxes, and ring them.
+- Facts hold still for 10 to 12 s. Next: more motion in fact shots.
+- The kit's vision check failed once on Master Planner (screens rated from text only). The answer is now kept in `kit.json` `debug.check`.
+- Long table-row quotes are cut at 24 words.
+- Voice is neural Matthew: generative voices have no word times. The owner should pick a voice by ear.
+- A task stopped by the watchdog (30 min limit) never reports, so its film stays "running" for good. Not handled yet.
+
+## Local checks (no browser, no AWS)
+
+- `node film-infra/worker/engine-check.mjs [timeline]`: engine runs every frame on a stand-in canvas, text inside the safe area.
+- `node film-infra/worker/director-check.mjs <kit folder> <kitJobId> [out]`: script checks catch made-up numbers, unknown ids, missing must-say lines; builds a timeline.
+- `node film-infra/worker/mermaid-check.mjs`, `page-check.mjs`, `decode-check.mjs`, `svg-check.mjs`.
+- `film-infra/worker/node_modules` is for these checks only and is ignored by git and by the build.
 
 ## Not checked
 
-- Dollar value of a Kiro credit, the owner's plan and monthly credits.
-- Rate limits per key versus per account (one key, 5 parallel calls only).
-- Fargate task cost from billing data.
-- CPU render speed, Chromium on Fargate, 180 s export path (later phases).
+- The `/film/new` "Make the film" button and video player in a browser (needs the owner signed in). The same server function was exercised through the CLI, not the button.
+- Dollar value of a Kiro credit; Fargate and Polly cost from billing data.
+- Watchdog stopping an old task, `destroy` command.
 
-## Next
+## Needs the owner
 
-1. Owner opens https://snow-v2.amplify.app/film/probe signed in and presses the button; reports what it shows.
-2. Owner tells me their Kiro plan and monthly credits, so the global cap can be set from the measurements.
-3. Phase 2: fetch the repo archive, scan it, capture public pages of the live site (Chromium and ffmpeg added to the image). Creates no new AWS resource types, only a larger image.
+- Watch and listen to the films: `%TEMP%\film-film-mydjp7sy-0376bf\final.mp4` (ReAmplify) and `%TEMP%\film-film-mydk32w6-08a5b8\final.mp4` (Master Planner) on this PC, or through `/api/film/jobs/<id>`.
+- Voice choice by ear; the editor concept; cap values before Snow is opened to everyone.
