@@ -25,8 +25,11 @@ function once({ prompt, model, key, cwd, timeoutMs }) {
   const started = Date.now();
   return new Promise((resolve) => {
     const env = { PATH: process.env.PATH, HOME: process.env.HOME, NO_COLOR: '1', TERM: 'dumb', CI: 'true', KIRO_API_KEY: key };
-    const args = ['chat', '--v3', '--no-interactive', '--output-format', 'stream-json', ...(model ? ['--model', model] : [])];
-    const child = spawn('kiro-cli', args, { cwd, env, stdio: ['pipe', 'pipe', 'pipe'] });
+    // Image paths are read only when the prompt is the positional argument (Phase 1 and the first kit run showed that
+    // a piped prompt left the images unread). Linux caps one argument at 128 KB, so only very long prompts use stdin.
+    const positional = Buffer.byteLength(prompt) < 120_000;
+    const args = ['chat', '--v3', '--no-interactive', '--output-format', 'stream-json', ...(model ? ['--model', model] : []), ...(positional ? [prompt] : [])];
+    const child = spawn('kiro-cli', args, { cwd, env, stdio: [positional ? 'ignore' : 'pipe', 'pipe', 'pipe'] });
     let out = '';
     let err = '';
     const timer = setTimeout(() => child.kill('SIGKILL'), timeoutMs);
@@ -59,7 +62,7 @@ function once({ prompt, model, key, cwd, timeoutMs }) {
         resolve({ ok: false, error: runError?.message ?? (err.trim().split('\n').pop() || `exit ${code}`), errorType: runError?.errorType ?? null, credits, seconds });
       } else resolve({ ok: true, text: finalText, credits, seconds });
     });
-    child.stdin.end(prompt);
+    if (!positional) child.stdin.end(prompt);
   });
 }
 
