@@ -152,8 +152,29 @@ function finishPoints(records, spec, line, extra) {
   };
 }
 
-/** svg-path: the d attribute(s) of <path> elements in an SVG file, with the viewBox. */
+/**
+ * A cleaned copy of an SVG file: no scripts, no foreignObject, no event handlers, no links outside the file.
+ * It is drawn as an image (where SVG cannot run scripts anyway), so the browser applies transforms and layout correctly.
+ */
+export function cleanSvg(text) {
+  let s = String(text);
+  if (s.length > 400_000) return null;
+  s = s.replace(/<\?xml[^>]*>/gi, '').replace(/<!DOCTYPE[^>]*>/gi, '').replace(/<!--[\s\S]*?-->/g, '');
+  s = s.replace(/<(script|foreignObject|iframe|object|embed|audio|video)\b[\s\S]*?<\/\1\s*>/gi, '').replace(/<(script|foreignObject|iframe|object|embed|audio|video)\b[^>]*\/>/gi, '');
+  s = s.replace(/\son[a-z]+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '');
+  // links are allowed only to fragments inside the file (gradients, clip paths)
+  s = s.replace(/\s(?:xlink:)?href\s*=\s*("|')(?!#)[^"']*\1/gi, '');
+  s = s.replace(/url\(\s*(['"]?)(?!#)[^)'"]*\1\s*\)/gi, 'none');
+  const open = /<svg\b[^>]*>/i.exec(s);
+  if (!open) return null;
+  let tag = open[0];
+  if (!/xmlns=/.test(tag)) tag = tag.replace(/<svg\b/i, '<svg xmlns="http://www.w3.org/2000/svg"');
+  return s.slice(0, open.index) + tag + s.slice(open.index + open[0].length);
+}
+
+/** svg-path: the d attribute(s) of <path> elements in an SVG file, with the viewBox, plus the cleaned file to draw. */
 function decodeSvgPath(text, spec) {
+  const svg = cleanSvg(text);
   const viewBox = /viewBox=["']([^"']+)["']/.exec(text)?.[1] ?? null;
   const ds = [];
   const re = /<path\b[^>]*\sd=["']([^"']+)["'][^>]*>/g;
@@ -166,7 +187,7 @@ function decodeSvgPath(text, spec) {
   if (!chosen.length) return { ok: false, error: `no path at index ${spec.index}` };
   const chars = chosen.reduce((s, p) => s + p.d.length, 0);
   if (chars > 200_000) return { ok: false, error: 'the path data is too long' };
-  return { ok: true, kind: 'svg-path', viewBox, paths: chosen, pathCount: chosen.length, chars };
+  return { ok: true, kind: 'svg-path', viewBox, paths: chosen, pathCount: chosen.length, chars, svg: spec.index === undefined ? svg : null };
 }
 
 /** svg-path-string: a path d string assigned to a variable in code. */

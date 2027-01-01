@@ -109,6 +109,15 @@ window.draw = (item) => {
   if (item.kind === 'points') {
     x.fillStyle = '#d9c8ff';
     for (const [px, py] of item.points) x.fillRect(320 + px * 185 - 0.6, 200 - py * 185 - 0.6, 1.2, 1.2);
+  } else if (item.kind === 'svg') {
+    const img = new Image();
+    img.src = 'data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(item.svg)));
+    return img.decode().then(() => {
+      const s = Math.min(560 / (img.naturalWidth || 100), 320 / (img.naturalHeight || 100));
+      const w = (img.naturalWidth || 100) * s, h = (img.naturalHeight || 100) * s;
+      x.drawImage(img, 320 - w / 2, 200 - h / 2, w, h);
+      return c.toDataURL('image/png').split(',')[1];
+    });
   } else if (item.kind === 'paths') {
     const [vx, vy, vw, vh] = (item.viewBox || '0 0 100 100').split(/[ ,]+/).map(Number);
     const s = Math.min(560 / vw, 320 / vh);
@@ -365,9 +374,10 @@ Rules:
         if (!decoded.ok) Object.assign(item, { status: 'failed', error: decoded.error });
         else {
           const name = `kit/data/${c.ref}.json`;
-          const data = decoded.kind === 'point-set' ? { kind: 'point-set', count: decoded.count, valueField: decoded.valueField, points: decoded.points.map((p) => p.map((v) => Math.round(v * 10000) / 10000)) } : { kind: 'svg-path', viewBox: decoded.viewBox, paths: decoded.paths };
+          const data = decoded.kind === 'point-set' ? { kind: 'point-set', count: decoded.count, valueField: decoded.valueField, points: decoded.points.map((p) => p.map((v) => Math.round(v * 10000) / 10000)) } : { kind: 'svg-path', viewBox: decoded.viewBox, paths: decoded.paths, svg: decoded.svg ?? null };
           put(name, Buffer.from(JSON.stringify(data)), 'application/json');
-          const b64 = await page.evaluate((d) => window.draw(d), decoded.kind === 'point-set' ? { kind: 'points', points: decoded.points.filter((_, i) => i % Math.max(1, Math.floor(decoded.count / 12000)) === 0) } : { kind: 'paths', viewBox: decoded.viewBox, paths: decoded.paths });
+          const drawItem = decoded.kind === 'point-set' ? { kind: 'points', points: decoded.points.filter((_, i) => i % Math.max(1, Math.floor(decoded.count / 12000)) === 0) } : decoded.svg ? { kind: 'svg', svg: decoded.svg } : { kind: 'paths', viewBox: decoded.viewBox, paths: decoded.paths };
+          const b64 = await page.evaluate((d) => window.draw(d), drawItem);
           writeFileSync(path.join(work, `${c.ref}.png`), Buffer.from(b64, 'base64'));
           put(`kit/previews/${c.ref}.png`, Buffer.from(b64, 'base64'), 'image/png');
           Object.assign(item, { data: name, preview: `kit/previews/${c.ref}.png`, stats: { count: decoded.count ?? null, pathCount: decoded.pathCount ?? null, gridFill: decoded.gridFill ?? null, orderCoherence: decoded.orderCoherence ?? null } });
