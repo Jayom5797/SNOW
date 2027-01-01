@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { z } from 'zod';
 import { checkFilmCapacity, recordCredits } from '@/lib/film/config';
-import { redactKeys, workerTokenOk } from '@/lib/film/guard';
+import { redactKeys, workerAuthOk } from '@/lib/film/guard';
 import { getFilmJob, totalCredits, updateFilmJob } from '@/lib/film/jobs';
 
 export const runtime = 'nodejs';
@@ -28,9 +28,9 @@ const MAX_RESULT_BYTES = 200_000;
  * it stops when the kill switch, a global cap or this job's own credit limit says so.
  */
 export async function POST(req: NextRequest) {
-  if (!workerTokenOk(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const parsed = Report.safeParse(await req.json().catch(() => null));
   if (!parsed.success) return NextResponse.json({ error: 'Invalid report.' }, { status: 400 });
+  if (!workerAuthOk(req, parsed.data.jobId)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const report = redactKeys(parsed.data);
 
   if (!(await getFilmJob(report.jobId))) return NextResponse.json({ error: 'Job not found' }, { status: 404 });

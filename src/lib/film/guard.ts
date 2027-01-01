@@ -1,11 +1,22 @@
 import crypto from 'node:crypto';
 import type { NextRequest } from 'next/server';
 import type { PublicUser } from '../auth';
+import type { FilmJobKind } from './jobs';
 
-/** True when the request carries the worker token (a long random secret shared with the worker). */
-export function workerTokenOk(req: NextRequest): boolean {
-  const want = process.env.FILM_WORKER_TOKEN?.trim();
-  const given = req.headers.get('x-film-token') ?? '';
+/**
+ * The master secret (FILM_WORKER_TOKEN) never reaches a task. The dispatcher derives a token for one job
+ * from it, HMAC(master, jobId), and gives only that to the task. A task can therefore only act on its own job.
+ */
+export function jobTokenFor(jobId: string): string | null {
+  const master = process.env.FILM_WORKER_TOKEN?.trim();
+  if (!master) return null;
+  return crypto.createHmac('sha256', master).update(jobId).digest('hex');
+}
+
+/** True when the request carries the job token for exactly this job. */
+export function workerAuthOk(req: NextRequest, jobId: string): boolean {
+  const want = jobTokenFor(jobId);
+  const given = req.headers.get('x-film-job-token') ?? '';
   if (!want || !given) return false;
   const a = Buffer.from(given);
   const b = Buffer.from(want);
@@ -36,7 +47,7 @@ export function redactKeys<T>(value: T): T {
 }
 
 /** Starts a worker task for a job through the dispatcher Lambda. Returns the task ARN. */
-export async function dispatchFilmJob(jobId: string): Promise<string> {
+export async function dispatchFilmJob(jobId: string, kind: FilmJobKind): Promise<string> {
   const url = process.env.FILM_DISPATCH_URL?.trim();
   const token = process.env.FILM_WORKER_TOKEN?.trim();
   const base = process.env.APP_URL?.trim().replace(/\/+$/, '');
@@ -45,7 +56,7 @@ export async function dispatchFilmJob(jobId: string): Promise<string> {
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-app/1' },
-    body: JSON.stringify({ jobId, callbackBase: base }),
+    body: JSON.stringify({ jobId, kind, callbackBase: base }),
     signal: AbortSignal.timeout(25_000),
   });
   const text = await res.text();

@@ -6,13 +6,14 @@
 //   node scripts/film-infra.mjs build                      build and push the worker image in CodeBuild
 //   node scripts/film-infra.mjs link-amplify <admin-email> set the Amplify variables for snow-v2 production
 //   node scripts/film-infra.mjs probe [--credits N]        run the Kiro probe on a worker and print the result
+//   node scripts/film-infra.mjs collect <repoUrl> [liveUrl]   read a public repo and capture a live site, download the results
 //   node scripts/film-infra.mjs status                     stack, tasks, everything tagged project=snow-v2,component=film-engine
 //   node scripts/film-infra.mjs destroy --yes              delete everything this script created
 //
 // Every resource is tagged project=snow-v2, component=film-engine. Nothing here prints a key or token.
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -146,7 +147,8 @@ async function main() {
     if (!o.SourceBucket) throw new Error('Deploy the stack first.');
     const dir = mkdtempSync(path.join(os.tmpdir(), 'film-build-'));
     const zip = path.join(dir, 'worker.zip');
-    const t = spawnSync('tar', ['-a', '-c', '-f', zip, '-C', path.join(ROOT, 'film-infra', 'worker'), 'Dockerfile', 'worker.mjs', 'probe.mjs'], { encoding: 'utf8' });
+    const workerDir = path.join(ROOT, 'film-infra', 'worker');
+    const t = spawnSync('tar', ['-a', '-c', '-f', zip, '-C', workerDir, ...readdirSync(workerDir)], { encoding: 'utf8' });
     if (t.status !== 0) throw new Error(`zip failed: ${t.stderr}`);
     aws(['s3', 'cp', zip, `s3://${o.SourceBucket}/worker.zip`, '--only-show-errors'], { json: false });
     rmSync(dir, { recursive: true, force: true });
@@ -203,7 +205,7 @@ async function main() {
     const file = path.join(dir, 'job.json');
     writeFileSync(file, JSON.stringify(job));
     aws(['s3', 'cp', file, `s3://${DATA_BUCKET}/${key}`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
-    const res = await fetch(o.DispatchUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-cli/1' }, body: JSON.stringify({ jobId: id, callbackBase: 'https://snow-v2.amplify.app' }) });
+    const res = await fetch(o.DispatchUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-cli/1' }, body: JSON.stringify({ jobId: id, kind: 'probe', callbackBase: 'https://snow-v2.amplify.app' }) });
     const body = await res.text();
     console.log(`dispatch answered ${res.status}: ${body.slice(0, 300)}`);
     if (!res.ok) process.exit(1);
@@ -223,6 +225,43 @@ async function main() {
       }
     }
     throw new Error('probe did not finish in 15 minutes');
+  }
+
+  if (cmd === 'collect') {
+    const [repoUrl, liveUrl] = rest.filter((a) => !a.startsWith('--'));
+    if (!repoUrl && !liveUrl) throw new Error('Usage: collect <repoUrl> [liveUrl]');
+    const o = outputs();
+    const token = getSecret(PARAM_TOKEN);
+    if (!o.DispatchUrl || !token) throw new Error('Deploy the stack and store secrets first.');
+    const id = `collect-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+    const key = `${DATA_PREFIX}films/${id}/job.json`;
+    const now = new Date().toISOString();
+    const job = { id, kind: 'collect', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { ...(repoUrl ? { repoUrl } : {}), ...(liveUrl ? { liveUrl } : {}) }, events: [], usage: [] };
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'film-collect-'));
+    const file = path.join(dir, 'job.json');
+    writeFileSync(file, JSON.stringify(job));
+    aws(['s3', 'cp', file, `s3://${DATA_BUCKET}/${key}`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
+    const res = await fetch(o.DispatchUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-cli/1' }, body: JSON.stringify({ jobId: id, kind: 'collect', callbackBase: 'https://snow-v2.amplify.app' }) });
+    console.log(`dispatch answered ${res.status}: ${(await res.text()).slice(0, 300)}`);
+    if (!res.ok) process.exit(1);
+    let shown = 0;
+    for (let i = 0; i < 120; i++) {
+      await sleep(10_000);
+      aws(['s3', 'cp', `s3://${DATA_BUCKET}/${key}`, file, '--only-show-errors'], { json: false, allowFail: true });
+      const cur = JSON.parse(readFileSync(file, 'utf8'));
+      for (const e of cur.events.slice(shown)) console.log(`  ${e.at.slice(11, 19)} ${e.message}`);
+      shown = cur.events.length;
+      if (cur.status === 'completed' || cur.status === 'failed') {
+        console.log(`status: ${cur.status}${cur.error ? `, error: ${cur.error}` : ''}`);
+        const out = path.join(os.tmpdir(), `film-${id}`);
+        aws(['s3', 'sync', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${id}/`, out, '--only-show-errors'], { json: false, allowFail: true });
+        writeFileSync(path.join(out, 'job-result.json'), JSON.stringify(cur, null, 2));
+        console.log(`results downloaded to ${out}`);
+        rmSync(dir, { recursive: true, force: true });
+        return;
+      }
+    }
+    throw new Error('the job did not finish in 20 minutes');
   }
 
   if (cmd === 'scan-logs') {
@@ -289,7 +328,7 @@ async function main() {
     return;
   }
 
-  console.error('Usage: node scripts/film-infra.mjs secrets | deploy | build | link-amplify <email> | probe | status | destroy --yes');
+  console.error('Usage: node scripts/film-infra.mjs secrets | deploy | build | link-amplify <email> | probe | collect <repo> [live] | scan-logs | status | destroy --yes');
   process.exit(2);
 }
 

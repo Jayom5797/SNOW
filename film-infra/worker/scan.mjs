@@ -1,0 +1,407 @@
+// Plain-code scan of a repository folder. No model, nothing is run. Everything it reports carries its file and line,
+// so later steps (and the user) can check the source. Output is data for the component kit.
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import path from 'node:path';
+
+const TEXT_EXT = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.html', '.htm', '.css', '.scss', '.svg', '.md', '.mdx', '.json', '.jsonc', '.yml', '.yaml', '.toml', '.txt', '.py', '.go', '.rs', '.vue', '.svelte', '.glsl', '.frag', '.vert']);
+const MAX_TEXT_BYTES = 1024 * 1024;
+const sha256 = (s) => createHash('sha256').update(s).digest('hex');
+const rel = (root, file) => path.relative(root, file).split(path.sep).join('/');
+
+const SKIP_DIRS = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', '.next', 'target', '__pycache__', '.venv', '.turbo', '.amplify', 'coverage', '.worktrees']);
+const MAX_FILES = 20_000;
+
+function walk(root) {
+  const out = [];
+  const visit = (dir) => {
+    for (const name of readdirSync(dir)) {
+      if (out.length >= MAX_FILES) return;
+      const full = path.join(dir, name);
+      const st = statSync(full);
+      if (st.isDirectory()) {
+        if (!SKIP_DIRS.has(name)) visit(full);
+      } else if (st.isFile()) out.push({ full, path: rel(root, full), bytes: st.size, ext: path.extname(name).toLowerCase() });
+    }
+  };
+  visit(root);
+  return out;
+}
+
+const lineOf = (text, index) => text.slice(0, index).split('\n').length;
+const short = (s, n) => (s.length > n ? `${s.slice(0, n)}...` : s);
+
+// ---------------------------------------------------------------- visual candidates
+const LIBS = ['three', 'pixi.js', '@pixi/react', 'p5', 'gsap', 'lottie-web', '@lottiefiles/react-lottie-player', 'framer-motion', 'motion', 'matter-js', 'd3', 'chart.js', 'recharts', '@react-three/fiber', '@react-three/drei', 'ogl', 'regl', 'babylonjs', '@babylonjs/core', 'tsparticles', 'react-tsparticles', 'canvas-confetti', 'animejs', 'mermaid', 'reactflow', '@xyflow/react', 'cytoscape', 'vis-network', 'leaflet', 'mapbox-gl'];
+
+const SIGNALS = [
+  ['webgl', /getContext\(\s*['"`](?:webgl2?|experimental-webgl)['"`]/, 4],
+  ['shader', /gl_Position|gl_FragColor|#version\s+300\s+es|precision\s+(?:high|medium|low)p\s+float/, 3],
+  ['canvas-2d', /getContext\(\s*['"`]2d['"`]/, 2],
+  ['canvas-element', /<canvas\b|createElement\(\s*['"`]canvas['"`]\s*\)/, 1],
+  ['animation-loop', /requestAnimationFrame\s*\(/, 1],
+  ['css-keyframes', /@keyframes\s+[\w-]+/, 1],
+  ['svg-animation', /<animate(?:Transform|Motion)?\b|stroke-dashoffset/, 1],
+];
+
+function findPayloads(text) {
+  const payloads = [];
+  // long base64 strings, often packed point sets: const oakPoints = atob('...')
+  const b64 = /['"`]([A-Za-z0-9+/]{2000,}={0,2})['"`]/g;
+  for (let m; (m = b64.exec(text)) && payloads.length < 8; ) {
+    const before = text.slice(Math.max(0, m.index - 80), m.index);
+    const named = /([A-Za-z_$][\w$]*)\s*(?:=|:)\s*(?:atob\(\s*|Uint8Array\.from\(\s*atob\(\s*)?$/.exec(before);
+    payloads.push({ kind: 'base64-blob', name: named ? named[1] : null, line: lineOf(text, m.index), chars: m[1].length, approxBytes: Math.floor((m[1].length * 3) / 4) });
+  }
+  // long numeric arrays
+  const nums = /\[(?:\s*-?\d+(?:\.\d+)?\s*,){200,}/g;
+  for (let m; (m = nums.exec(text)) && payloads.length < 12; ) {
+    const before = text.slice(Math.max(0, m.index - 60), m.index);
+    const named = /([A-Za-z_$][\w$]*)\s*(?:=|:)\s*$/.exec(before);
+    payloads.push({ kind: 'numeric-array', name: named ? named[1] : null, line: lineOf(text, m.index), approxItems: (m[0].match(/,/g) ?? []).length });
+  }
+  // long SVG path strings
+  const paths = /['"`](M[\d\s.,\-CcLlHhVvQqSsTtAaZzMm]{400,})['"`]/g;
+  for (let m; (m = paths.exec(text)) && payloads.length < 16; ) {
+    const before = text.slice(Math.max(0, m.index - 60), m.index);
+    const named = /([A-Za-z_$][\w$]*)\s*(?:=|:)\s*$/.exec(before);
+    payloads.push({ kind: 'svg-path-string', name: named ? named[1] : null, line: lineOf(text, m.index), chars: m[1].length });
+  }
+  const svgPath = /<path\b[^>]*\sd=["']([^"']{300,})["']/g;
+  for (let m; (m = svgPath.exec(text)) && payloads.length < 20; ) payloads.push({ kind: 'svg-path-element', name: null, line: lineOf(text, m.index), chars: m[1].length });
+  return payloads;
+}
+
+function scanCandidate(file, text, declaredLibs) {
+  const signals = [];
+  let score = 0;
+  for (const [name, re, weight] of SIGNALS) {
+    const m = re.exec(text);
+    if (m) {
+      signals.push({ signal: name, line: lineOf(text, m.index) });
+      score += weight;
+    }
+  }
+  const payloads = findPayloads(text);
+  for (const p of payloads) score += p.kind === 'base64-blob' ? 3 : 2;
+  const importRe = new RegExp(`(?:from\\s+|require\\(\\s*|import\\s+)['"](${LIBS.map((l) => l.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})(?:/[^'"]*)?['"]`, 'g');
+  const used = new Set();
+  for (let m; (m = importRe.exec(text)); ) used.add(m[1]);
+  for (const lib of used) {
+    signals.push({ signal: `lib:${lib}` });
+    score += 2;
+  }
+  // minified or vendored third-party code is rarely the product's own effect
+  const looksVendored = /(^|\/)(vendor|lib|libs|third[-_]?party)\//.test(file.path) || /\.min\.(js|css)$/.test(file.path) || /\b(three|jquery|lodash|gsap|p5)(\.min)?\.js$/.test(file.path);
+  if (looksVendored) score = Math.max(0, score - 4);
+  if (score < 3 && !payloads.length) return null;
+  return {
+    file: file.path,
+    bytes: file.bytes,
+    sha256: sha256(text),
+    score,
+    vendored: looksVendored,
+    signals,
+    payloads,
+    excerpt: short(text.replace(/[A-Za-z0-9+/]{400,}/g, '<long-data>').slice(0, 600).replace(/\s+/g, ' '), 240),
+  };
+}
+
+// ---------------------------------------------------------------- brand
+const LOGO_NAME = /(^|\/)(logo|brand|favicon|icon|mark|wordmark)[^/]*\.(svg|png|ico|webp)$/i;
+const GENERIC_FONTS = new Set(['serif', 'sans-serif', 'monospace', 'cursive', 'fantasy', 'system-ui', 'ui-sans-serif', 'ui-serif', 'ui-monospace', 'inherit', 'initial', 'unset', 'emoji', 'math', 'fangsong']);
+
+function scanBrand(files, texts) {
+  const logos = files.filter((f) => LOGO_NAME.test(f.path) && f.bytes <= 300 * 1024).slice(0, 20).map((f) => ({ file: f.path, bytes: f.bytes, type: f.ext.slice(1) }));
+  const colorMap = new Map();
+  const addColor = (value, source, label) => {
+    const v = value.toLowerCase();
+    const e = colorMap.get(v) ?? { value: v, count: 0, sources: [] };
+    e.count++;
+    if (e.sources.length < 3) e.sources.push({ ...source, label: label ?? null });
+    colorMap.set(v, e);
+  };
+  const fontFaces = [];
+  const families = new Map();
+  for (const f of files) {
+    const text = texts.get(f.path);
+    if (!text) continue;
+    const isStyle = ['.css', '.scss'].includes(f.ext);
+    const isDesign = /(^|\/)DESIGN\.md$/i.test(f.path) || /tailwind\.config\./.test(f.path);
+    if (isStyle || isDesign || /(^|\/)(tokens|theme|colors)[^/]*\.(json|ts|js)$/i.test(f.path)) {
+      const re = /(?:(--[\w-]+)\s*:\s*|['"]?([\w-]{2,30})['"]?\s*[:|=]\s*['"`]?)(#[0-9a-fA-F]{6}|#[0-9a-fA-F]{3})\b/g;
+      for (let m; (m = re.exec(text)); ) {
+        const value = m[3].length === 4 ? `#${m[3][1]}${m[3][1]}${m[3][2]}${m[3][2]}${m[3][3]}${m[3][3]}` : m[3];
+        addColor(value, { file: f.path, line: lineOf(text, m.index) }, m[1] ?? m[2]);
+      }
+    }
+    if (isStyle || f.ext === '.html') {
+      const ff = /@font-face\s*\{([^}]*)\}/g;
+      for (let m; (m = ff.exec(text)) && fontFaces.length < 30; ) {
+        const fam = /font-family\s*:\s*['"]?([^;'"]+)['"]?/.exec(m[1]);
+        const src = /url\(\s*['"]?([^'")]+)['"]?\s*\)/.exec(m[1]);
+        fontFaces.push({ family: fam ? fam[1].trim() : null, src: src ? src[1] : null, file: f.path, line: lineOf(text, m.index) });
+      }
+      const decl = /font-family\s*:\s*([^;}{]+)[;}]/g;
+      for (let m; (m = decl.exec(text)); ) {
+        const first = m[1].split(',')[0].trim().replace(/^['"]|['"]$/g, '');
+        if (first && !GENERIC_FONTS.has(first.toLowerCase()) && !first.startsWith('var(')) families.set(first, (families.get(first) ?? 0) + 1);
+      }
+    }
+  }
+  const fontFiles = files.filter((f) => /\.(woff2?|ttf|otf)$/i.test(f.path)).slice(0, 30).map((f) => ({ file: f.path, bytes: f.bytes }));
+  const fontDirs = new Set(fontFiles.map((f) => path.posix.dirname(f.file)));
+  const licences = files.filter((f) => /(^|\/)(OFL|LICEN[CS]E|COPYING)[^/]*$/i.test(f.path) && [...fontDirs].some((d) => f.path.startsWith(`${d}/`) || path.posix.dirname(f.path) === d)).slice(0, 10).map((f) => f.path);
+  return {
+    logos,
+    colors: [...colorMap.values()].sort((a, b) => b.count - a.count).slice(0, 40),
+    fontFaces,
+    fontFamilies: [...families.entries()].sort((a, b) => b[1] - a[1]).slice(0, 10).map(([family, uses]) => ({ family, uses })),
+    fontFiles,
+    fontLicences: licences,
+    designDoc: files.find((f) => /(^|\/)DESIGN\.md$/i.test(f.path))?.path ?? null,
+  };
+}
+
+// ---------------------------------------------------------------- mermaid
+const NODE = String.raw`([A-Za-z_][\w-]*)(?:\s*(\[\[[^\]]*\]\]|\[[^\]]*\]|\(\([^)]*\)\)|\([^)]*\)|\{[^}]*\}|>[^\]]*\]))?`;
+const EDGE = String.raw`(-->|---|-\.->|-\.-|==>|===|--[xo])(?:\s*\|([^|]*)\|)?`;
+
+function labelOf(raw) {
+  if (!raw) return null;
+  return raw.replace(/^(\[\[|\[|\(\(|\(|\{|>)/, '').replace(/(\]\]|\]|\)\)|\)|\})$/, '').replace(/^["']|["']$/g, '').trim();
+}
+
+/** Parses the common flowchart forms: A[Label] --> B(Label), with optional |edge text|. Other diagram types are kept raw. */
+export function parseMermaid(block) {
+  const lines = block.split('\n').map((l) => l.trim()).filter((l) => l && !l.startsWith('%%'));
+  const header = lines[0] ?? '';
+  const type = /^(graph|flowchart)\b/i.test(header) ? 'flowchart' : header.split(/\s+/)[0] || 'unknown';
+  if (type !== 'flowchart') return { type, nodes: [], edges: [], parsed: false };
+  const nodes = new Map();
+  const edges = [];
+  const re = new RegExp(`${NODE}|${EDGE}`, 'g');
+  for (const line of lines.slice(1)) {
+    if (/^(subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i.test(line)) continue;
+    let prev = null;
+    let pendingEdge = null;
+    re.lastIndex = 0;
+    for (let m; (m = re.exec(line)); ) {
+      if (m[1]) {
+        const id = m[1];
+        const label = labelOf(m[2]);
+        const existing = nodes.get(id);
+        nodes.set(id, { id, label: label ?? existing?.label ?? id });
+        if (prev && pendingEdge) edges.push({ from: prev, to: id, label: pendingEdge.label });
+        prev = id;
+        pendingEdge = null;
+      } else if (m[3]) {
+        pendingEdge = { label: m[4] ? m[4].trim() : null };
+      }
+    }
+  }
+  return { type, nodes: [...nodes.values()].slice(0, 80), edges: edges.slice(0, 160), parsed: edges.length > 0 || nodes.size > 0 };
+}
+
+function scanMermaid(files, texts) {
+  const out = [];
+  for (const f of files) {
+    if (!['.md', '.mdx'].includes(f.ext)) continue;
+    const text = texts.get(f.path);
+    if (!text) continue;
+    const re = /```mermaid[^\n]*\n([\s\S]*?)```/g;
+    for (let m; (m = re.exec(text)) && out.length < 30; ) {
+      const parsed = parseMermaid(m[1]);
+      out.push({ file: f.path, line: lineOf(text, m.index), ...parsed, raw: parsed.parsed ? undefined : short(m[1], 1500) });
+    }
+  }
+  return out;
+}
+
+// ---------------------------------------------------------------- routes, architecture signals, facts
+function scanRoutes(files, texts) {
+  const pages = [];
+  const api = [];
+  const html = files.filter((f) => f.ext === '.html' || f.ext === '.htm').slice(0, 30).map((f) => f.path);
+  const routeOf = (p, marker) => {
+    const after = p.slice(p.indexOf(marker) + marker.length).replace(/\/?(page|route)\.(tsx|jsx|ts|js)$/, '').replace(/\.(tsx|jsx|ts|js)$/, '');
+    const cleaned = after.split('/').filter((s) => s && !/^\(.*\)$/.test(s)).join('/');
+    return `/${cleaned}`.replace(/\/index$/, '') || '/';
+  };
+  for (const f of files) {
+    if (/(^|\/)app\/(?:.*\/)?page\.(tsx|jsx|ts|js)$/.test(f.path)) pages.push({ route: routeOf(f.path, 'app/'), file: f.path });
+    else if (/(^|\/)app\/(?:.*\/)?route\.(ts|js)$/.test(f.path)) api.push({ route: routeOf(f.path, 'app/'), file: f.path, kind: 'next-route' });
+    else if (/(^|\/)pages\/api\/.+\.(tsx|jsx|ts|js)$/.test(f.path)) api.push({ route: routeOf(f.path, 'pages/'), file: f.path, kind: 'next-api' });
+    else if (/(^|\/)pages\/(?!api\/|_)[^/].*\.(tsx|jsx)$/.test(f.path)) pages.push({ route: routeOf(f.path, 'pages/'), file: f.path });
+  }
+  const code = /\.(js|mjs|cjs|ts|py|go)$/;
+  for (const f of files) {
+    if (api.length >= 120) break;
+    if (!code.test(f.path)) continue;
+    const text = texts.get(f.path);
+    if (!text) continue;
+    const re = /(?:\b(?:app|router|server|api)\.(get|post|put|delete|patch)\(\s*|@(?:app|router|bp)\.(get|post|put|delete|patch|route)\(\s*)['"`](\/[^'"`]*)['"`]/g;
+    for (let m; (m = re.exec(text)) && api.length < 120; ) api.push({ route: m[3], method: (m[1] ?? m[2]).toUpperCase(), file: f.path, line: lineOf(text, m.index), kind: 'handler' });
+  }
+  return { pages: pages.slice(0, 100), api: api.slice(0, 120), html };
+}
+
+function scanArchitecture(files, texts, root) {
+  const signals = [];
+  const add = (s) => signals.length < 400 && signals.push(s);
+  const packageJsons = [];
+  for (const f of files) {
+    const text = texts.get(f.path);
+    if (!text) continue;
+    const base = path.posix.basename(f.path);
+    if (base === 'package.json') {
+      try {
+        const pkg = JSON.parse(text);
+        const deps = { ...(pkg.dependencies ?? {}), ...(pkg.devDependencies ?? {}) };
+        packageJsons.push({ file: f.path, name: pkg.name ?? null, dependencies: Object.keys(pkg.dependencies ?? {}).length, devDependencies: Object.keys(pkg.devDependencies ?? {}).length });
+        for (const [name, version] of Object.entries(pkg.dependencies ?? {})) add({ type: 'dependency', name, version: String(version), file: f.path });
+        for (const lib of LIBS) if (deps[lib]) add({ type: 'visual-library', name: lib, version: String(deps[lib]), file: f.path });
+      } catch {
+        // malformed package.json is skipped
+      }
+    } else if (base === 'requirements.txt') {
+      text.split('\n').forEach((l, i) => {
+        const name = /^\s*([A-Za-z0-9_.-]+)/.exec(l)?.[1];
+        if (name && !l.trim().startsWith('#')) add({ type: 'dependency', name, file: f.path, line: i + 1 });
+      });
+    } else if (base === 'go.mod') {
+      text.split('\n').forEach((l, i) => {
+        const m = /^\s*(?:require\s+)?([a-z0-9.-]+\.[a-z]+\/[^\s]+)\s+v/.exec(l);
+        if (m) add({ type: 'dependency', name: m[1], file: f.path, line: i + 1 });
+      });
+    } else if (/^docker-compose.*\.ya?ml$/.test(base) || base === 'compose.yaml') {
+      let inServices = false;
+      text.split('\n').forEach((l, i) => {
+        if (/^services\s*:/.test(l)) inServices = true;
+        else if (/^\S/.test(l)) inServices = false;
+        const m = inServices ? /^ {2}([\w-]+)\s*:\s*$/.exec(l) : null;
+        if (m) add({ type: 'compose-service', name: m[1], file: f.path, line: i + 1 });
+      });
+    } else if (/^\.env(\.example|\.sample|\.template)?$/.test(base) && base !== '.env') {
+      text.split('\n').forEach((l, i) => {
+        const m = /^\s*(?:export\s+)?([A-Z][A-Z0-9_]{2,})\s*=/.exec(l);
+        if (m) add({ type: 'env-name', name: m[1], file: f.path, line: i + 1 });
+      });
+    }
+    if (/^(Dockerfile|serverless\.ya?ml|cdk\.json|amplify\.jsonc|vercel\.json|netlify\.toml|fly\.toml|wrangler\.toml|render\.yaml|template\.ya?ml|main\.tf)$/.test(base)) add({ type: 'infra-file', name: base, file: f.path });
+  }
+  // folders: top level, plus one level under the usual monorepo parents
+  const counts = new Map();
+  for (const f of files) {
+    const parts = f.path.split('/');
+    if (parts.length < 2) continue;
+    counts.set(parts[0], (counts.get(parts[0]) ?? 0) + 1);
+    if (['apps', 'packages', 'services', 'libs', 'functions'].includes(parts[0]) && parts.length > 2) {
+      const k = `${parts[0]}/${parts[1]}`;
+      counts.set(k, (counts.get(k) ?? 0) + 1);
+    }
+  }
+  const folders = [...counts.entries()].sort((a, b) => b[1] - a[1]).slice(0, 60).map(([p, n]) => ({ path: p, files: n }));
+  return { signals, folders, packageJsons, root: path.basename(root) };
+}
+
+function scanFacts(files, texts) {
+  const docs = files.filter((f) => ['.md', '.mdx'].includes(f.ext) && (/^[^/]+\.md$/i.test(f.path) || /^docs?\//i.test(f.path))).sort((a, b) => Number(/readme/i.test(b.path)) - Number(/readme/i.test(a.path)) || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path)).slice(0, 25);
+  const readme = docs.find((f) => /^readme\.md$/i.test(f.path)) ?? null;
+  const facts = [];
+  const headings = [];
+  let title = null;
+  let tagline = null;
+  const numberRe = /(\d[\d,]*(?:\.\d+)?)\s*(%|x\b|ms\b|seconds?\b|minutes?\b|hours?\b|days?\b|MB\b|GB\b|KB\b|users?\b|files?\b|points?\b|languages?\b|tests?\b|endpoints?\b|routes?\b|pages?\b|stars?\b|downloads?\b|\+)/i;
+  for (const f of docs) {
+    const text = texts.get(f.path);
+    if (!text) continue;
+    let fence = false;
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length; i++) {
+      const raw = lines[i];
+      if (/^\s*```/.test(raw)) fence = !fence;
+      if (fence) continue;
+      const line = raw.trim();
+      if (!line) continue;
+      const h = /^(#{1,2})\s+(.+)$/.exec(line);
+      if (h) {
+        if (headings.length < 60) headings.push({ level: h[1].length, text: h[2].trim().slice(0, 120), file: f.path, line: i + 1 });
+        if (f === readme && h[1].length === 1 && !title) {
+          title = h[2].trim().slice(0, 120);
+          for (let j = i + 1; j < Math.min(lines.length, i + 12); j++) {
+            const t = lines[j].trim();
+            if (t && !t.startsWith('#') && !t.startsWith('![') && !t.startsWith('[![') && !t.startsWith('<')) {
+              tagline = t.slice(0, 300);
+              break;
+            }
+          }
+        }
+        continue;
+      }
+      if (facts.length >= 150 || line.length < 20 || line.startsWith('|') || line.startsWith('<') || /^[>`-]{3,}/.test(line)) continue;
+      const m = numberRe.exec(line);
+      if (m) facts.push({ text: short(line, 240), number: m[1], unit: m[2], file: f.path, line: i + 1 });
+    }
+  }
+  if (readme && (!title || !tagline)) {
+    const lines = (texts.get(readme.path) ?? '').split('\n');
+    if (!title) {
+      const alt = /<img\b[^>]*\balt=["']([^"']+)["']/i.exec(lines.slice(0, 40).join('\n'));
+      if (alt) title = alt[1].trim().slice(0, 120);
+    }
+    if (!tagline) {
+      for (const raw of lines.slice(0, 60)) {
+        const t = raw.trim().replace(/\*\*|__/g, '').trim();
+        if (t.length >= 20 && !/^[<!#\[|>`-]/.test(t)) {
+          tagline = t.slice(0, 300);
+          break;
+        }
+      }
+    }
+  }
+  return { readme: readme?.path ?? null, title, tagline, headings, facts };
+}
+
+/** Scans an unpacked repository folder. `log` receives progress lines. */
+export function scanRepo(root, log = () => {}) {
+  const files = walk(root);
+  const texts = new Map();
+  let textBytes = 0;
+  for (const f of files) {
+    if (!TEXT_EXT.has(f.ext) && !/^(Dockerfile|\.env.*|LICENSE.*|OFL.*)$/.test(path.basename(f.path))) continue;
+    if (f.bytes > MAX_TEXT_BYTES) continue;
+    try {
+      texts.set(f.path, readFileSync(f.full, 'utf8').replace(/^\uFEFF/, ''));
+      textBytes += f.bytes;
+    } catch {
+      // unreadable file, skipped
+    }
+  }
+  log(`scan: ${files.length} files, ${texts.size} read as text`);
+
+  const declaredLibs = new Set();
+  const candidates = [];
+  for (const f of files) {
+    if (!['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.html', '.htm', '.svg', '.css', '.scss', '.vue', '.svelte', '.glsl', '.frag', '.vert'].includes(f.ext)) continue;
+    const text = texts.get(f.path);
+    if (!text) continue;
+    const c = scanCandidate(f, text, declaredLibs);
+    if (c) candidates.push(c);
+  }
+  candidates.sort((a, b) => b.score - a.score || a.file.localeCompare(b.file));
+
+  const byExt = {};
+  for (const f of files) byExt[f.ext || '(none)'] = (byExt[f.ext || '(none)'] ?? 0) + 1;
+
+  return {
+    stats: { files: files.length, textFiles: texts.size, textBytes, topExtensions: Object.entries(byExt).sort((a, b) => b[1] - a[1]).slice(0, 15).map(([ext, n]) => ({ ext, n })) },
+    candidates: candidates.slice(0, 40),
+    candidateCount: candidates.length,
+    brand: scanBrand(files, texts),
+    mermaid: scanMermaid(files, texts),
+    routes: scanRoutes(files, texts),
+    architecture: scanArchitecture(files, texts, root),
+    docs: scanFacts(files, texts),
+  };
+}

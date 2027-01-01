@@ -1,21 +1,25 @@
 # Snow film worker image. Built in AWS CodeBuild (no Docker on the owner's PC).
-# Phase 1 holds only Node and Kiro CLI. Chromium and ffmpeg are added in the phases that need them.
-FROM public.ecr.aws/docker/library/node:22-bookworm-slim
+# Microsoft's Playwright image brings Node and Chromium. The tag must match playwright-core in package.json.
+# Kiro CLI is installed for the tasks that hold a Kiro key. The capture task uses the same image without one.
+FROM mcr.microsoft.com/playwright:v1.66.0-noble
 
 RUN apt-get update \
  && apt-get install -y --no-install-recommends curl unzip ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 
-RUN useradd --create-home --shell /bin/bash worker
-USER worker
-ENV HOME=/home/worker
-ENV PATH=/home/worker/.local/bin:$PATH
+WORKDIR /app
+COPY package.json ./
+RUN npm install --omit=dev --no-audit --no-fund
+
+USER pwuser
+ENV HOME=/home/pwuser
+ENV PATH=/home/pwuser/.local/bin:$PATH
 
 # The installer checks the package against a published SHA-256 before installing (script read on 1 Jan 2027).
-# It needs glibc 2.34 or newer; this base image has glibc 2.36.
+# It needs glibc 2.34 or newer; Ubuntu noble has 2.39.
 RUN curl -fsSL https://cli.kiro.dev/install | bash -s -- --no-modify-path --force \
  && kiro-cli --version
 
-WORKDIR /app
-COPY --chown=worker:worker worker.mjs probe.mjs ./
+COPY --chown=pwuser:pwuser *.mjs ./
+ENV NODE_OPTIONS=--no-warnings
 CMD ["node", "worker.mjs"]

@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { workerTokenOk } from '@/lib/film/guard';
+import { workerAuthOk } from '@/lib/film/guard';
 import { getFilmJob, updateFilmJob } from '@/lib/film/jobs';
 
 export const runtime = 'nodejs';
 
-/** The worker asks for the job it was started for. Only the worker token is accepted. */
+/** The worker asks for the job it was started for. The token must be the one made for that job. */
 export async function POST(req: NextRequest) {
-  if (!workerTokenOk(req)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const body = (await req.json().catch(() => null)) as { jobId?: unknown } | null;
   const jobId = typeof body?.jobId === 'string' ? body.jobId : '';
+  if (!workerAuthOk(req, jobId)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const job = await getFilmJob(jobId);
   if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 });
   await updateFilmJob(jobId, (j) => {

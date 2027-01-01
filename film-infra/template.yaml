@@ -19,6 +19,12 @@ Parameters:
   WorkerMemory:
     Type: String
     Default: '2048'
+  CaptureCpu:
+    Type: String
+    Default: '2048'
+  CaptureMemory:
+    Type: String
+    Default: '4096'
   MaxTaskMinutes:
     Type: Number
     Default: 30
@@ -126,14 +132,37 @@ Resources:
           Secrets:
             - Name: KIRO_API_KEYS
               ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/snow-film/kiro-keys'
-            - Name: WORKER_TOKEN
-              ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/snow-film/worker-token'
           LogConfiguration:
             LogDriver: awslogs
             Options:
               awslogs-group: !Ref TaskLogGroup
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: worker
+
+  # Capture task: reads public repositories and visits public sites. It holds NO secrets at all, not even a Kiro key.
+  # Its only credential is the token for its own job, passed by the dispatcher.
+  CaptureTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: snow-film-capture
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      Cpu: !Ref CaptureCpu
+      Memory: !Ref CaptureMemory
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ContainerDefinitions:
+        - Name: worker
+          Image: !Sub '${Repository.RepositoryUri}:latest'
+          Essential: true
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TaskLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: capture
 
   DispatchLogGroup:
     Type: AWS::Logs::LogGroup
@@ -156,7 +185,7 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: ecs:RunTask
-                Resource: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/snow-film-worker:*'
+                Resource: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/snow-film-*:*'
                 Condition:
                   ArnEquals:
                     'ecs:cluster': !GetAtt Cluster.Arn
@@ -192,7 +221,8 @@ Resources:
       Environment:
         Variables:
           CLUSTER: !Ref Cluster
-          TASK_DEF: snow-film-worker
+          TASK_DEF_WORKER: snow-film-worker
+          TASK_DEF_CAPTURE: snow-film-capture
           SUBNETS: !Join [',', !Ref SubnetIds]
           SECURITY_GROUP: !Ref SecurityGroup
           CALLBACK_HOST: !Ref CallbackHost
@@ -202,7 +232,7 @@ Resources:
         ZipFile: |
           const { ECSClient, RunTaskCommand, ListTasksCommand } = require('@aws-sdk/client-ecs');
           const { SSMClient, GetParameterCommand } = require('@aws-sdk/client-ssm');
-          const { timingSafeEqual } = require('node:crypto');
+          const { timingSafeEqual, createHmac } = require('node:crypto');
           const ecs = new ECSClient({}), ssm = new SSMClient({});
           let token;
           const E = process.env;
@@ -216,13 +246,15 @@ Resources:
             if (!/^[A-Za-z0-9_-]{6,64}$/.test(b.jobId ?? '')) return reply(400, { error: 'bad jobId' });
             let base; try { base = new URL(b.callbackBase); } catch { return reply(400, { error: 'bad callbackBase' }); }
             if (base.protocol !== 'https:' || base.host !== E.CALLBACK_HOST) return reply(400, { error: 'callback host not allowed' });
+            const def = { probe: E.TASK_DEF_WORKER, collect: E.TASK_DEF_CAPTURE }[b.kind];
+            if (!def) return reply(400, { error: 'bad kind' });
             const running = await ecs.send(new ListTasksCommand({ cluster: E.CLUSTER, desiredStatus: 'RUNNING' }));
             if (running.taskArns.length >= Number(E.MAX_RUNNING)) return reply(429, { error: 'too many films running' });
             const out = await ecs.send(new RunTaskCommand({
-              cluster: E.CLUSTER, taskDefinition: E.TASK_DEF, launchType: 'FARGATE', count: 1,
+              cluster: E.CLUSTER, taskDefinition: def, launchType: 'FARGATE', count: 1,
               networkConfiguration: { awsvpcConfiguration: { subnets: E.SUBNETS.split(','), securityGroups: [E.SECURITY_GROUP], assignPublicIp: 'ENABLED' } },
-              overrides: { containerOverrides: [{ name: 'worker', environment: [{ name: 'JOB_ID', value: b.jobId }, { name: 'CALLBACK_BASE', value: base.origin }] }] },
-              tags: [{ key: 'project', value: 'snow-v2' }, { key: 'component', value: 'film-engine' }, { key: 'job', value: b.jobId }],
+              overrides: { containerOverrides: [{ name: 'worker', environment: [{ name: 'JOB_ID', value: b.jobId }, { name: 'CALLBACK_BASE', value: base.origin }, { name: 'JOB_TOKEN', value: createHmac('sha256', token).update(b.jobId).digest('hex') }] }] },
+              tags: [{ key: 'project', value: 'snow-v2' }, { key: 'component', value: 'film-engine' }, { key: 'job', value: b.jobId }, { key: 'kind', value: b.kind }],
             }));
             if (!out.tasks?.length) return reply(503, { error: 'no task started', failures: out.failures });
             return reply(200, { taskArn: out.tasks[0].taskArn });

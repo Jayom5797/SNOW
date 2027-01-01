@@ -1,6 +1,6 @@
 import { getObjectJsonWithEtag, putObjectJsonIfMatch } from '../storage';
 
-export type FilmJobKind = 'probe';
+export type FilmJobKind = 'probe' | 'collect';
 export type FilmJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
 export interface FilmJobEvent {
@@ -25,10 +25,12 @@ export interface FilmJob {
   updatedAt: string;
   ownerId: string;
   ownerEmail?: string;
-  input: { maxCredits?: number; burst?: number };
+  input: { maxCredits?: number; burst?: number; repoUrl?: string; liveUrl?: string };
   events: FilmJobEvent[];
   usage: FilmUsage[];
   taskArn?: string;
+  /** Upload links handed to the worker so far (a safety bound). */
+  uploadLinks?: number;
   result?: unknown;
   error?: string;
 }

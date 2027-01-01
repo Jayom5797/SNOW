@@ -39,7 +39,7 @@ export async function POST(req: NextRequest) {
     await createFilmJob(job);
 
     try {
-      const taskArn = await dispatchFilmJob(job.id);
+      const taskArn = await dispatchFilmJob(job.id, 'probe');
       await updateFilmJob(job.id, (j) => {
         j.taskArn = taskArn;
         j.events.push({ at: new Date().toISOString(), message: 'Worker task started.' });
