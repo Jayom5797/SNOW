@@ -313,6 +313,39 @@ async function main() {
     throw new Error('the film did not finish in 30 minutes');
   }
 
+  if (cmd === 'kit') {
+    // Builds only the kit again from an existing collect job (no new capture).
+    const sourceJobId = rest[0];
+    if (!/^collect-[A-Za-z0-9_-]+$/.test(sourceJobId ?? '')) throw new Error('Usage: kit <collectJobId>');
+    const o = outputs();
+    const token = getSecret(PARAM_TOKEN);
+    const id = `kit-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+    const now = new Date().toISOString();
+    const job = { id, kind: 'kit', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { sourceJobId, maxCredits: Number(flagValue('credits') ?? 2) }, events: [], usage: [] };
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'film-kit-'));
+    const file = path.join(dir, 'job.json');
+    writeFileSync(file, JSON.stringify(job));
+    aws(['s3', 'cp', file, `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${id}/job.json`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
+    const res = await fetch(o.DispatchUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-cli/1' }, body: JSON.stringify({ jobId: id, kind: 'kit', callbackBase: 'https://snow-v2.amplify.app' }) });
+    if (!res.ok) throw new Error(`dispatch answered ${res.status}: ${await res.text()}`);
+    let shown = 0;
+    for (let i = 0; i < 90; i++) {
+      await sleep(10_000);
+      aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${id}/job.json`, file, '--only-show-errors'], { json: false, allowFail: true });
+      const cur = JSON.parse(readFileSync(file, 'utf8'));
+      for (const e of cur.events.slice(shown)) console.log(`  ${e.at.slice(11, 19)} ${e.message}`);
+      shown = cur.events.length;
+      if (cur.status === 'completed' || cur.status === 'failed') {
+        const out = path.join(os.tmpdir(), `film-${id}`);
+        aws(['s3', 'sync', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${id}/`, out, '--only-show-errors'], { json: false, allowFail: true });
+        console.log(`status: ${cur.status}${cur.error ? `, error: ${cur.error}` : ''}; files in ${out}`);
+        rmSync(dir, { recursive: true, force: true });
+        return;
+      }
+    }
+    throw new Error('the kit did not finish in 15 minutes');
+  }
+
   if (cmd === 'scan-logs') {
     // Checks the worker's and Lambdas' CloudWatch logs for the Kiro key, the worker token, or anything shaped like a key.
     const keyList = (getSecret(PARAM_KEYS) ?? '').split(',').filter((k) => k.length > 10);

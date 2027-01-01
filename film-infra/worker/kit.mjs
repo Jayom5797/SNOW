@@ -62,7 +62,9 @@ const KitReply = z.object({
 });
 
 const CHECK_COLORS = [['red', [220, 30, 30]], ['green', [30, 170, 60]], ['blue', [30, 60, 220]], ['yellow', [240, 210, 20]], ['purple', [140, 40, 180]], ['orange', [240, 130, 20]]];
-const LookReply = z.array(z.object({ ref: z.string().max(40), recognizable: z.boolean(), upright: z.boolean(), note: z.string().max(200).optional() })).max(12);
+const LookItem = z.object({ ref: z.string().max(40), recognizable: z.boolean(), upright: z.boolean(), note: z.string().max(600).optional() });
+// Models sometimes wrap the list in an object: accept {"results": [...]} and similar as well as a bare list.
+const LookReply = z.union([z.array(LookItem).max(20), z.record(z.string(), z.array(LookItem).max(20)).transform((o) => Object.values(o)[0] ?? [])]);
 
 // ---------------------------------------------------------------- helpers
 async function fetchJson(url) {
@@ -352,7 +354,10 @@ Rules:
           if (!r.recognizable) Object.assign(c, { status: 'failed', error: `the decoded shape looks like noise${r.note ? ` (${r.note})` : ''}` });
           else if (!r.upright) c.warning = `may be upside down or mirrored${r.note ? ` (${r.note})` : ''}`;
         }
-      } else warnings.push('The vision check of decoded shapes did not run, so their previews are unchecked.');
+      } else {
+        const why = !look.ok ? look.error : parsed ? parsed.error.issues.slice(0, 2).map((i) => `${i.path.join('.')}: ${i.message}`).join('; ') : 'no JSON in the reply';
+        warnings.push(`The vision check of decoded shapes did not run (${short(why, 160)}), so their previews are unchecked.`);
+      }
     }
 
     const features = (kit?.summary.features ?? []).map((id) => points.find((p) => p.id === id)).filter(Boolean).map((p) => ({ text: p.text ?? (p.cells ?? []).join(' / '), section: p.section, source: { file: p.file, line: p.line } }));
