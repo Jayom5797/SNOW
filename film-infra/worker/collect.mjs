@@ -39,7 +39,7 @@ function makeUploader(getUrls) {
 const json = (value) => Buffer.from(JSON.stringify(value), 'utf8');
 
 export async function runCollect({ job, report, uploadUrls }) {
-  const { repoUrl, liveUrl } = job.input ?? {};
+  const { repoUrl, liveUrl, ref } = job.input ?? {};
   if (!repoUrl && !liveUrl) throw new Error('Give a repository address, a live address, or both.');
   const uploader = makeUploader(uploadUrls);
   const log = (line) => void report({ type: 'event', message: line }).catch(() => undefined);
@@ -48,8 +48,8 @@ export async function runCollect({ job, report, uploadUrls }) {
   if (repoUrl) {
     let archive = null;
     try {
-      await report({ type: 'event', message: `fetching ${repoUrl}` });
-      archive = await fetchGithubArchive(repoUrl);
+      await report({ type: 'event', message: `fetching ${repoUrl}${ref ? ` at ${ref}` : ''}` });
+      archive = await fetchGithubArchive(repoUrl, ref);
       await report({ type: 'event', message: `archive: ${archive.info.filesKept} files, ${Math.round(archive.info.bytesKept / 1024)} KB, commit ${archive.info.commit ? archive.info.commit.slice(0, 10) : 'unknown'}` });
       uploader.put('archive.zip', Buffer.from(archive.zipBytes), 'application/zip');
 

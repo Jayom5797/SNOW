@@ -51,9 +51,19 @@ async function readCapped(res, max) {
 }
 
 /** The commit HEAD points at, so the archive is taken at one fixed commit. Falls back to HEAD when the API is rate limited. */
-async function headCommit(owner, repo) {
+/** A branch, tag or commit name: letters, digits, dot, dash, underscore and slash, no "..". */
+export function cleanRef(ref) {
+  if (ref === undefined || ref === null || ref === '') return null;
+  const r = String(ref).trim();
+  if (!/^[A-Za-z0-9._\/-]{1,120}$/.test(r) || r.includes('..') || r.startsWith('/') || r.endsWith('/')) {
+    throw new RepoAccessError('unsupported_url', 'The branch name is not valid.');
+  }
+  return r;
+}
+
+async function headCommit(owner, repo, ref) {
   try {
-    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/commits/HEAD`, {
+    const res = await fetch(`https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(ref ?? 'HEAD')}`, {
       headers: { accept: 'application/vnd.github.sha', 'user-agent': 'snow-film-worker/1' },
       signal: AbortSignal.timeout(15_000),
     });
@@ -68,9 +78,11 @@ async function headCommit(owner, repo) {
 }
 
 /** Downloads the archive and unpacks plain files into a temp folder. The caller must call cleanup(). */
-export async function fetchGithubArchive(url) {
+export async function fetchGithubArchive(url, ref) {
   const { owner, repo } = parseGithubUrl(url);
-  const sha = await headCommit(owner, repo);
+  const wanted = cleanRef(ref);
+  const sha = await headCommit(owner, repo, wanted);
+  if (wanted && !sha) throw new RepoAccessError('not_found_or_private', `GitHub has no branch, tag or commit named "${wanted}" in ${owner}/${repo}, or the repository is private.`);
   let res;
   try {
     res = await fetch(`https://codeload.github.com/${owner}/${repo}/zip/${sha ?? 'HEAD'}`, {
@@ -86,7 +98,7 @@ export async function fetchGithubArchive(url) {
   if (!res.ok) throw new RepoAccessError('unreachable', `GitHub answered HTTP ${res.status}.`);
   const bytes = await readCapped(res, LIMITS.maxDownloadBytes);
 
-  const info = { owner, repo, commit: sha, downloadedBytes: bytes.length, filesKept: 0, bytesKept: 0, skipped: { tooLarge: 0, unsafePath: 0, ignoredFolder: 0 } };
+  const info = { owner, repo, ref: wanted, commit: sha, downloadedBytes: bytes.length, filesKept: 0, bytesKept: 0, skipped: { tooLarge: 0, unsafePath: 0, ignoredFolder: 0 } };
   let totalBytes = 0;
   let exceeded = null;
   const seen = new Set();

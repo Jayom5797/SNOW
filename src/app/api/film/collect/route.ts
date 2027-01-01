@@ -22,9 +22,13 @@ export async function POST(req: NextRequest) {
     const capacity = await checkFilmCapacity();
     if (!capacity.ok) return NextResponse.json({ error: capacity.reason }, { status: 409 });
 
-    const body = (await req.json().catch(() => ({}))) as { repoUrl?: unknown; liveUrl?: unknown };
+    const body = (await req.json().catch(() => ({}))) as { repoUrl?: unknown; liveUrl?: unknown; ref?: unknown };
     const repoUrl = typeof body.repoUrl === 'string' ? body.repoUrl.trim() : '';
     const liveUrl = typeof body.liveUrl === 'string' ? body.liveUrl.trim() : '';
+    const ref = typeof body.ref === 'string' ? body.ref.trim() : '';
+    if (ref && (!/^[A-Za-z0-9._/-]{1,120}$/.test(ref) || ref.includes('..'))) {
+      return NextResponse.json({ error: 'The branch name is not valid.' }, { status: 400 });
+    }
     if (!repoUrl && !liveUrl) return NextResponse.json({ error: 'Give a repository address, a live address, or both.' }, { status: 400 });
     if (repoUrl && !GITHUB_URL.test(repoUrl)) {
       return NextResponse.json({ error: 'Only public https://github.com/<owner>/<repo> addresses are supported.' }, { status: 400 });
@@ -42,7 +46,7 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
       ownerId: user.id,
       ownerEmail: user.email,
-      input: { ...(repoUrl ? { repoUrl } : {}), ...(liveUrl ? { liveUrl } : {}) },
+      input: { ...(repoUrl ? { repoUrl } : {}), ...(liveUrl ? { liveUrl } : {}), ...(repoUrl && ref ? { ref } : {}) },
       events: [{ at: now, message: 'Job created.' }],
       usage: [],
     };

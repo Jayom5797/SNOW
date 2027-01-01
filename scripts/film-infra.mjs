@@ -228,7 +228,8 @@ async function main() {
   }
 
   if (cmd === 'collect') {
-    const [repoUrl, liveUrl] = rest.filter((a) => !a.startsWith('--'));
+    const refIndex = rest.indexOf('--ref');
+    const [repoUrl, liveUrl] = rest.filter((a, i) => !a.startsWith('--') && i !== refIndex + 1);
     if (!repoUrl && !liveUrl) throw new Error('Usage: collect <repoUrl> [liveUrl]');
     const o = outputs();
     const token = getSecret(PARAM_TOKEN);
@@ -236,7 +237,8 @@ async function main() {
     const id = `collect-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const key = `${DATA_PREFIX}films/${id}/job.json`;
     const now = new Date().toISOString();
-    const job = { id, kind: 'collect', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { ...(repoUrl ? { repoUrl } : {}), ...(liveUrl ? { liveUrl } : {}) }, events: [], usage: [] };
+    const ref = flagValue('ref');
+    const job = { id, kind: 'collect', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { ...(repoUrl ? { repoUrl } : {}), ...(liveUrl ? { liveUrl } : {}), ...(ref ? { ref } : {}) }, events: [], usage: [] };
     const dir = mkdtempSync(path.join(os.tmpdir(), 'film-collect-'));
     const file = path.join(dir, 'job.json');
     writeFileSync(file, JSON.stringify(job));

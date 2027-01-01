@@ -120,7 +120,7 @@ async function recordFrames(ctx, page, action) {
   await cdp.send('Page.startScreencast', { format: 'jpeg', quality: 65, maxWidth: VIEW.width, maxHeight: VIEW.height, everyNthFrame: 1 });
   let outcome;
   try {
-    outcome = await action(t0);
+    outcome = await action(t0, raw);
   } finally {
     await cdp.send('Page.stopScreencast').catch(() => undefined);
     await cdp.detach().catch(() => undefined);
@@ -235,8 +235,10 @@ async function pageLinks(page, origin) {
       continue;
     }
     if (/log-?out|sign-?out|delete|remove|unsubscribe/i.test(`${u.pathname}${u.hash}`)) continue;
-    const route = u.hash.startsWith('#/') ? `${u.pathname}${u.hash}` : u.pathname;
-    const key = route.replace(/\/+$/, '') || '/';
+    // /index.html is the home page under another name
+    const pathname = u.pathname.replace(/\/index\.html?$/i, '/');
+    const route = u.hash.startsWith('#/') ? `${pathname}${u.hash}` : pathname;
+    const key = route.replace(/\/+$/, '').replace(/^\/#\/?$/, '') || '/';
     if (key === '/' || seen.has(key)) continue;
     seen.add(key);
     out.push(`${u.origin}${route}`);
@@ -268,10 +270,17 @@ export async function captureSite({ liveUrl, put, flush, log }) {
       try {
         if (first) {
           // Record from before the navigation until well after the page loaded: effects change state over time (ReAmplify's tree forms from its ribbon a few seconds after the app starts).
-          const rec = await recordFrames(ctx, page, async (t0) => {
+          const rec = await recordFrames(ctx, page, async (t0, frames) => {
             const resp = await page.goto(url, { waitUntil: 'load', timeout: 45_000 });
             const loadedAt = Date.now() - t0;
-            await sleep(LOAD_RECORD_MS);
+            // Keep recording while the picture keeps changing. A still page (no new frame for 3 s, no animation loop) stops early.
+            await sleep(3000);
+            while (Date.now() - t0 - loadedAt < LOAD_RECORD_MS) {
+              const lastFrameAgo = Date.now() - t0 - (frames.at(-1)?.at ?? 0);
+              const animating = await page.evaluate(() => (window.__film?.rafCalls ?? 0) > 0 || (window.__film?.contexts.length ?? 0) > 0).catch(() => false);
+              if (lastFrameAgo > 3000 && !animating) break;
+              await sleep(1000);
+            }
             return { status: resp ? resp.status() : null, loadedAt };
           });
           entry.status = rec.outcome.status;

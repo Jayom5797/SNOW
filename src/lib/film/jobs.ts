@@ -25,7 +25,7 @@ export interface FilmJob {
   updatedAt: string;
   ownerId: string;
   ownerEmail?: string;
-  input: { maxCredits?: number; burst?: number; repoUrl?: string; liveUrl?: string };
+  input: { maxCredits?: number; burst?: number; repoUrl?: string; liveUrl?: string; ref?: string };
   events: FilmJobEvent[];
   usage: FilmUsage[];
   taskArn?: string;
