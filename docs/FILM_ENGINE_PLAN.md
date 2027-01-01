@@ -361,3 +361,27 @@ What this changes in the design:
 4. **Start time of 24 to 31 s** is the floor for a film job; fine for a multi-minute job.
 
 Not verified: the `/film/probe` button (needs the owner signed in and the admin email to match), the start-route refusal at cap 0, a deliberate concurrent-write test of the job store, the watchdog actually stopping a task, the `destroy` command, multi-key behavior, Kiro limits per account, the dollar price of a credit, the Fargate cost of a run (no billing data read).
+
+## 16. Phase 2 results (1 January 2027)
+
+Built: a `collect` job that reads a public repository (optionally at a branch, tag or commit), scans it with plain code, and captures the public pages of a live site. It runs as the Fargate task `snow-film-capture`, which holds **no secrets**: each task gets only an HMAC token for its own job, derived by the dispatcher, and writes its files through short-lived upload links into `films/<jobId>/`.
+
+What the scan produces for any repository (no model): visual candidates (WebGL, shaders, canvas, animation loops, long base64 or numeric arrays, long SVG paths) with file and line; brand (logos, colours with their variable names, font faces, families, font files and licences); Mermaid flowcharts parsed into nodes and edges; pages and API routes (Next.js app and pages routers, route handlers, static HTML sites); a code graph at file and folder level (HTML script, style and page links, JS/TS imports, CDN libraries by name, a monorepo's own workspace packages mapped to their folders); README facts with numbers; README feature points (bullets and table rows under each heading).
+
+What the capture produces: full-page screenshots at 1.5x, the boxes of headings, buttons, links and numbers (including inside shadow roots), canvas positions and whether they look blank, a frame sequence from before navigation until the page stops changing (at most 40 s; a still page stops after about 3 s), a scroll pass, and for scroll-pinned canvases a sweep of their scroll range. Up to five same-site pages, including hash routes, are visited. Every request passes the private-address guard.
+
+Tested on (results on the worker):
+
+| Repository and site | Result |
+|---|---|
+| ReAmplify + reamplify.amplify.app | 311 files at commit `dd5ee59`. Scan lists `landing-effects.js` and `tree-effect.js` (the `oakPoints` base64 blob, about 49 KB, line 8), 3 Mermaid flowcharts, 70 API routes, folder graph server -> agents, ingest, core, probes. Capture: 6 pages with 33 to 162 boxes each, the ribbon hero and wave field, the constellation and sphere sections |
+| Master Planner (static CRUD) + tsaplan.vercel.app | 11 files. 3 pages, file-level graph (pages -> core.js, app.js, styles.css; CDN libraries xlsx and exceljs), 31 feature points from the README tables and rules, palette with variable names. Capture: 3 pages in about 10 s |
+| Snow at `jayom` + snow-v2.amplify.app | 234 files at commit `0e1aeed`. 18 candidates, folder graph app/api -> lib. Capture: 6 pages, a 60-frame hero sequence |
+| microsoft/vscode | Refused in 5 s: "The repository archive is over the 40 MB limit" |
+
+Known limits, recorded and not fixed in Phase 2:
+- Effects that change later or only under user interaction may be missed. ReAmplify's tree did not form during the capture (the ribbon and the other effects were captured). Decoding the repository's own data (Phase 3) is the reliable source for such material, not the capture.
+- Software rendering makes screenshots of WebGL pages slow (a single screenshot can exceed 15 s).
+- Live screens without data are empty states ("No compositions yet"). The kit must mark them, and user-uploaded screenshots are the way to show a working app.
+- Repositories over the limits (40 MB download, 8,000 files, 120 MB total) are refused, not partly read.
+- Public repositories only; the default branch unless a branch is given.

@@ -229,7 +229,7 @@ async function main() {
 
   if (cmd === 'collect') {
     const refIndex = rest.indexOf('--ref');
-    const [repoUrl, liveUrl] = rest.filter((a, i) => !a.startsWith('--') && i !== refIndex + 1);
+    const [repoUrl, liveUrl] = rest.filter((a, i) => !a.startsWith('--') && (refIndex < 0 || i !== refIndex + 1));
     if (!repoUrl && !liveUrl) throw new Error('Usage: collect <repoUrl> [liveUrl]');
     const o = outputs();
     const token = getSecret(PARAM_TOKEN);

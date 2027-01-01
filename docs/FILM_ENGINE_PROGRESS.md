@@ -5,7 +5,9 @@ Read `docs/FILM_ENGINE_PLAN.md` first (sections 9, 10, 15). This file records wh
 ## Current state
 
 - Phase 0: done, approved by the owner.
-- **Phase 1: built and measured, waiting for the owner's browser check** (the `/film/probe` button).
+- Phase 1: built and measured (the `/film/probe` button still unchecked by the owner).
+- **Phase 2: done** (plan section 16). Collect job tested on ReAmplify, Master Planner, Snow and a too-large repo.
+- Next: Phase 3, the component kit, story questions and the choice screen.
 - Branch `jayom`. Pushing to `jayom` deploys snow-v2 production. Nothing is run locally.
 - AWS: stack `snow-film-engine` is live in account 700640308663 (us-east-1), tagged `project=snow-v2`, `component=film-engine`. Idle cost is nothing; a task costs about a cent while it runs (unmeasured, list prices in plan section 5.3).
 - Control script: `node scripts/film-infra.mjs secrets | deploy | build | link-amplify <email> | probe | scan-logs | status | destroy --yes`.
