@@ -65,6 +65,12 @@ function getPresignClient(): S3Client {
   return cachedPresignClient;
 }
 
+/** A short-lived link to read one stored object (S3 only). */
+export async function presignGetUrl(key: string, expiresInSeconds = 600): Promise<string> {
+  if (!isS3Enabled()) throw new Error('Read links need S3 storage.');
+  return getSignedUrl(getS3Client(), new GetObjectCommand({ Bucket: getS3BucketName(), Key: fullS3Key(key) }), { expiresIn: expiresInSeconds });
+}
+
 /** A short-lived link the browser can PUT one file to, so uploads skip the app's request-size limit. */
 export async function presignPutUrl(
   key: string,

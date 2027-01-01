@@ -18,7 +18,7 @@ Parameters:
     Default: '1024'
   WorkerMemory:
     Type: String
-    Default: '2048'
+    Default: '4096'
   CaptureCpu:
     Type: String
     Default: '2048'
@@ -246,7 +246,7 @@ Resources:
             if (!/^[A-Za-z0-9_-]{6,64}$/.test(b.jobId ?? '')) return reply(400, { error: 'bad jobId' });
             let base; try { base = new URL(b.callbackBase); } catch { return reply(400, { error: 'bad callbackBase' }); }
             if (base.protocol !== 'https:' || base.host !== E.CALLBACK_HOST) return reply(400, { error: 'callback host not allowed' });
-            const def = { probe: E.TASK_DEF_WORKER, collect: E.TASK_DEF_CAPTURE }[b.kind];
+            const def = { probe: E.TASK_DEF_WORKER, kit: E.TASK_DEF_WORKER, collect: E.TASK_DEF_CAPTURE }[b.kind];
             if (!def) return reply(400, { error: 'bad kind' });
             const running = await ecs.send(new ListTasksCommand({ cluster: E.CLUSTER, desiredStatus: 'RUNNING' }));
             if (running.taskArns.length >= Number(E.MAX_RUNNING)) return reply(429, { error: 'too many films running' });

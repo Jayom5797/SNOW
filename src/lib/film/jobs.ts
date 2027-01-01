@@ -1,6 +1,15 @@
 import { getObjectJsonWithEtag, putObjectJsonIfMatch } from '../storage';
 
-export type FilmJobKind = 'probe' | 'collect';
+export type FilmJobKind = 'probe' | 'collect' | 'kit';
+
+/** What the user tells the film about their product. Optional; never filled in by a model. */
+export interface FilmStory {
+  origin?: string;
+  aha?: string;
+  mustSay?: string;
+  oneImage?: string;
+  missed?: string;
+}
 export type FilmJobStatus = 'queued' | 'running' | 'completed' | 'failed';
 
 export interface FilmJobEvent {
@@ -25,7 +34,21 @@ export interface FilmJob {
   updatedAt: string;
   ownerId: string;
   ownerEmail?: string;
-  input: { maxCredits?: number; burst?: number; repoUrl?: string; liveUrl?: string; ref?: string };
+  input: {
+    maxCredits?: number;
+    burst?: number;
+    repoUrl?: string;
+    liveUrl?: string;
+    ref?: string;
+    /** Start a kit job automatically when this collect job finishes. */
+    autoKit?: boolean;
+    /** For a kit job: the collect job it is built from. */
+    sourceJobId?: string;
+    durationSec?: number;
+    story?: FilmStory;
+  };
+  /** For a collect job: the kit job started from it. */
+  kitJobId?: string;
   events: FilmJobEvent[];
   usage: FilmUsage[];
   taskArn?: string;

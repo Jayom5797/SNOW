@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { checkFilmCapacity, recordCredits } from '@/lib/film/config';
 import { redactKeys, workerAuthOk } from '@/lib/film/guard';
 import { getFilmJob, totalCredits, updateFilmJob } from '@/lib/film/jobs';
+import { startKitFor } from '@/lib/film/start';
 
 export const runtime = 'nodejs';
 
@@ -21,7 +22,7 @@ const Report = z.object({
   result: z.unknown().optional(),
 });
 
-const MAX_RESULT_BYTES = 200_000;
+const MAX_RESULT_BYTES = 400_000;
 
 /**
  * The worker reports progress, credits and the result. The answer tells it whether to keep going:
@@ -63,6 +64,11 @@ export async function POST(req: NextRequest) {
       j.events.push({ at, message: `Worker failed: ${j.error}` });
     }
   });
+
+  // A finished collect job that asked for it starts its kit job here, so nothing waits on the browser.
+  if (report.type === 'result' && job?.kind === 'collect' && job.input.autoKit && !job.kitJobId) {
+    await startKitFor(job).catch((err) => console.error('kit start failed:', err instanceof Error ? err.message : err));
+  }
 
   const capacity = await checkFilmCapacity();
   const overJobLimit = job?.input.maxCredits !== undefined && totalCredits(job) >= job.input.maxCredits;

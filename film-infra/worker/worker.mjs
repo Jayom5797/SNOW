@@ -3,6 +3,7 @@
 // Tasks that call Kiro also get KIRO_API_KEYS as a secret. The task holds no AWS credentials:
 // everything goes through the Snow API, and files go out through presigned upload links.
 import { runCollect } from './collect.mjs';
+import { runKit } from './kit.mjs';
 import { runProbe } from './probe.mjs';
 
 const { JOB_ID, CALLBACK_BASE, JOB_TOKEN, KIRO_API_KEYS = '' } = process.env;
@@ -55,6 +56,8 @@ async function post(path, body) {
 
 const report = (body) => post('/api/film/worker/report', { jobId: JOB_ID, ...body });
 const uploadUrls = (files) => post('/api/film/worker/upload-url', { jobId: JOB_ID, files });
+/** Read links for files of this job or of the job it was built from. Missing files are left out. */
+const downloadUrls = async (fromJobId, names) => (names.length ? (await post('/api/film/worker/download-url', { jobId: JOB_ID, fromJobId, names })).downloads : []);
 
 async function main() {
   const { job } = await post('/api/film/worker/claim', { jobId: JOB_ID });
@@ -67,6 +70,10 @@ async function main() {
   }
   if (job.kind === 'collect') {
     await report({ type: 'result', result: await runCollect({ job, report, uploadUrls }) });
+    return;
+  }
+  if (job.kind === 'kit') {
+    await report({ type: 'result', result: await runKit({ job, keys, report, uploadUrls, downloadUrls }) });
     return;
   }
   throw new Error(`unknown job kind: ${job.kind}`);

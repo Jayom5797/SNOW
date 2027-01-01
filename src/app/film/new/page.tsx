@@ -1,0 +1,255 @@
+'use client';
+
+import { useEffect, useRef, useState } from 'react';
+import { WorkspaceBar } from '@/components/layout/workspace-bar';
+
+const field = 'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm';
+const label = 'block text-sm font-medium text-[var(--fg)]';
+const hint = 'mt-1 text-xs text-[var(--fg-muted)]';
+const primary = 'inline-flex items-center justify-center rounded-lg bg-[var(--accent)] px-5 py-2.5 text-sm font-semibold text-[var(--accent-fg)] disabled:opacity-50';
+
+interface JobView {
+  id: string;
+  status: 'queued' | 'running' | 'completed' | 'failed';
+  events: Array<{ at: string; message: string }>;
+  error?: string;
+  kitJobId?: string;
+}
+interface KitComponent {
+  id: string;
+  kind: string;
+  title: string;
+  why?: string;
+  score: number;
+  status: 'ready' | 'failed';
+  by: 'kiro' | 'code';
+  error?: string;
+  warning?: string;
+  emptyState?: boolean;
+  previewUrl: string | null;
+  source?: { file: string; line?: number } | null;
+  stats?: { count?: number | null } | null;
+}
+interface KitView {
+  summary: { name: string | null; oneLine: string | null; features: Array<{ text: string; source: { file: string; line: number } }> };
+  components: KitComponent[];
+  warnings: string[];
+  credits: number;
+}
+
+const QUESTIONS: Array<{ key: 'origin' | 'aha' | 'mustSay' | 'oneImage'; title: string; help: string; rows: number }> = [
+  { key: 'origin', title: 'How did the product start?', help: 'The origin story, in your own words. It is used as written, never invented.', rows: 4 },
+  { key: 'aha', title: 'The aha moments', help: 'One or two moments that changed how you saw the problem.', rows: 3 },
+  { key: 'mustSay', title: 'Must be said, word for word', help: 'For example a competition name. One item per line.', rows: 2 },
+  { key: 'oneImage', title: 'The one image you want to see', help: 'Optional. For example "the logo forming from particles".', rows: 2 },
+];
+
+async function readJson<T>(res: Response): Promise<T> {
+  const data = (await res.json().catch(() => ({}))) as T & { error?: string };
+  if (!res.ok) throw new Error(data.error || `Request failed (${res.status}).`);
+  return data;
+}
+
+export default function NewFilmPage() {
+  const [repoUrl, setRepoUrl] = useState('');
+  const [ref, setRef] = useState('');
+  const [liveUrl, setLiveUrl] = useState('');
+  const [durationSec, setDurationSec] = useState(60);
+  const [story, setStory] = useState<Record<string, string>>({});
+  const [error, setError] = useState('');
+  const [collect, setCollect] = useState<JobView | null>(null);
+  const [kitJob, setKitJob] = useState<JobView | null>(null);
+  const [kit, setKit] = useState<KitView | null>(null);
+  const [chosen, setChosen] = useState<Set<string>>(new Set());
+  const [missed, setMissed] = useState('');
+  const [saved, setSaved] = useState('');
+  const timer = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  const stop = () => {
+    if (timer.current) clearInterval(timer.current);
+    timer.current = null;
+  };
+  useEffect(() => stop, []);
+
+  const poll = (collectId: string) => {
+    stop();
+    timer.current = setInterval(async () => {
+      try {
+        const c = (await readJson<{ job: JobView }>(await fetch(`/api/film/jobs/${collectId}`, { cache: 'no-store' }))).job;
+        setCollect(c);
+        if (c.status === 'failed') return stop();
+        if (!c.kitJobId) return;
+        const k = (await readJson<{ job: JobView }>(await fetch(`/api/film/jobs/${c.kitJobId}`, { cache: 'no-store' }))).job;
+        setKitJob(k);
+        if (k.status === 'failed') return stop();
+        if (k.status !== 'completed') return;
+        stop();
+        const data = await readJson<{ kit: KitView | null; choices: { chosen: string[] } | null }>(await fetch(`/api/film/kit/${k.id}`, { cache: 'no-store' }));
+        if (!data.kit) return;
+        setKit(data.kit);
+        // Pre-select ready components Kiro rated well; empty screens start unselected. The user decides.
+        setChosen(new Set(data.choices?.chosen ?? data.kit.components.filter((x) => x.status === 'ready' && x.score >= 6 && !x.emptyState).map((x) => x.id)));
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not read the progress.');
+        stop();
+      }
+    }, 3000);
+  };
+
+  const start = async () => {
+    setError('');
+    setCollect(null);
+    setKitJob(null);
+    setKit(null);
+    setSaved('');
+    try {
+      const data = await readJson<{ id: string }>(
+        await fetch('/api/film/new', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ repoUrl, ref: ref || undefined, liveUrl: liveUrl || undefined, durationSec, story }),
+        })
+      );
+      poll(data.id);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not start the film.');
+    }
+  };
+
+  const save = async () => {
+    if (!kitJob) return;
+    setSaved('');
+    try {
+      await readJson(await fetch(`/api/film/kit/${kitJob.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chosen: [...chosen], hidden: [], missed: missed || undefined }) }));
+      setSaved('Choices saved.');
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the choices.');
+    }
+  };
+
+  const running = Boolean(collect && !kit && collect.status !== 'failed' && kitJob?.status !== 'failed');
+  const events = [...(collect?.events ?? []), ...(kitJob?.events ?? [])];
+
+  return (
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
+      <WorkspaceBar title="New film" />
+      <main className="mx-auto max-w-5xl space-y-8 px-5 py-8">
+        <section className="space-y-4">
+          <h1 className="text-2xl font-semibold">A video made from your product</h1>
+          <p className="text-sm text-[var(--fg-muted)]">
+            Snow reads your repository and your live site, finds what can be reused (logos, colours, diagrams, screens, effects, facts) and lets you choose what goes into the video.
+          </p>
+          <div className="grid gap-4 md:grid-cols-2">
+            <div>
+              <label className={label} htmlFor="repo">GitHub repository</label>
+              <input id="repo" className={field} placeholder="https://github.com/owner/repo" value={repoUrl} onChange={(e) => setRepoUrl(e.target.value)} />
+              <p className={hint}>Public repositories only for now.</p>
+            </div>
+            <div>
+              <label className={label} htmlFor="ref">Branch (optional)</label>
+              <input id="ref" className={field} placeholder="main" value={ref} onChange={(e) => setRef(e.target.value)} />
+            </div>
+            <div>
+              <label className={label} htmlFor="live">Live site (optional)</label>
+              <input id="live" className={field} placeholder="https://your-product.com" value={liveUrl} onChange={(e) => setLiveUrl(e.target.value)} />
+              <p className={hint}>Only public pages are visited. Nothing is clicked.</p>
+            </div>
+            <div>
+              <label className={label} htmlFor="len">Length: {durationSec} s</label>
+              <input id="len" type="range" min={30} max={180} step={10} value={durationSec} onChange={(e) => setDurationSec(Number(e.target.value))} className="w-full" />
+            </div>
+          </div>
+          <div className="grid gap-4 md:grid-cols-2">
+            {QUESTIONS.map((q) => (
+              <div key={q.key}>
+                <label className={label} htmlFor={q.key}>{q.title}</label>
+                <textarea id={q.key} className={field} rows={q.rows} value={story[q.key] ?? ''} onChange={(e) => setStory({ ...story, [q.key]: e.target.value })} />
+                <p className={hint}>{q.help}</p>
+              </div>
+            ))}
+          </div>
+          <button type="button" className={primary} disabled={!repoUrl || running} onClick={() => void start()}>
+            {running ? 'Working...' : 'Find my material'}
+          </button>
+          {error && <p className="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-sm text-[var(--danger)]">{error}</p>}
+        </section>
+
+        {events.length > 0 && (
+          <section className="space-y-2">
+            <h2 className="text-lg font-semibold">Progress</h2>
+            <ul className="space-y-1 font-mono text-xs text-[var(--fg-muted)]">
+              {events.map((e, i) => (
+                <li key={i}>{e.at.slice(11, 19)} {e.message}</li>
+              ))}
+            </ul>
+            {(collect?.status === 'failed' || kitJob?.status === 'failed') && (
+              <p className="text-sm text-[var(--danger)]">{collect?.error || kitJob?.error || 'The job failed.'}</p>
+            )}
+          </section>
+        )}
+
+        {kit && (
+          <section className="space-y-4">
+            <div>
+              <h2 className="text-lg font-semibold">Choose what goes into the video</h2>
+              <p className="text-sm text-[var(--fg-muted)]">
+                {kit.summary.name}{kit.summary.oneLine ? `: ${kit.summary.oneLine}` : ''} · {kit.components.filter((c) => c.status === 'ready').length} items found · {kit.credits} credits used
+              </p>
+              {kit.warnings.map((w, i) => (
+                <p key={i} className="mt-1 text-xs text-[var(--warn,#d7a542)]">{w}</p>
+              ))}
+            </div>
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {kit.components.map((c) => {
+                const on = chosen.has(c.id);
+                const usable = c.status === 'ready';
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    disabled={!usable}
+                    onClick={() => {
+                      const next = new Set(chosen);
+                      if (on) next.delete(c.id);
+                      else next.add(c.id);
+                      setChosen(next);
+                    }}
+                    className={`overflow-hidden rounded-xl border text-left transition ${on ? 'border-[var(--accent)] ring-2 ring-[var(--accent)]' : 'border-[var(--border)]'} ${usable ? '' : 'opacity-50'}`}
+                  >
+                    <div className="flex h-40 items-center justify-center bg-black">
+                      {c.previewUrl ? <img src={c.previewUrl} alt={c.title} className="max-h-40 w-full object-contain" /> : <span className="text-xs text-[var(--fg-muted)]">{c.kind}</span>}
+                    </div>
+                    <div className="space-y-1 p-3 text-xs">
+                      <p className="text-sm font-medium text-[var(--fg)]">{c.title}</p>
+                      <p className="text-[var(--fg-muted)]">{c.kind} · score {c.score}{c.emptyState ? ' · empty screen' : ''}{c.stats?.count ? ` · ${c.stats.count.toLocaleString()} points` : ''}</p>
+                      {c.why && <p className="text-[var(--fg-muted)]">{c.why}</p>}
+                      {c.source?.file && <p className="truncate font-mono text-[10px] text-[var(--fg-muted)]">{c.source.file}</p>}
+                      {c.warning && <p className="text-[var(--warn,#d7a542)]">{c.warning}</p>}
+                      {c.error && <p className="text-[var(--danger)]">{c.error}</p>}
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+            {kit.summary.features.length > 0 && (
+              <div>
+                <h3 className="text-sm font-semibold">Features Snow found in your README</h3>
+                <ul className="mt-1 list-disc space-y-1 pl-5 text-sm text-[var(--fg-muted)]">
+                  {kit.summary.features.map((f, i) => (
+                    <li key={i}>{f.text} <span className="font-mono text-[10px]">({f.source.file}:{f.source.line})</span></li>
+                  ))}
+                </ul>
+              </div>
+            )}
+            <div>
+              <label className={label} htmlFor="missed">Something we missed?</label>
+              <textarea id="missed" className={field} rows={2} placeholder="A file path, or describe the effect or screen" value={missed} onChange={(e) => setMissed(e.target.value)} />
+            </div>
+            <button type="button" className={primary} onClick={() => void save()}>Save my choices ({chosen.size})</button>
+            {saved && <p className="text-sm text-[var(--fg-muted)]">{saved}</p>}
+          </section>
+        )}
+      </main>
+    </div>
+  );
+}
