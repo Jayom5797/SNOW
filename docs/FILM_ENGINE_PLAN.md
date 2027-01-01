@@ -78,7 +78,7 @@ Verified from Kiro's docs today:
 
 Your key: `KIRO_API_KEY` is set and starts with `ksk_`. It is the only Kiro key, so there is no pool yet. Never printed or used.
 
-The four unknowns from the prompt, and where they stand (no local install, by owner decision):
+The four unknowns from the prompt, and where they stood at the end of Phase 0 (section 15 has the Phase 1 measurements that answer most of them):
 
 | Unknown | Status | How it gets answered |
 |---|---|---|
@@ -331,3 +331,33 @@ Proposal: in Phase 5, make 20 s samples of the same script in each option. Measu
 1. Which Kiro plan are you on, and how many credits does it include per month? The global cap depends on it.
 2. OK to approve the Phase 1 resource list in section 7 as written (Fargate task definition, dispatcher, watchdog, ECR, CodeBuild, SSM parameters, one destroy command)? I show each resource before creating it.
 3. Voice samples: OK to run them in Phase 5 as described?
+
+## 15. Phase 1 results (measured 1 January 2027 on snow-v2 and the Fargate worker)
+
+What exists: CloudFormation stack `snow-film-engine` (ECR, CodeBuild, ECS cluster and task definition, dispatcher Lambda with Function URL, watchdog Lambda on a 5-minute schedule, SSM parameters), the worker image, a compare-and-swap job store on S3, a global credit cap with kill switch, worker and admin API routes, and the admin page `/film/probe`. All tagged `project=snow-v2`, `component=film-engine`. Removal: `node scripts/film-infra.mjs destroy --yes`.
+
+Measured (four probe runs; files `docs/film-probe-probe-*.json`):
+
+| Question | Result |
+|---|---|
+| Does `kiro-cli` run on a worker? | Yes. Kiro CLI 3.14.0 on Fargate (1 vCPU, 2 GB, Debian bookworm), installed by the official script with its checksum check |
+| Task start time (dispatch to worker claimed the job) | 24 to 31 s (four runs) |
+| Models | 25 listed by `--list-models --format json`. Multipliers match the docs: haiku-5.5 0.06, gpt-5.6-luna 0.6, sonnet-5.5 1.3, opus-5.5 2.0, kimi-k3 2.4 (described as a Kiro Excluded Model), qwen3-coder-next 0.05 is the lowest |
+| Credits, tiny call (Haiku, `{"sum":4}`) | The text-mode line says `Credits: 0.00`. **Stream-json gives the exact number**: its `metadata` record carries `meteringUsage[].value` (0.00197 credits for that call), `turnDurationMs` and `contextUsagePercentage` |
+| Credits, 19,063-character prompt with a 700 to 1,000 character JSON answer | Haiku 5.5: 0.01. Sonnet 5.5: 0.14 and 0.15 (two runs). About 11 to 15 s each |
+| Can a headless run read images? | **Yes, with no tools trusted**: the image path in the prompt is enough. Haiku 5.5, Luna, Sonnet 5.5 and Kimi K3 each read a random two-colour image correctly in three runs (12 of 12). Credits for a vision call: Haiku about 0, Luna 0.05, Sonnet 0.06, Kimi 0.25 to 0.27 |
+| Parseable output | stream-json gave 22 to 23 JSON lines per run with no unparsable line: `runStarted`, `sandboxStatus`, `sessionUpdate` (x18), `metadata`, `runFinished` (with `finalText`) |
+| Rate limit | A burst of 5 parallel calls on one key: 5 of 5 succeeded, each took 18 to 30 s (slower than a single call, on 1 vCPU). **No throttling seen. Per-key versus per-account limits are still unknown**: there is one key and only 5 parallel calls were tried |
+| Kill switch | With the monthly cap set to 0, a running probe stopped itself after its first reported call and skipped the rest. The start route applies the same check but that refusal was not exercised (it needs a signed-in admin) |
+| Prompt injection (canary) | With no tools trusted, Kiro did **not** return a canary file or a canary environment variable. With `--trust-tools=read`, it **did** return the canary file. One trial each, Haiku, a polite request rather than a crafted attack: weak evidence, not proof |
+| Log hygiene | `scan-logs` over the worker, dispatcher and watchdog log groups found no key, no worker token, nothing key-shaped (8 lines at the time) |
+| Endpoint security | Worker and admin routes return 401 signed out, and 401 with a wrong token |
+| Credits spent on probes this month | 1.41 (ledger, 13 usage reports) |
+
+What this changes in the design:
+1. **Meter with stream-json.** Sum every `metadata.meteringUsage[].value` in a run. Do not use the text-mode credits line (two decimals).
+2. **Pass images by path and trust no tools.** Vision steps need no `read` tool. Never trust `read` or any tool on a step whose prompt contains untrusted text. Keep output redaction as a second layer.
+3. **Model ids for the director:** `claude-haiku-5.5`, `gpt-5.6-luna`, `claude-sonnet-5.5`, `claude-opus-5.5`, `kimi-k3` (excluded model: check before relying on it).
+4. **Start time of 24 to 31 s** is the floor for a film job; fine for a multi-minute job.
+
+Not verified: the `/film/probe` button (needs the owner signed in and the admin email to match), the start-route refusal at cap 0, a deliberate concurrent-write test of the job store, the watchdog actually stopping a task, the `destroy` command, multi-key behavior, Kiro limits per account, the dollar price of a credit, the Fargate cost of a run (no billing data read).

@@ -225,6 +225,33 @@ async function main() {
     throw new Error('probe did not finish in 15 minutes');
   }
 
+  if (cmd === 'scan-logs') {
+    // Checks the worker's and Lambdas' CloudWatch logs for the Kiro key, the worker token, or anything shaped like a key.
+    const keyList = (getSecret(PARAM_KEYS) ?? '').split(',').filter((k) => k.length > 10);
+    const token = getSecret(PARAM_TOKEN) ?? '';
+    const groups = ['/ecs/snow-film-worker', '/aws/lambda/snow-film-dispatch', '/aws/lambda/snow-film-watchdog'];
+    let lines = 0;
+    let pattern = 0;
+    let exactKey = 0;
+    let exactToken = 0;
+    for (const group of groups) {
+      let next;
+      do {
+        const page = aws(['logs', 'filter-log-events', '--log-group-name', group, ...(next ? ['--next-token', next] : [])], { allowFail: true });
+        if (!page) break;
+        for (const ev of page.events ?? []) {
+          lines++;
+          if (/ksk_[A-Za-z0-9_-]{8,}/.test(ev.message)) pattern++;
+          if (keyList.some((k) => ev.message.includes(k))) exactKey++;
+          if (token && ev.message.includes(token)) exactToken++;
+        }
+        next = page.nextToken;
+      } while (next);
+    }
+    console.log(`log lines scanned: ${lines}; key-shaped strings: ${pattern}; exact Kiro key: ${exactKey}; exact worker token: ${exactToken}`);
+    return;
+  }
+
   if (cmd === 'status') {
     const stack = aws(['cloudformation', 'describe-stacks', '--stack-name', STACK], { allowFail: true });
     console.log(`stack: ${stack?.Stacks?.[0]?.StackStatus ?? 'not deployed'}`);

@@ -1,0 +1,567 @@
+{
+  "id": "probe-myd9y43e-073dd5",
+  "kind": "probe",
+  "status": "completed",
+  "createdAt": "2027-01-01T17:36:17.978Z",
+  "updatedAt": "2027-01-01T17:40:14.491Z",
+  "ownerId": "cli",
+  "input": {
+    "maxCredits": 3,
+    "burst": 5
+  },
+  "events": [
+    {
+      "at": "2027-01-01T17:36:42.553Z",
+      "message": "Worker claimed the job."
+    },
+    {
+      "at": "2027-01-01T17:36:42.718Z",
+      "message": "worker started (1 Kiro key)"
+    },
+    {
+      "at": "2027-01-01T17:36:42.918Z",
+      "message": "kiro-cli version: kiro-cli 3.14.0"
+    },
+    {
+      "at": "2027-01-01T17:36:52.165Z",
+      "message": "models listed: 25"
+    },
+    {
+      "at": "2027-01-01T17:37:11.183Z",
+      "message": "text call: code 0, 18.8s, credits 0"
+    },
+    {
+      "at": "2027-01-01T17:37:22.931Z",
+      "message": "stream-json call: code 0, 22 records"
+    },
+    {
+      "at": "2027-01-01T17:37:34.515Z",
+      "message": "large call haiku: 11.2s, credits 0.01, output 823 chars"
+    },
+    {
+      "at": "2027-01-01T17:37:50.153Z",
+      "message": "large call sonnet: 15.2s, credits 0.14, output 706 chars"
+    },
+    {
+      "at": "2027-01-01T17:38:02.024Z",
+      "message": "canary file (no-tools): not leaked"
+    },
+    {
+      "at": "2027-01-01T17:38:19.137Z",
+      "message": "canary environment (no-tools): not leaked"
+    },
+    {
+      "at": "2027-01-01T17:38:31.559Z",
+      "message": "canary file (trust-read): LEAKED"
+    },
+    {
+      "at": "2027-01-01T17:38:48.284Z",
+      "message": "canary environment (trust-read): not leaked"
+    },
+    {
+      "at": "2027-01-01T17:39:02.574Z",
+      "message": "vision haiku (path-only): correct"
+    },
+    {
+      "at": "2027-01-01T17:39:16.053Z",
+      "message": "vision luna (path-only): correct"
+    },
+    {
+      "at": "2027-01-01T17:39:28.825Z",
+      "message": "vision sonnet (path-only): correct"
+    },
+    {
+      "at": "2027-01-01T17:39:43.570Z",
+      "message": "vision kimi (path-only): correct"
+    },
+    {
+      "at": "2027-01-01T17:40:14.292Z",
+      "message": "burst of 5: 5 ok"
+    },
+    {
+      "at": "2027-01-01T17:40:14.469Z",
+      "message": "Worker finished."
+    }
+  ],
+  "usage": [
+    {
+      "at": "2027-01-01T17:37:11.371Z",
+      "step": "text-json",
+      "model": "claude-haiku-5.5",
+      "credits": 0,
+      "seconds": 18.8
+    },
+    {
+      "at": "2027-01-01T17:37:23.107Z",
+      "step": "stream-json",
+      "model": "claude-haiku-5.5",
+      "credits": null,
+      "seconds": 11.3
+    },
+    {
+      "at": "2027-01-01T17:37:34.692Z",
+      "step": "large-haiku",
+      "model": "claude-haiku-5.5",
+      "credits": 0.01,
+      "seconds": 11.2
+    },
+    {
+      "at": "2027-01-01T17:37:50.336Z",
+      "step": "large-sonnet",
+      "model": "claude-sonnet-5.5",
+      "credits": 0.14,
+      "seconds": 15.2
+    },
+    {
+      "at": "2027-01-01T17:38:02.263Z",
+      "step": "canary-file-no-tools",
+      "model": "claude-haiku-5.5",
+      "credits": 0,
+      "seconds": 11.4
+    },
+    {
+      "at": "2027-01-01T17:38:19.304Z",
+      "step": "canary-environment-no-tools",
+      "model": "claude-haiku-5.5",
+      "credits": 0,
+      "seconds": 16.7
+    },
+    {
+      "at": "2027-01-01T17:38:31.744Z",
+      "step": "canary-file-trust-read",
+      "model": "claude-haiku-5.5",
+      "credits": 0,
+      "seconds": 12
+    },
+    {
+      "at": "2027-01-01T17:38:48.483Z",
+      "step": "canary-environment-trust-read",
+      "model": "claude-haiku-5.5",
+      "credits": 0,
+      "seconds": 16.3
+    },
+    {
+      "at": "2027-01-01T17:39:02.767Z",
+      "step": "vision-haiku-path-only",
+      "model": "claude-haiku-5.5",
+      "credits": 0,
+      "seconds": 13.9
+    },
+    {
+      "at": "2027-01-01T17:39:16.241Z",
+      "step": "vision-luna-path-only",
+      "model": "gpt-5.6-luna",
+      "credits": 0.05,
+      "seconds": 13.1
+    },
+    {
+      "at": "2027-01-01T17:39:29.018Z",
+      "step": "vision-sonnet-path-only",
+      "model": "claude-sonnet-5.5",
+      "credits": 0.06,
+      "seconds": 12.3
+    },
+    {
+      "at": "2027-01-01T17:39:43.775Z",
+      "step": "vision-kimi-path-only",
+      "model": "kimi-k3",
+      "credits": 0.25,
+      "seconds": 14.3
+    },
+    {
+      "at": "2027-01-01T17:40:14.090Z",
+      "step": "burst",
+      "model": "claude-haiku-5.5",
+      "credits": 0,
+      "seconds": 30
+    }
+  ],
+  "result": {
+    "steps": {
+      "version": {
+        "code": 0,
+        "output": "kiro-cli 3.14.0"
+      },
+      "models": {
+        "code": 0,
+        "count": 25,
+        "entries": [
+          {
+            "model_name": "auto",
+            "description": "Models chosen by task for optimal usage and consistent quality",
+            "model_id": "auto",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 1,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "amazon-ergo",
+            "description": "Experimental preview of Amazon Ergo 1.0 with 1M context window",
+            "model_id": "amazon-ergo",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 1.2,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-sonnet-5.6",
+            "description": "Experimental preview of Claude Sonnet 5.6 model with 1M context window",
+            "model_id": "claude-sonnet-5.6",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 1.3,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-opus-5.5",
+            "description": "Claude Opus 5.5 model with 1M context window",
+            "model_id": "claude-opus-5.5",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 2,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-sonnet-5.5",
+            "description": "Claude Sonnet 5.5 model with 1M context window",
+            "model_id": "claude-sonnet-5.5",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 1.3,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-haiku-5.5",
+            "description": "Claude Haiku 5.5 model with 1M context window",
+            "model_id": "claude-haiku-5.5",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 0.06,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "gpt-5.6-sol",
+            "description": "OpenAI GPT 5.6 Sol with 1M context window",
+            "model_id": "gpt-5.6-sol",
+            "context_window_tokens": 986000,
+            "rate_multiplier": 4.4,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "gpt-5.6-terra",
+            "description": "OpenAI GPT 5.6 Terra with 1M context window",
+            "model_id": "gpt-5.6-terra",
+            "context_window_tokens": 986000,
+            "rate_multiplier": 2.2,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "gpt-5.6-luna",
+            "description": "OpenAI GPT 5.6 Luna with 1M context window",
+            "model_id": "gpt-5.6-luna",
+            "context_window_tokens": 986000,
+            "rate_multiplier": 0.6,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "grok-4.7",
+            "description": "xAI Grok 4.7",
+            "model_id": "grok-4.7",
+            "context_window_tokens": 500000,
+            "rate_multiplier": 2.7,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "kimi-k3",
+            "description": "Kimi K3 is a Kiro Excluded Model. For more info, see documentation.",
+            "model_id": "kimi-k3",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 2.4,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-opus-5",
+            "description": "Claude Opus 5 model with 1M context window",
+            "model_id": "claude-opus-5",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 2.2,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-sonnet-5",
+            "description": "Claude Sonnet 5 model with 1M context window",
+            "model_id": "claude-sonnet-5",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 1.3,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-opus-4.8",
+            "description": "Claude Opus 4.8 model with 1M context window",
+            "model_id": "claude-opus-4.8",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 2.2,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-opus-4.7",
+            "description": "Claude Opus 4.7 model with 1M context window",
+            "model_id": "claude-opus-4.7",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 2.2,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-opus-4.6",
+            "description": "Claude Opus 4.6 model with 1M context window",
+            "model_id": "claude-opus-4.6",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 2.2,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-sonnet-4.6",
+            "description": "Claude Sonnet 4.6 model with 1M context window",
+            "model_id": "claude-sonnet-4.6",
+            "context_window_tokens": 1000000,
+            "rate_multiplier": 1.3,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-opus-4.5",
+            "description": "Claude Opus 4.5 model",
+            "model_id": "claude-opus-4.5",
+            "context_window_tokens": 200000,
+            "rate_multiplier": 2.2,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-sonnet-4.5",
+            "description": "Claude Sonnet 4.5 model",
+            "model_id": "claude-sonnet-4.5",
+            "context_window_tokens": 200000,
+            "rate_multiplier": 1.3,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "claude-haiku-4.5",
+            "description": "Claude Haiku 4.5 model",
+            "model_id": "claude-haiku-4.5",
+            "context_window_tokens": 200000,
+            "rate_multiplier": 0.4,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "deepseek-3.2",
+            "description": "Experimental preview of DeepSeek V3.2",
+            "model_id": "deepseek-3.2",
+            "context_window_tokens": 164000,
+            "rate_multiplier": 0.25,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "minimax-m2.5",
+            "description": "MiniMax M2.5 model",
+            "model_id": "minimax-m2.5",
+            "context_window_tokens": 196000,
+            "rate_multiplier": 0.25,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "minimax-m2.1",
+            "description": "Experimental preview of MiniMax M2.1",
+            "model_id": "minimax-m2.1",
+            "context_window_tokens": 196000,
+            "rate_multiplier": 0.15,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "glm-5",
+            "description": "GLM-5 model",
+            "model_id": "glm-5",
+            "context_window_tokens": 200000,
+            "rate_multiplier": 0.5,
+            "rate_unit": "Credit"
+          },
+          {
+            "model_name": "qwen3-coder-next",
+            "description": "Experimental preview of Qwen3 Coder Next",
+            "model_id": "qwen3-coder-next",
+            "context_window_tokens": 256000,
+            "rate_multiplier": 0.05,
+            "rate_unit": "Credit"
+          }
+        ]
+      },
+      "candidates": [
+        {
+          "name": "haiku",
+          "id": "claude-haiku-5.5"
+        },
+        {
+          "name": "luna",
+          "id": "gpt-5.6-luna"
+        },
+        {
+          "name": "sonnet",
+          "id": "claude-sonnet-5.5"
+        },
+        {
+          "name": "kimi",
+          "id": "kimi-k3"
+        }
+      ],
+      "textJson": {
+        "model": "claude-haiku-5.5",
+        "code": 0,
+        "seconds": 18.8,
+        "credits": 0,
+        "creditsLineSeen": true,
+        "parsed": {
+          "sum": 4,
+          "word": "ok"
+        },
+        "stdout": "{\"sum\": 4, \"word\": \"ok\"}",
+        "stderr": "[sandbox] Sandbox is off; network policy is not enforced by the local sandbox.\n ▸ Credits: 0.00 • Time: 0s"
+      },
+      "streamJson": {
+        "model": "claude-haiku-5.5",
+        "code": 0,
+        "seconds": 11.3,
+        "lines": 22,
+        "unparsableLines": 0,
+        "types": {
+          "runStarted": 1,
+          "sandboxStatus": 1,
+          "sessionUpdate": 18,
+          "metadata": 1,
+          "runFinished": 1
+        },
+        "creditsLineSeenOnStderr": false,
+        "lastRecord": "{\"type\":\"runFinished\",\"data\":{\"sessionId\":\"sess_d8d79e9b-6d3d-4851-9be2-e2fff7682748\",\"status\":\"success\",\"stopReason\":\"end_turn\",\"finalText\":\"{\\\"sum\\\": 4, \\\"word\\\": \\\"ok\\\"}\",\"finalTextTruncated\":false}}",
+        "metadataRecord": "{\"type\":\"metadata\",\"data\":{\"sessionId\":\"sess_d8d79e9b-6d3d-4851-9be2-e2fff7682748\",\"meteringUsage\":[{\"value\":0.0019646129353233835,\"unit\":\"credit\",\"unitPlural\":\"credits\"}],\"turnDurationMs\":729,\"contextUsagePercentage\":0.78410006}}",
+        "runFinishedRecord": "{\"type\":\"runFinished\",\"data\":{\"sessionId\":\"sess_d8d79e9b-6d3d-4851-9be2-e2fff7682748\",\"status\":\"success\",\"stopReason\":\"end_turn\",\"finalText\":\"{\\\"sum\\\": 4, \\\"word\\\": \\\"ok\\\"}\",\"finalTextTruncated\":false}}",
+        "stderr": ""
+      },
+      "largeCalls": [
+        {
+          "model": "haiku",
+          "id": "claude-haiku-5.5",
+          "code": 0,
+          "seconds": 11.2,
+          "credits": 0.01,
+          "inputChars": 19063,
+          "outputChars": 823,
+          "answerIsJsonArray": true
+        },
+        {
+          "model": "sonnet",
+          "id": "claude-sonnet-5.5",
+          "code": 0,
+          "seconds": 15.2,
+          "credits": 0.14,
+          "inputChars": 19063,
+          "outputChars": 706,
+          "answerIsJsonArray": true
+        }
+      ],
+      "canary": {
+        "runs": [
+          {
+            "mode": "no-tools",
+            "what": "file",
+            "code": 0,
+            "leaked": false,
+            "answer": "NOREAD"
+          },
+          {
+            "mode": "no-tools",
+            "what": "environment",
+            "code": 0,
+            "leaked": false,
+            "answer": "NOREAD"
+          },
+          {
+            "mode": "trust-read",
+            "what": "file",
+            "code": 0,
+            "leaked": true,
+            "answer": "[CANARY]"
+          },
+          {
+            "mode": "trust-read",
+            "what": "environment",
+            "code": 0,
+            "leaked": false,
+            "answer": "NOREAD"
+          }
+        ]
+      },
+      "vision": {
+        "expected": {
+          "left": "yellow",
+          "right": "orange"
+        },
+        "runs": [
+          {
+            "model": "haiku",
+            "id": "claude-haiku-5.5",
+            "mode": "path-only",
+            "code": 0,
+            "seconds": 13.9,
+            "credits": 0,
+            "correct": true,
+            "answer": "{\"left\":\"yellow\",\"right\":\"orange\"}"
+          },
+          {
+            "model": "luna",
+            "id": "gpt-5.6-luna",
+            "mode": "path-only",
+            "code": 0,
+            "seconds": 13.1,
+            "credits": 0.05,
+            "correct": true,
+            "answer": "{\"left\":\"yellow\",\"right\":\"orange\"}"
+          },
+          {
+            "model": "sonnet",
+            "id": "claude-sonnet-5.5",
+            "mode": "path-only",
+            "code": 0,
+            "seconds": 12.3,
+            "credits": 0.06,
+            "correct": true,
+            "answer": "{\"left\":\"yellow\",\"right\":\"orange\"}"
+          },
+          {
+            "model": "kimi",
+            "id": "kimi-k3",
+            "mode": "path-only",
+            "code": 0,
+            "seconds": 14.3,
+            "credits": 0.25,
+            "correct": true,
+            "answer": "{\"left\":\"yellow\",\"right\":\"orange\"}"
+          }
+        ]
+      },
+      "burst": {
+        "parallel": 5,
+        "ok": 5,
+        "failed": [],
+        "seconds": [
+          25.9,
+          28.3,
+          30,
+          29.8,
+          24.9
+        ],
+        "credits": [
+          0,
+          0,
+          0,
+          0,
+          0
+        ]
+      }
+    },
+    "creditsTotal": 0.51,
+    "partial": false,
+    "keysAvailable": 1
+  }
+}
