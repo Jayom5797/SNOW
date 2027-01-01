@@ -58,9 +58,25 @@ const wordCount = (s) => plain(s).split(/\s+/).filter(Boolean).length;
 const norm = (s) => plain(s).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
 
 // ---------------------------------------------------------------- what the script may use
+/**
+ * What a film uses when the user has not chosen: everything rated 6 or more, plus the best three screens that are
+ * not empty whatever their rating, because screens are the demo (a screen rating can be low when the vision check
+ * did not run and Kiro judged the page from its text alone). The same rule pre-selects the cards on /film/new.
+ */
+export function defaultChoice(kit) {
+  const ready = kit.components.filter((c) => c.status === 'ready');
+  const ids = new Set(ready.filter((c) => (c.score ?? 0) >= 6).map((c) => c.id));
+  ready
+    .filter((c) => c.kind === 'screen' && !c.emptyState)
+    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+    .slice(0, 3)
+    .forEach((c) => ids.add(c.id));
+  return [...ids];
+}
+
 /** The shots the kit offers, described for the model, plus the text that grounds facts and numbers. */
 export function shotMenu(kit, chosenIds) {
-  const chosen = new Set(chosenIds?.length ? chosenIds : kit.components.filter((c) => c.status === 'ready' && (c.score ?? 0) >= 6).map((c) => c.id));
+  const chosen = new Set(chosenIds?.length ? chosenIds : defaultChoice(kit));
   const usable = [];
   for (const c of kit.components) {
     if (!chosen.has(c.id) || c.status !== 'ready') continue;
@@ -364,7 +380,8 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
   const { usable, grounding, chosen } = shotMenu(kit, choices?.chosen);
   if (!usable.length) throw new Error('None of the chosen components can be shown yet.');
   // speech time is the film minus the lead-in, the outro and the pauses between chapters (about one chapter per 12 s)
-  const targetWords = Math.round((durationSec - LEAD - OUTRO - GAP * (durationSec / 12)) * WORDS_PER_SEC);
+  // 0.96: the first films at the full count ran 2 to 3 % over the asked length
+  const targetWords = Math.round((durationSec - LEAD - OUTRO - GAP * (durationSec / 12)) * WORDS_PER_SEC * 0.96);
   await event(`director: ${usable.length} shots from ${chosen.length} chosen components, aiming at ${targetWords} words for ${durationSec} s`);
 
   // 1. the script

@@ -336,6 +336,8 @@ Rules:
     if (problems.length) warnings.push(`${problems.length} item(s) from Kiro failed the checks and were left out: ${problems.slice(0, 4).join('; ')}`);
     const imagesRead = Boolean(kit?.check && kit.check.left.toLowerCase().includes(pair[0][0]) && kit.check.right.toLowerCase().includes(pair[1][0]));
     if (kit && !imagesRead) warnings.push('Kiro did not read the images in this run (the check image was answered wrongly), so screen ratings are based on page text only.');
+    // kept so a failed check can be told apart: no answer (images not read) or a wrong colour name
+    debug.check = { asked: [pair[0][0], pair[1][0]], answered: kit?.check ?? null, promptBytes: Buffer.byteLength(prompt) };
 
     // 5. build components: validated Kiro items, then plain-code items Kiro did not cover
     const components = [];

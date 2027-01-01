@@ -94,7 +94,10 @@ export default function NewFilmPage() {
         if (!data.kit) return;
         setKit(data.kit);
         // Pre-select ready components Kiro rated well; empty screens start unselected. The user decides.
-        setChosen(new Set(data.choices?.chosen ?? data.kit.components.filter((x) => x.status === 'ready' && x.score >= 6 && !x.emptyState).map((x) => x.id)));
+        // Same rule as defaultChoice in the worker's director.mjs: rated 6 or more, plus the best three non-empty screens.
+        const ready = data.kit.components.filter((x) => x.status === 'ready');
+        const screens = ready.filter((x) => x.kind === 'screen' && !x.emptyState).sort((a, b) => b.score - a.score).slice(0, 3);
+        setChosen(new Set(data.choices?.chosen ?? [...ready.filter((x) => x.score >= 6 && !x.emptyState), ...screens].map((x) => x.id)));
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not read the progress.');
         stop();
