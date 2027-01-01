@@ -16,9 +16,7 @@ const Body = z.object({
   ref: z.string().trim().regex(/^[A-Za-z0-9._/-]{0,120}$/, 'The branch name is not valid.').optional(),
   liveUrl: z.string().trim().max(300).optional(),
   durationSec: z.number().int().min(30).max(180).default(60),
-  story: z
-    .object({ origin: text(4000), aha: text(3000), mustSay: text(600), oneImage: text(600), missed: text(1500) })
-    .default({}),
+  story: z.object({ origin: text(4000), aha: text(3000), mustSay: text(600), oneImage: text(600), missed: text(1500) }).optional(),
 });
 
 /**
@@ -55,7 +53,7 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
       ownerId: user.id,
       ownerEmail: user.email,
-      input: { repoUrl, ...(ref ? { ref } : {}), ...(liveUrl ? { liveUrl } : {}), autoKit: true, durationSec, story },
+      input: { repoUrl, ...(ref ? { ref } : {}), ...(liveUrl ? { liveUrl } : {}), autoKit: true, durationSec, story: story ?? {} },
       events: [{ at: now, message: 'Film started.' }],
       usage: [],
     };
