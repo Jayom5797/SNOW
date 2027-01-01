@@ -10,6 +10,7 @@ import type { Suggestion } from '@/lib/brief';
 import { designVideo } from '@/lib/design-client';
 import { generationLabel } from '@/lib/generation-label';
 import type { ResourceItem, StudioJob, StudioPalette } from '@/lib/schemas';
+import { uploadFiles } from '@/lib/upload-client';
 
 type Step = 'brief' | 'review' | 'generate';
 
@@ -24,14 +25,7 @@ async function api<T>(path: string, body: unknown, method = 'POST'): Promise<T> 
   return data as T;
 }
 
-async function upload(files: File[]): Promise<ResourceItem[]> {
-  const form = new FormData();
-  files.forEach((f) => form.append('files', f));
-  const res = await fetch('/api/upload', { method: 'POST', body: form });
-  const data = await res.json();
-  if (!res.ok) throw new Error(data.error || 'Upload failed.');
-  return data.resources;
-}
+const upload = uploadFiles;
 
 /** Takes still frames from a reference video in the browser, so the video itself is never uploaded. */
 async function videoFrames(file: File, count = 6): Promise<File[]> {

@@ -2,10 +2,10 @@
  * Step 2 of creating a video: Amazon Nova reads the prompt and references and suggests a
  * direction (theme, skills, colors, outline) that the user can edit before generation.
  */
-import fs from 'node:fs';
 import { BedrockRuntimeClient, ConverseCommand, type ContentBlock } from '@aws-sdk/client-bedrock-runtime';
 import skillIndex from '@/data/skill-index.json';
 import { getSnowProductionById, getSnowStyleById, paletteFromSnowStyle, selectCandidateSkillsForPrompt } from './snow-catalog';
+import { readUploadBytes } from './storage';
 import { contrastRatio } from './studio/qa';
 import { VideoTypeSchema, type ResourceItem, type StudioPalette, type VideoType } from './schemas';
 
@@ -93,10 +93,14 @@ export async function suggestDirection(input: {
 
   if (model) {
     try {
-      const images: ContentBlock[] = input.resources
-        .filter((r) => IMAGE_FORMATS[r.mimeType] && r.size < 3.5 * 1024 * 1024 && fs.existsSync(r.storedPath))
-        .slice(0, 8)
-        .map((r) => ({ image: { format: IMAGE_FORMATS[r.mimeType], source: { bytes: fs.readFileSync(r.storedPath) } } }));
+      const imageResources = input.resources
+        .filter((r) => IMAGE_FORMATS[r.mimeType] && r.size < 3.5 * 1024 * 1024)
+        .slice(0, 8);
+      const images: ContentBlock[] = [];
+      for (const r of imageResources) {
+        const bytes = await readUploadBytes(r.storedPath);
+        if (bytes) images.push({ image: { format: IMAGE_FORMATS[r.mimeType], source: { bytes } } });
+      }
       const client = new BedrockRuntimeClient({ region: process.env.BEDROCK_REGION?.trim() || 'us-east-1' });
       const response = await client.send(
         new ConverseCommand({

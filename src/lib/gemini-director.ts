@@ -1,4 +1,3 @@
-import fs from 'node:fs';
 import { getEnv } from './env';
 import {
   getSnowProductionById,
@@ -16,6 +15,7 @@ import {
 import { AllKeysSpentError, withGemini } from './gemini-keys';
 import { designModels, requestTimeoutMs, thinkingLevelFor } from './gemini-limits';
 import { loadPlanGuides, planSkillsWithNova } from './skill-planner';
+import { readUploadBytes } from './storage';
 import { safeId } from './utils';
 
 const RESPONSE_JSON_SCHEMA = {
@@ -540,18 +540,13 @@ export async function generateStoryboardWithGemini(
   // Instruction text plus small uploaded images/PDFs inline.
   const contents: Array<Record<string, unknown>> = [{ text: instructionText }];
   for (const res of req.resources.slice(0, 4)) {
-    if (
-      (res.kind === 'image' || res.kind === 'pdf') &&
-      res.storedPath &&
-      fs.existsSync(res.storedPath) &&
-      res.size < 4 * 1024 * 1024
-    ) {
-      contents.push({
-        inlineData: {
-          mimeType: res.mimeType,
-          data: fs.readFileSync(res.storedPath).toString('base64'),
-        },
-      });
+    if ((res.kind === 'image' || res.kind === 'pdf') && res.storedPath && res.size < 4 * 1024 * 1024) {
+      const bytes = await readUploadBytes(res.storedPath);
+      if (bytes) {
+        contents.push({
+          inlineData: { mimeType: res.mimeType, data: bytes.toString('base64') },
+        });
+      }
     }
   }
 

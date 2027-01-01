@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { isAmplifyAuthEnabled } from '@/lib/amplify-auth';
+import { upsertGithubUserInBackend } from '@/lib/github-account';
 import {
   SESSION_COOKIE_NAME,
   SESSION_COOKIE_OPTIONS,
@@ -64,31 +66,34 @@ export async function GET(req: NextRequest) {
       avatar_url?: string;
     };
 
-    let email = ghUser.email || '';
-    if (!email) {
-      const emailsRes = await fetch('https://api.github.com/user/emails', { headers });
-      const emails = (await emailsRes.json()) as Array<{
-        email: string;
-        primary: boolean;
-        verified: boolean;
-      }>;
-      const best = emails.find((e) => e.primary && e.verified) || emails.find((e) => e.verified);
-      email = best?.email || `${ghUser.login || 'user'}@users.noreply.github.com`;
-    }
+    // Only an address GitHub marks as verified may be matched to an existing account.
+    const emailsRes = await fetch('https://api.github.com/user/emails', { headers });
+    const emails = emailsRes.ok
+      ? ((await emailsRes.json()) as Array<{ email: string; primary: boolean; verified: boolean }>)
+      : [];
+    const verified = Array.isArray(emails) ? emails.filter((e) => e.verified) : [];
+    const best = verified.find((e) => e.primary) || verified[0];
+    const email = best?.email || `${ghUser.id || ghUser.login || 'user'}@users.noreply.github.com`;
+    const displayName = ghUser.name || ghUser.login || 'GitHub Creator';
 
-    const user = await upsertGithubUser({
-      githubId: String(ghUser.id || ghUser.login),
-      email,
-      name: ghUser.name || ghUser.login || 'GitHub Creator',
-      avatarUrl: ghUser.avatar_url,
-    });
+    // With the managed backend, GitHub and email sign-in share one account. Without it (local
+    // development) the app keeps its own account list.
+    const user = isAmplifyAuthEnabled()
+      ? await upsertGithubUserInBackend({ email, name: displayName, avatarUrl: ghUser.avatar_url })
+      : await upsertGithubUser({
+          githubId: String(ghUser.id || ghUser.login),
+          email,
+          name: displayName,
+          avatarUrl: ghUser.avatar_url,
+        });
 
     const sessionToken = signSessionToken(user);
     const res = NextResponse.redirect(new URL('/dashboard', origin));
     res.cookies.set('snow_gh_state', '', { path: '/', maxAge: 0 });
     res.cookies.set(SESSION_COOKIE_NAME, sessionToken, SESSION_COOKIE_OPTIONS);
     return res;
-  } catch {
+  } catch (err) {
+    console.error('GitHub sign-in failed:', err instanceof Error ? err.message : err);
     return NextResponse.redirect(new URL('/login?error=github_oauth_failed', origin));
   }
 }

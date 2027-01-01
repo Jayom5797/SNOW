@@ -3,13 +3,16 @@ import path from 'node:path';
 import {
   DeleteObjectCommand,
   GetObjectCommand,
+  HeadObjectCommand,
   ListObjectsV2Command,
   PutObjectCommand,
   S3Client,
 } from '@aws-sdk/client-s3';
+import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import { ensureDir, getEnv } from './env';
 
 let cachedClient: S3Client | null = null;
+let cachedPresignClient: S3Client | null = null;
 
 export function getS3BucketName(): string {
   return process.env.BUCKET_NAME?.trim() || process.env.SNOW_S3_BUCKET?.trim() || '';
@@ -46,6 +49,98 @@ function getS3Client(): S3Client {
     });
   }
   return cachedClient;
+}
+
+/**
+ * Signs PUT links without the SDK's default checksum: a checksum signed into the link would be
+ * of an empty body, so S3 would reject the browser's real file.
+ */
+function getPresignClient(): S3Client {
+  if (!cachedPresignClient) {
+    cachedPresignClient = new S3Client({
+      region: getS3Region(),
+      requestChecksumCalculation: 'WHEN_REQUIRED',
+    });
+  }
+  return cachedPresignClient;
+}
+
+/** A short-lived link the browser can PUT one file to, so uploads skip the app's request-size limit. */
+export async function presignPutUrl(
+  key: string,
+  contentType: string,
+  expiresInSeconds = 600
+): Promise<string> {
+  if (!isS3Enabled()) throw new Error('Direct uploads need S3 storage.');
+  return getSignedUrl(
+    getPresignClient(),
+    new PutObjectCommand({
+      Bucket: getS3BucketName(),
+      Key: fullS3Key(key),
+      ContentType: contentType,
+    }),
+    { expiresIn: expiresInSeconds }
+  );
+}
+
+function isMissing(err: unknown): boolean {
+  const name = (err as { name?: string })?.name;
+  const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+  return name === 'NoSuchKey' || name === 'NotFound' || status === 404;
+}
+
+/** Size in bytes of a stored object, or null when it does not exist. */
+export async function getObjectSize(key: string): Promise<number | null> {
+  if (isS3Enabled()) {
+    try {
+      const resp = await getS3Client().send(
+        new HeadObjectCommand({ Bucket: getS3BucketName(), Key: fullS3Key(key) })
+      );
+      return resp.ContentLength ?? null;
+    } catch (err) {
+      if (isMissing(err)) return null;
+      throw err;
+    }
+  }
+  const full = localPathForKey(key);
+  return fs.existsSync(full) ? fs.statSync(full).size : null;
+}
+
+/** The first `maxBytes` of a stored object, or null when it does not exist. */
+export async function getObjectStart(key: string, maxBytes: number): Promise<Buffer | null> {
+  if (isS3Enabled()) {
+    try {
+      const resp = await getS3Client().send(
+        new GetObjectCommand({
+          Bucket: getS3BucketName(),
+          Key: fullS3Key(key),
+          Range: `bytes=0-${Math.max(0, maxBytes - 1)}`,
+        })
+      );
+      if (!resp.Body) return null;
+      return Buffer.from(await resp.Body.transformToByteArray());
+    } catch (err) {
+      if (isMissing(err)) return null;
+      throw err;
+    }
+  }
+  const buf = await getObjectBuffer(key);
+  return buf ? buf.subarray(0, maxBytes) : null;
+}
+
+/**
+ * Bytes of an uploaded resource. Reads from storage (S3 on deployments), never from the
+ * server's temp folder, which differs between instances.
+ */
+export async function readUploadBytes(storedPath: string): Promise<Buffer | null> {
+  const file = storedPath.split(/[\\/]/).pop() || '';
+  if (!file) return null;
+  try {
+    return await getObjectBuffer(`uploads/${file}`);
+  } catch (err) {
+    console.error('Upload read failed:', err instanceof Error ? err.message : err);
+    return null;
+  }
 }
 
 function localPathForKey(key: string): string {

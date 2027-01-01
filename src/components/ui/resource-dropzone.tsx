@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { FileCode2, FileImage, FileText, Upload, X } from 'lucide-react';
 import type { ResourceItem } from '@/lib/schemas';
+import { uploadFiles } from '@/lib/upload-client';
 import { formatBytes } from '@/lib/utils';
 
 export function ResourceDropzone({
@@ -26,12 +27,7 @@ export function ResourceDropzone({
     setUploading(true);
     setError(null);
     try {
-      const form = new FormData();
-      Array.from(fileList).forEach((file) => form.append('files', file));
-      const res = await fetch('/api/upload', { method: 'POST', body: form });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || 'Upload failed.');
-      onUploaded(data.resources as ResourceItem[]);
+      onUploaded(await uploadFiles(Array.from(fileList)));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Upload failed.');
     } finally {
