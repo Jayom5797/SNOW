@@ -1,0 +1,276 @@
+#!/usr/bin/env node
+// Film engine infrastructure. Uses only Node built-ins and the AWS CLI (no npm install, no Docker).
+//
+//   node scripts/film-infra.mjs secrets [--rotate-token]   store Kiro keys (from .env) and the worker token in SSM
+//   node scripts/film-infra.mjs deploy                     create or update the stack
+//   node scripts/film-infra.mjs build                      build and push the worker image in CodeBuild
+//   node scripts/film-infra.mjs link-amplify <admin-email> set the Amplify variables for snow-v2 production
+//   node scripts/film-infra.mjs probe [--credits N]        run the Kiro probe on a worker and print the result
+//   node scripts/film-infra.mjs status                     stack, tasks, everything tagged project=snow-v2,component=film-engine
+//   node scripts/film-infra.mjs destroy --yes              delete everything this script created
+//
+// Every resource is tagged project=snow-v2, component=film-engine. Nothing here prints a key or token.
+import { spawnSync } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ACCOUNT = '700640308663';
+const REGION = 'us-east-1';
+const STACK = 'snow-film-engine';
+const AMPLIFY_APP = 'snow-v2';
+const DATA_BUCKET = 'snow-v2-data-700640308663';
+const DATA_PREFIX = 'production/';
+const PARAM_KEYS = '/snow-film/kiro-keys';
+const PARAM_TOKEN = '/snow-film/worker-token';
+const TAGS = { project: 'snow-v2', component: 'film-engine' };
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+
+const [cmd, ...rest] = process.argv.slice(2);
+const flag = (name) => rest.includes(`--${name}`);
+const flagValue = (name) => {
+  const i = rest.indexOf(`--${name}`);
+  return i >= 0 ? rest[i + 1] : undefined;
+};
+
+function aws(args, { json = true, input, allowFail = false, region = true } = {}) {
+  const full = [...args, ...(region ? ['--region', REGION] : []), ...(json ? ['--output', 'json'] : [])];
+  const r = spawnSync('aws', full, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024, env: { ...process.env, AWS_PAGER: '' } });
+  if (r.status !== 0) {
+    if (allowFail) return null;
+    throw new Error(`aws ${args.slice(0, 2).join(' ')} failed: ${(r.stderr || r.stdout || '').trim().slice(0, 600)}`);
+  }
+  if (!json) return r.stdout;
+  return r.stdout.trim() ? JSON.parse(r.stdout) : {};
+}
+
+function guardAccount() {
+  const r = spawnSync('aws', ['sts', 'get-caller-identity', '--query', 'Account', '--output', 'text'], { encoding: 'utf8' });
+  const account = (r.stdout || '').trim();
+  if (account !== ACCOUNT) {
+    console.error(`Refusing to run: AWS account is "${account || 'unknown'}", expected ${ACCOUNT}.`);
+    process.exit(2);
+  }
+}
+
+const outputs = () => {
+  const stack = aws(['cloudformation', 'describe-stacks', '--stack-name', STACK], { allowFail: true });
+  const list = stack?.Stacks?.[0]?.Outputs ?? [];
+  return Object.fromEntries(list.map((o) => [o.OutputKey, o.OutputValue]));
+};
+
+function ssmExists(name) {
+  const r = aws(['ssm', 'describe-parameters', '--parameter-filters', `Key=Name,Values=${name}`], { allowFail: true });
+  return Boolean(r?.Parameters?.length);
+}
+
+function putSecret(name, value) {
+  const dir = mkdtempSync(path.join(os.tmpdir(), 'film-secret-'));
+  const file = path.join(dir, 'v');
+  try {
+    writeFileSync(file, value, { mode: 0o600 });
+    const exists = ssmExists(name);
+    aws(['ssm', 'put-parameter', '--name', name, '--type', 'SecureString', '--value', `file://${file}`, ...(exists ? ['--overwrite'] : ['--tags', ...Object.entries(TAGS).map(([k, v]) => `Key=${k},Value=${v}`)])], { json: false });
+    if (exists) aws(['ssm', 'add-tags-to-resource', '--resource-type', 'Parameter', '--resource-id', name, '--tags', ...Object.entries(TAGS).map(([k, v]) => `Key=${k},Value=${v}`)], { json: false });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+function getSecret(name) {
+  const r = aws(['ssm', 'get-parameter', '--name', name, '--with-decryption'], { allowFail: true });
+  return r?.Parameter?.Value ?? null;
+}
+
+function readEnvKeys() {
+  const file = path.join(ROOT, '.env');
+  if (!existsSync(file)) throw new Error('.env not found');
+  const found = [];
+  for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
+    const m = /^\s*(?:export\s+)?(KIRO_API_KEY\d*)\s*=(.*)$/.exec(line);
+    if (!m) continue;
+    const value = m[2].trim().replace(/^["']|["']$/g, '');
+    if (value) found.push([m[1], value]);
+  }
+  found.sort((a, b) => Number(a[0].slice(13) || 0) - Number(b[0].slice(13) || 0));
+  return found.map(([, v]) => v);
+}
+
+function failureEvents() {
+  const r = aws(['cloudformation', 'describe-stack-events', '--stack-name', STACK], { allowFail: true });
+  return (r?.StackEvents ?? [])
+    .filter((e) => /FAILED/.test(e.ResourceStatus ?? '') && e.ResourceStatusReason)
+    .slice(0, 6)
+    .map((e) => `  ${e.LogicalResourceId}: ${e.ResourceStatusReason}`);
+}
+
+function sleep(ms) {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+async function main() {
+  guardAccount();
+
+  if (cmd === 'secrets') {
+    const keys = readEnvKeys();
+    if (!keys.length) throw new Error('No KIRO_API_KEY in .env');
+    putSecret(PARAM_KEYS, keys.join(','));
+    if (flag('rotate-token') || !ssmExists(PARAM_TOKEN)) putSecret(PARAM_TOKEN, randomBytes(32).toString('base64url'));
+    console.log(`stored ${keys.length} Kiro key(s) in ${PARAM_KEYS} and the worker token in ${PARAM_TOKEN} (values not shown)`);
+    return;
+  }
+
+  if (cmd === 'deploy') {
+    const vpc = aws(['ec2', 'describe-vpcs', '--filters', 'Name=isDefault,Values=true']).Vpcs?.[0]?.VpcId;
+    if (!vpc) throw new Error('No default VPC.');
+    const subnets = aws(['ec2', 'describe-subnets', '--filters', `Name=vpc-id,Values=${vpc}`, 'Name=default-for-az,Values=true']).Subnets.filter((s) => s.MapPublicIpOnLaunch).map((s) => s.SubnetId);
+    if (!subnets.length) throw new Error('No public subnets in the default VPC.');
+    console.log(`default VPC ${vpc}, ${subnets.length} public subnets`);
+    const r = spawnSync('aws', ['cloudformation', 'deploy', '--region', REGION, '--stack-name', STACK, '--template-file', path.join(ROOT, 'film-infra', 'template.yaml'), '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--parameter-overrides', `VpcId=${vpc}`, `SubnetIds=${subnets.join(',')}`, '--tags', ...Object.entries(TAGS).map(([k, v]) => `${k}=${v}`)], { encoding: 'utf8', env: { ...process.env, AWS_PAGER: '' } });
+    console.log((r.stdout || '').trim());
+    if (r.status !== 0) {
+      console.error((r.stderr || '').trim().slice(0, 1200));
+      const events = failureEvents();
+      if (events.length) console.error(`failed resources:\n${events.join('\n')}`);
+      process.exit(1);
+    }
+    const o = outputs();
+    console.log(`stack ready. Dispatch URL: ${o.DispatchUrl}\nRepository: ${o.RepositoryUri}`);
+    return;
+  }
+
+  if (cmd === 'build') {
+    const o = outputs();
+    if (!o.SourceBucket) throw new Error('Deploy the stack first.');
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'film-build-'));
+    const zip = path.join(dir, 'worker.zip');
+    const t = spawnSync('tar', ['-a', '-c', '-f', zip, '-C', path.join(ROOT, 'film-infra', 'worker'), 'Dockerfile', 'worker.mjs', 'probe.mjs'], { encoding: 'utf8' });
+    if (t.status !== 0) throw new Error(`zip failed: ${t.stderr}`);
+    aws(['s3', 'cp', zip, `s3://${o.SourceBucket}/worker.zip`, '--only-show-errors'], { json: false });
+    rmSync(dir, { recursive: true, force: true });
+    const started = aws(['codebuild', 'start-build', '--project-name', o.BuildProject]).build.id;
+    console.log(`build ${started} started`);
+    let last = '';
+    for (let i = 0; i < 150; i++) {
+      await sleep(10_000);
+      const b = aws(['codebuild', 'batch-get-builds', '--ids', started]).builds[0];
+      const phase = `${b.currentPhase} (${b.buildStatus})`;
+      if (phase !== last) console.log(`  ${phase}`);
+      last = phase;
+      if (['SUCCEEDED', 'FAILED', 'FAULT', 'STOPPED', 'TIMED_OUT'].includes(b.buildStatus)) {
+        if (b.buildStatus !== 'SUCCEEDED') {
+          const ev = aws(['logs', 'get-log-events', '--log-group-name', b.logs.groupName, '--log-stream-name', b.logs.streamName, '--limit', '40', '--start-from-head', 'false'], { allowFail: true });
+          console.error((ev?.events ?? []).map((e) => e.message.trimEnd()).join('\n'));
+          process.exit(1);
+        }
+        console.log('image pushed');
+        return;
+      }
+    }
+    throw new Error('build is taking too long');
+  }
+
+  if (cmd === 'link-amplify') {
+    const email = rest[0];
+    if (!email || !email.includes('@')) throw new Error('Usage: link-amplify <admin-email>');
+    const o = outputs();
+    if (!o.DispatchUrl) throw new Error('Deploy the stack first.');
+    const token = getSecret(PARAM_TOKEN);
+    if (!token) throw new Error('Run secrets first.');
+    const env = { ...process.env, AWS_PAGER: '', CI: 'true' };
+    const set = (args, input) => {
+      const r = spawnSync('aws', ['amplifygen3', 'var', 'set', ...args, '--app', AMPLIFY_APP, '-e', 'production'], { encoding: 'utf8', input, env });
+      if (r.status !== 0) throw new Error(`var set ${args[0]} failed: ${(r.stderr || r.stdout).slice(0, 300)}`);
+    };
+    set(['FILM_WORKER_TOKEN', '--secret'], `${token}\n`);
+    set(['FILM_DISPATCH_URL', o.DispatchUrl]);
+    set(['FILM_ADMIN_EMAILS', email.toLowerCase()]);
+    console.log('set FILM_WORKER_TOKEN (secret), FILM_DISPATCH_URL, FILM_ADMIN_EMAILS on snow-v2 production. Push to jayom to deploy them.');
+    return;
+  }
+
+  if (cmd === 'probe') {
+    const o = outputs();
+    const token = getSecret(PARAM_TOKEN);
+    if (!o.DispatchUrl || !token) throw new Error('Deploy the stack and store secrets first.');
+    const id = `probe-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+    const key = `${DATA_PREFIX}films/${id}/job.json`;
+    const now = new Date().toISOString();
+    const job = { id, kind: 'probe', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { maxCredits: Number(flagValue('credits') ?? 3), burst: 5 }, events: [], usage: [] };
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'film-probe-'));
+    const file = path.join(dir, 'job.json');
+    writeFileSync(file, JSON.stringify(job));
+    aws(['s3', 'cp', file, `s3://${DATA_BUCKET}/${key}`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
+    const res = await fetch(o.DispatchUrl, { method: 'POST', headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-cli/1' }, body: JSON.stringify({ jobId: id, callbackBase: 'https://snow-v2.amplify.app' }) });
+    const body = await res.text();
+    console.log(`dispatch answered ${res.status}: ${body.slice(0, 300)}`);
+    if (!res.ok) process.exit(1);
+    let shown = 0;
+    for (let i = 0; i < 90; i++) {
+      await sleep(10_000);
+      aws(['s3', 'cp', `s3://${DATA_BUCKET}/${key}`, file, '--only-show-errors'], { json: false, allowFail: true });
+      const cur = JSON.parse(readFileSync(file, 'utf8'));
+      for (const e of cur.events.slice(shown)) console.log(`  ${e.at.slice(11, 19)} ${e.message}`);
+      shown = cur.events.length;
+      if (cur.status === 'completed' || cur.status === 'failed') {
+        console.log(`status: ${cur.status}${cur.error ? `, error: ${cur.error}` : ''}`);
+        writeFileSync(path.join(ROOT, 'docs', `film-probe-${id}.json`), JSON.stringify(cur, null, 2));
+        console.log(`full result saved to docs/film-probe-${id}.json`);
+        rmSync(dir, { recursive: true, force: true });
+        return;
+      }
+    }
+    throw new Error('probe did not finish in 15 minutes');
+  }
+
+  if (cmd === 'status') {
+    const stack = aws(['cloudformation', 'describe-stacks', '--stack-name', STACK], { allowFail: true });
+    console.log(`stack: ${stack?.Stacks?.[0]?.StackStatus ?? 'not deployed'}`);
+    const o = outputs();
+    if (o.ClusterName) {
+      const tasks = aws(['ecs', 'list-tasks', '--cluster', o.ClusterName], { allowFail: true })?.taskArns ?? [];
+      console.log(`tasks running: ${tasks.length}`);
+      const img = aws(['ecr', 'describe-images', '--repository-name', 'snow-film-worker'], { allowFail: true });
+      console.log(`images in repository: ${img?.imageDetails?.length ?? 0}`);
+    }
+    const tagged = aws(['resourcegroupstaggingapi', 'get-resources', '--tag-filters', 'Key=project,Values=snow-v2', 'Key=component,Values=film-engine'], { allowFail: true })?.ResourceTagMappingList ?? [];
+    console.log(`resources tagged project=snow-v2,component=film-engine (${tagged.length}):`);
+    for (const r of tagged) console.log(`  ${r.ResourceARN}`);
+    return;
+  }
+
+  if (cmd === 'destroy') {
+    if (!flag('yes')) {
+      console.error('This deletes the film engine worker resources and its secrets. Add --yes.');
+      process.exit(2);
+    }
+    const o = outputs();
+    if (o.ClusterName) {
+      for (const arn of aws(['ecs', 'list-tasks', '--cluster', o.ClusterName], { allowFail: true })?.taskArns ?? []) aws(['ecs', 'stop-task', '--cluster', o.ClusterName, '--task', arn], { allowFail: true });
+    }
+    const imgs = aws(['ecr', 'list-images', '--repository-name', 'snow-film-worker'], { allowFail: true })?.imageIds ?? [];
+    if (imgs.length) aws(['ecr', 'batch-delete-image', '--repository-name', 'snow-film-worker', '--image-ids', ...imgs.map((i) => (i.imageDigest ? `imageDigest=${i.imageDigest}` : `imageTag=${i.imageTag}`))], { allowFail: true });
+    if (o.SourceBucket) aws(['s3', 'rm', `s3://${o.SourceBucket}`, '--recursive', '--only-show-errors'], { json: false, allowFail: true });
+    if (o.ClusterName || stackExists()) {
+      aws(['cloudformation', 'delete-stack', '--stack-name', STACK], { json: false });
+      aws(['cloudformation', 'wait', 'stack-delete-complete', '--stack-name', STACK], { json: false });
+    }
+    for (const p of [PARAM_KEYS, PARAM_TOKEN]) aws(['ssm', 'delete-parameter', '--name', p], { json: false, allowFail: true });
+    console.log('destroyed. The data bucket (films/ objects) is not touched. Run status to confirm nothing tagged remains.');
+    return;
+  }
+
+  console.error('Usage: node scripts/film-infra.mjs secrets | deploy | build | link-amplify <email> | probe | status | destroy --yes');
+  process.exit(2);
+}
+
+function stackExists() {
+  return Boolean(aws(['cloudformation', 'describe-stacks', '--stack-name', STACK], { allowFail: true })?.Stacks?.length);
+}
+
+main().catch((err) => {
+  console.error(err instanceof Error ? err.message : err);
+  process.exit(1);
+});

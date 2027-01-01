@@ -1,0 +1,411 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Snow film engine worker. Tags project=snow-v2, component=film-engine.
+  Remove everything with: node scripts/film-infra.mjs destroy --yes
+
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  SubnetIds:
+    Type: List<AWS::EC2::Subnet::Id>
+    Description: Public subnets of the default VPC (tasks get a public IP, so no NAT gateway).
+  CallbackHost:
+    Type: String
+    Default: snow-v2.amplify.app
+    Description: The only host the worker may call back to.
+  WorkerCpu:
+    Type: String
+    Default: '1024'
+  WorkerMemory:
+    Type: String
+    Default: '2048'
+  MaxTaskMinutes:
+    Type: Number
+    Default: 30
+    Description: The watchdog stops any task older than this.
+  MaxRunningTasks:
+    Type: Number
+    Default: 3
+
+Resources:
+  SourceBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      LifecycleConfiguration:
+        Rules:
+          - Id: expire-sources
+            Status: Enabled
+            ExpirationInDays: 7
+
+  SourceBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref SourceBucket
+      PolicyDocument:
+        Statement:
+          - Sid: DenyInsecureTransport
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt SourceBucket.Arn
+              - !Sub '${SourceBucket.Arn}/*'
+            Condition:
+              Bool:
+                'aws:SecureTransport': 'false'
+
+  Repository:
+    Type: AWS::ECR::Repository
+    Properties:
+      RepositoryName: snow-film-worker
+      ImageScanningConfiguration:
+        ScanOnPush: true
+      LifecyclePolicy:
+        LifecyclePolicyText: >-
+          {"rules":[{"rulePriority":1,"description":"keep the last 3","selection":{"tagStatus":"any","countType":"imageCountMoreThan","countNumber":3},"action":{"type":"expire"}}]}
+
+  Cluster:
+    Type: AWS::ECS::Cluster
+    Properties:
+      ClusterName: snow-film
+
+  TaskLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /ecs/snow-film-worker
+      RetentionInDays: 14
+
+  SecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: snow film worker, no inbound, outbound open
+      VpcId: !Ref VpcId
+
+  # The task has no task role: nothing inside the container can call AWS.
+  # Only this execution role (used by ECS, not by the container) reads the secrets.
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - arn:aws:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+      Policies:
+        - PolicyName: read-film-secrets
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: ssm:GetParameters
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/snow-film/*'
+
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: snow-film-worker
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      Cpu: !Ref WorkerCpu
+      Memory: !Ref WorkerMemory
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ContainerDefinitions:
+        - Name: worker
+          Image: !Sub '${Repository.RepositoryUri}:latest'
+          Essential: true
+          Secrets:
+            - Name: KIRO_API_KEYS
+              ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/snow-film/kiro-keys'
+            - Name: WORKER_TOKEN
+              ValueFrom: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/snow-film/worker-token'
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TaskLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: worker
+
+  DispatchLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/snow-film-dispatch
+      RetentionInDays: 14
+
+  DispatchRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: dispatch
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: ecs:RunTask
+                Resource: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task-definition/snow-film-worker:*'
+                Condition:
+                  ArnEquals:
+                    'ecs:cluster': !GetAtt Cluster.Arn
+              - Effect: Allow
+                Action: ecs:TagResource
+                Resource: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/snow-film/*'
+              - Effect: Allow
+                Action: ecs:ListTasks
+                Resource: '*'
+              - Effect: Allow
+                Action: iam:PassRole
+                Resource: !GetAtt ExecutionRole.Arn
+                Condition:
+                  StringEquals:
+                    'iam:PassedToService': ecs-tasks.amazonaws.com
+              - Effect: Allow
+                Action: ssm:GetParameter
+                Resource: !Sub 'arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter/snow-film/worker-token'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt DispatchLogGroup.Arn
+
+  DispatchFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: DispatchLogGroup
+    Properties:
+      FunctionName: snow-film-dispatch
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Timeout: 20
+      MemorySize: 256
+      Role: !GetAtt DispatchRole.Arn
+      Environment:
+        Variables:
+          CLUSTER: !Ref Cluster
+          TASK_DEF: snow-film-worker
+          SUBNETS: !Join [',', !Ref SubnetIds]
+          SECURITY_GROUP: !Ref SecurityGroup
+          CALLBACK_HOST: !Ref CallbackHost
+          MAX_RUNNING: !Ref MaxRunningTasks
+          TOKEN_PARAM: /snow-film/worker-token
+      Code:
+        ZipFile: |
+          const { ECSClient, RunTaskCommand, ListTasksCommand } = require('@aws-sdk/client-ecs');
+          const { SSMClient, GetParameterCommand } = require('@aws-sdk/client-ssm');
+          const { timingSafeEqual } = require('node:crypto');
+          const ecs = new ECSClient({}), ssm = new SSMClient({});
+          let token;
+          const E = process.env;
+          const reply = (statusCode, body) => ({ statusCode, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+          exports.handler = async (event) => {
+            token ??= (await ssm.send(new GetParameterCommand({ Name: E.TOKEN_PARAM, WithDecryption: true }))).Parameter.Value;
+            const given = Buffer.from(String(event.headers?.['x-film-token'] ?? ''));
+            const want = Buffer.from(token);
+            if (given.length !== want.length || !timingSafeEqual(given, want)) return reply(401, { error: 'unauthorized' });
+            let b; try { b = JSON.parse(event.body ?? '{}'); } catch { return reply(400, { error: 'bad json' }); }
+            if (!/^[A-Za-z0-9_-]{6,64}$/.test(b.jobId ?? '')) return reply(400, { error: 'bad jobId' });
+            let base; try { base = new URL(b.callbackBase); } catch { return reply(400, { error: 'bad callbackBase' }); }
+            if (base.protocol !== 'https:' || base.host !== E.CALLBACK_HOST) return reply(400, { error: 'callback host not allowed' });
+            const running = await ecs.send(new ListTasksCommand({ cluster: E.CLUSTER, desiredStatus: 'RUNNING' }));
+            if (running.taskArns.length >= Number(E.MAX_RUNNING)) return reply(429, { error: 'too many films running' });
+            const out = await ecs.send(new RunTaskCommand({
+              cluster: E.CLUSTER, taskDefinition: E.TASK_DEF, launchType: 'FARGATE', count: 1,
+              networkConfiguration: { awsvpcConfiguration: { subnets: E.SUBNETS.split(','), securityGroups: [E.SECURITY_GROUP], assignPublicIp: 'ENABLED' } },
+              overrides: { containerOverrides: [{ name: 'worker', environment: [{ name: 'JOB_ID', value: b.jobId }, { name: 'CALLBACK_BASE', value: base.origin }] }] },
+              tags: [{ key: 'project', value: 'snow-v2' }, { key: 'component', value: 'film-engine' }, { key: 'job', value: b.jobId }],
+            }));
+            if (!out.tasks?.length) return reply(503, { error: 'no task started', failures: out.failures });
+            return reply(200, { taskArn: out.tasks[0].taskArn });
+          };
+
+  DispatchUrl:
+    Type: AWS::Lambda::Url
+    Properties:
+      TargetFunctionArn: !GetAtt DispatchFunction.Arn
+      AuthType: NONE
+
+  DispatchUrlPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref DispatchFunction
+      Action: lambda:InvokeFunctionUrl
+      Principal: '*'
+      FunctionUrlAuthType: NONE
+
+  DispatchInvokePermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref DispatchFunction
+      Action: lambda:InvokeFunction
+      Principal: '*'
+      InvokedViaFunctionUrl: true
+
+  WatchdogLogGroup:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      LogGroupName: /aws/lambda/snow-film-watchdog
+      RetentionInDays: 14
+
+  WatchdogRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: lambda.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: watchdog
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: [ecs:ListTasks, ecs:DescribeTasks]
+                Resource: '*'
+              - Effect: Allow
+                Action: ecs:StopTask
+                Resource: !Sub 'arn:aws:ecs:${AWS::Region}:${AWS::AccountId}:task/snow-film/*'
+              - Effect: Allow
+                Action: [logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !GetAtt WatchdogLogGroup.Arn
+
+  WatchdogFunction:
+    Type: AWS::Lambda::Function
+    DependsOn: WatchdogLogGroup
+    Properties:
+      FunctionName: snow-film-watchdog
+      Runtime: nodejs22.x
+      Handler: index.handler
+      Timeout: 30
+      MemorySize: 128
+      Role: !GetAtt WatchdogRole.Arn
+      Environment:
+        Variables:
+          CLUSTER: !Ref Cluster
+          MAX_MINUTES: !Ref MaxTaskMinutes
+      Code:
+        ZipFile: |
+          const { ECSClient, ListTasksCommand, DescribeTasksCommand, StopTaskCommand } = require('@aws-sdk/client-ecs');
+          const ecs = new ECSClient({});
+          exports.handler = async () => {
+            const { CLUSTER, MAX_MINUTES } = process.env;
+            const { taskArns } = await ecs.send(new ListTasksCommand({ cluster: CLUSTER }));
+            if (!taskArns.length) return { stopped: 0 };
+            const { tasks } = await ecs.send(new DescribeTasksCommand({ cluster: CLUSTER, tasks: taskArns }));
+            const limit = Date.now() - Number(MAX_MINUTES) * 60000;
+            let stopped = 0;
+            for (const t of tasks) {
+              const since = t.startedAt ?? t.createdAt;
+              if (since && since.getTime() < limit) {
+                await ecs.send(new StopTaskCommand({ cluster: CLUSTER, task: t.taskArn, reason: 'watchdog: older than limit' }));
+                stopped++;
+              }
+            }
+            return { stopped };
+          };
+
+  WatchdogRule:
+    Type: AWS::Events::Rule
+    Properties:
+      ScheduleExpression: rate(5 minutes)
+      State: ENABLED
+      Targets:
+        - Id: watchdog
+          Arn: !GetAtt WatchdogFunction.Arn
+
+  WatchdogPermission:
+    Type: AWS::Lambda::Permission
+    Properties:
+      FunctionName: !Ref WatchdogFunction
+      Action: lambda:InvokeFunction
+      Principal: events.amazonaws.com
+      SourceArn: !GetAtt WatchdogRule.Arn
+
+  BuildRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: codebuild.amazonaws.com
+            Action: sts:AssumeRole
+      Policies:
+        - PolicyName: build
+          PolicyDocument:
+            Statement:
+              - Effect: Allow
+                Action: ecr:GetAuthorizationToken
+                Resource: '*'
+              - Effect: Allow
+                Action:
+                  - ecr:BatchCheckLayerAvailability
+                  - ecr:InitiateLayerUpload
+                  - ecr:UploadLayerPart
+                  - ecr:CompleteLayerUpload
+                  - ecr:PutImage
+                  - ecr:BatchGetImage
+                  - ecr:GetDownloadUrlForLayer
+                Resource: !GetAtt Repository.Arn
+              - Effect: Allow
+                Action: s3:GetObject
+                Resource: !Sub '${SourceBucket.Arn}/*'
+              - Effect: Allow
+                Action: [logs:CreateLogGroup, logs:CreateLogStream, logs:PutLogEvents]
+                Resource: !Sub 'arn:aws:logs:${AWS::Region}:${AWS::AccountId}:log-group:/aws/codebuild/snow-film-worker*'
+
+  BuildProject:
+    Type: AWS::CodeBuild::Project
+    Properties:
+      Name: snow-film-worker
+      ServiceRole: !GetAtt BuildRole.Arn
+      Artifacts:
+        Type: NO_ARTIFACTS
+      Source:
+        Type: S3
+        Location: !Sub '${SourceBucket}/worker.zip'
+        BuildSpec: |
+          version: 0.2
+          phases:
+            pre_build:
+              commands:
+                - aws ecr get-login-password --region $AWS_DEFAULT_REGION | docker login --username AWS --password-stdin $(echo $REPO_URI | cut -d/ -f1)
+            build:
+              commands:
+                - docker build -t $REPO_URI:latest .
+            post_build:
+              commands:
+                - docker push $REPO_URI:latest
+      Environment:
+        Type: LINUX_CONTAINER
+        ComputeType: BUILD_GENERAL1_SMALL
+        Image: aws/codebuild/amazonlinux-x86_64-standard:5.0
+        PrivilegedMode: true
+        EnvironmentVariables:
+          - Name: REPO_URI
+            Value: !GetAtt Repository.RepositoryUri
+      TimeoutInMinutes: 30
+
+Outputs:
+  DispatchUrl:
+    Value: !GetAtt DispatchUrl.FunctionUrl
+  ClusterName:
+    Value: !Ref Cluster
+  RepositoryUri:
+    Value: !GetAtt Repository.RepositoryUri
+  SourceBucket:
+    Value: !Ref SourceBucket
+  BuildProject:
+    Value: !Ref BuildProject
+  TaskFamily:
+    Value: snow-film-worker

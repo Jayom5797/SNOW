@@ -336,3 +336,53 @@ export async function listObjectKeys(prefix: string): Promise<string[]> {
   const entries = fs.readdirSync(baseDir);
   return entries.map((f) => path.posix.join(prefix.replace(/\/+$/, ''), f));
 }
+
+/**
+ * Reads a JSON object with its ETag, for compare-and-swap updates with putObjectJsonIfMatch.
+ * Without S3 (local development) the ETag is empty and writes are not guarded.
+ */
+export async function getObjectJsonWithEtag<T>(key: string): Promise<{ data: T; etag: string } | null> {
+  if (!isS3Enabled()) {
+    const data = await getObjectJson<T>(key);
+    return data ? { data, etag: '' } : null;
+  }
+  try {
+    const resp = await getS3Client().send(
+      new GetObjectCommand({ Bucket: getS3BucketName(), Key: fullS3Key(key) })
+    );
+    if (!resp.Body) return null;
+    const text = Buffer.from(await resp.Body.transformToByteArray()).toString('utf8').replace(/^\uFEFF/, '');
+    return { data: JSON.parse(text) as T, etag: resp.ETag ?? '' };
+  } catch (err) {
+    if (isMissing(err)) return null;
+    throw err;
+  }
+}
+
+/**
+ * Writes JSON only if the object is still the version that was read (etag), or only if it does
+ * not exist yet (etag null). Returns false when another writer got there first.
+ */
+export async function putObjectJsonIfMatch(key: string, data: unknown, etag: string | null): Promise<boolean> {
+  if (!isS3Enabled()) {
+    await putObjectJson(key, data);
+    return true;
+  }
+  try {
+    await getS3Client().send(
+      new PutObjectCommand({
+        Bucket: getS3BucketName(),
+        Key: fullS3Key(key),
+        Body: Buffer.from(JSON.stringify(data, null, 2), 'utf8'),
+        ContentType: 'application/json; charset=utf-8',
+        ...(etag ? { IfMatch: etag } : { IfNoneMatch: '*' }),
+      })
+    );
+    return true;
+  } catch (err) {
+    const name = (err as { name?: string })?.name;
+    const status = (err as { $metadata?: { httpStatusCode?: number } })?.$metadata?.httpStatusCode;
+    if (status === 412 || status === 409 || name === 'PreconditionFailed' || name === 'ConditionalRequestConflict') return false;
+    throw err;
+  }
+}

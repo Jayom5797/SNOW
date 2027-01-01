@@ -1,0 +1,63 @@
+import crypto from 'node:crypto';
+import type { NextRequest } from 'next/server';
+import type { PublicUser } from '../auth';
+
+/** True when the request carries the worker token (a long random secret shared with the worker). */
+export function workerTokenOk(req: NextRequest): boolean {
+  const want = process.env.FILM_WORKER_TOKEN?.trim();
+  const given = req.headers.get('x-film-token') ?? '';
+  if (!want || !given) return false;
+  const a = Buffer.from(given);
+  const b = Buffer.from(want);
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
+}
+
+/** Film admins are listed by email in FILM_ADMIN_EMAILS (comma separated). */
+export function isFilmAdmin(user: PublicUser | null): boolean {
+  if (!user?.email) return false;
+  const admins = (process.env.FILM_ADMIN_EMAILS ?? '')
+    .split(',')
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
+  return admins.includes(user.email.toLowerCase());
+}
+
+/** Removes anything shaped like a Kiro key from text that came from the worker. */
+export function redactKeys<T>(value: T): T {
+  const walk = (v: unknown): unknown => {
+    if (typeof v === 'string') return v.replace(/ksk_[A-Za-z0-9_-]{8,}/g, '[redacted-key]');
+    if (Array.isArray(v)) return v.map(walk);
+    if (v && typeof v === 'object') {
+      return Object.fromEntries(Object.entries(v as Record<string, unknown>).map(([k, x]) => [k, walk(x)]));
+    }
+    return v;
+  };
+  return walk(value) as T;
+}
+
+/** Starts a worker task for a job through the dispatcher Lambda. Returns the task ARN. */
+export async function dispatchFilmJob(jobId: string): Promise<string> {
+  const url = process.env.FILM_DISPATCH_URL?.trim();
+  const token = process.env.FILM_WORKER_TOKEN?.trim();
+  const base = process.env.APP_URL?.trim().replace(/\/+$/, '');
+  if (!url || !token) throw new Error('The film worker is not configured.');
+  if (!base) throw new Error('APP_URL is not set, so the worker cannot call back.');
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-film-token': token, 'user-agent': 'snow-film-app/1' },
+    body: JSON.stringify({ jobId, callbackBase: base }),
+    signal: AbortSignal.timeout(25_000),
+  });
+  const text = await res.text();
+  let body: { taskArn?: string; error?: string } = {};
+  try {
+    body = JSON.parse(text) as { taskArn?: string; error?: string };
+  } catch {
+    // not JSON; fall through to the status check
+  }
+  if (!res.ok) {
+    throw new Error(body.error ? `The worker could not start (${res.status}): ${body.error}` : `The worker could not start (${res.status}).`);
+  }
+  if (!body.taskArn) throw new Error('The worker did not return a task.');
+  return body.taskArn;
+}
