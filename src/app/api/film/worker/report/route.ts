@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { checkFilmCapacity, recordCredits } from '@/lib/film/config';
 import { redactKeys, workerAuthOk } from '@/lib/film/guard';
 import { getFilmJob, totalCredits, updateFilmJob } from '@/lib/film/jobs';
+import { onMuxFinished, onRenderFinished, startRenders } from '@/lib/film/render';
 import { startKitFor } from '@/lib/film/start';
 
 export const runtime = 'nodejs';
@@ -54,9 +55,15 @@ export async function POST(req: NextRequest) {
     }
     if (report.type === 'result') {
       const text = JSON.stringify(report.result ?? null);
-      j.result = text.length > MAX_RESULT_BYTES ? { truncated: true, note: 'Result was over 200 KB.' } : report.result;
-      j.status = 'completed';
-      j.events.push({ at, message: 'Worker finished.' });
+      j.result = text.length > MAX_RESULT_BYTES ? { truncated: true, note: `Result was over ${MAX_RESULT_BYTES / 1000} KB.` } : report.result;
+      // A film job's own task only directs; the film stays running until its segments are rendered and joined.
+      if (j.kind === 'film') {
+        j.stage = 'rendering';
+        j.events.push({ at, message: 'Director finished; the timeline is written.' });
+      } else {
+        j.status = 'completed';
+        j.events.push({ at, message: 'Worker finished.' });
+      }
     }
     if (report.type === 'error') {
       j.status = 'failed';
@@ -69,6 +76,16 @@ export async function POST(req: NextRequest) {
   if (report.type === 'result' && job?.kind === 'collect' && job.input.autoKit && !job.kitJobId) {
     await startKitFor(job).catch((err) => console.error('kit start failed:', err instanceof Error ? err.message : err));
   }
+  // The film pipeline moves on from here too: director done -> segments; segment done -> join; join done -> film done.
+  const finished = report.type === 'result' || report.type === 'error';
+  const ok = report.type === 'result';
+  const step = async () => {
+    if (!finished || !job) return;
+    if (job.kind === 'film' && ok) await startRenders(job.id);
+    if (job.kind === 'render') await onRenderFinished(job.id, ok);
+    if (job.kind === 'mux') await onMuxFinished(job.id, ok);
+  };
+  await step().catch((err) => console.error('film step failed:', err instanceof Error ? err.message : err));
 
   const capacity = await checkFilmCapacity();
   const overJobLimit = job?.input.maxCredits !== undefined && totalCredits(job) >= job.input.maxCredits;

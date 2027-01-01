@@ -1,0 +1,60 @@
+{
+  "note": "Hand-written test timeline for the render path only (no director, no voice). Built from kit kit-mydhan7z-2b9bc7 and collect collect-mydf5vxf-14ee35 of ReAmplify. Texts are copied from the kit's README facts.",
+  "version": 1,
+  "durationSec": 180,
+  "fps": 30,
+  "width": 1920,
+  "height": 1080,
+  "font": "Inter, \"Helvetica Neue\", Arial, sans-serif",
+  "palette": { "bg": "#0b0a10", "surface": "#17141f", "text": "#f4f1ff", "muted": "#afaab9", "accent": "#c2a1ff", "accent2": "#efc484" },
+  "assets": {
+    "images": {
+      "home": "collect-mydf5vxf-14ee35/capture/p1-full.jpg",
+      "sample": "collect-mydf5vxf-14ee35/capture/p4-full.jpg",
+      "guide": "collect-mydf5vxf-14ee35/capture/p5-full.jpg"
+    },
+    "svgs": {
+      "mark": "kit-mydhan7z-2b9bc7/kit/data/c2.json"
+    },
+    "points": {
+      "tree": "kit-mydhan7z-2b9bc7/kit/data/c1.json",
+      "markPoints": { "fromImage": "mark", "count": 9000 }
+    }
+  },
+  "particles": [
+    { "target": "tree", "start": 0.3, "end": 11.5, "x": 0.5, "y": 0.5, "scale": 0.95, "morph": 3.2 },
+    { "target": "markPoints", "start": 160, "end": 171, "x": 0.5, "y": 0.47, "scale": 0.7, "morph": 2.6 }
+  ],
+  "events": [
+    { "id": "bg", "type": "background", "start": 0, "end": 180 },
+    { "id": "t1", "type": "title", "start": 4.5, "end": 11.5, "y": 0.86, "size": 84, "kicker": "ReAmplify", "text": "Put ideas to the test." },
+    { "id": "w1", "type": "words", "start": 12, "end": 19.5, "size": 68, "text": "An AI judge for problem statements and competition entries.", "highlight": ["judge"] },
+    { "id": "s1", "type": "screen", "start": 19.5, "end": 35, "image": "home", "scale": 1.5, "from": 0, "to": 700, "width": 0.66 },
+    { "id": "f1", "type": "fact", "start": 35, "end": 47, "value": "Unknown stays unknown", "size": 104, "text": "keeps unknown as unknown and reports a score interval, never a number invented for missing evidence", "source": "README.md, line 125" },
+    { "id": "s2", "type": "screen", "start": 47, "end": 64, "image": "sample", "scale": 1.5, "from": 0, "to": 1400, "width": 0.66 },
+    { "id": "f2", "type": "fact", "start": 64, "end": 76, "value": "Verbatim quotes only", "size": 104, "text": "checks quotes against the source so an agent cannot cite text that is not there", "source": "README.md, line 127" },
+    { "id": "d1", "type": "diagram", "start": 76, "end": 98, "title": "How it is built",
+      "nodes": [
+        { "id": "OP", "label": "Operator" },
+        { "id": "HOST", "label": "Hosting\nReact web app" },
+        { "id": "API", "label": "Hono server\nworkspace code scopes every query" },
+        { "id": "DATA", "label": "PostgreSQL\nrubrics, evidence, decisions" },
+        { "id": "ENG", "label": "Rubric engine\npackages/core" },
+        { "id": "SITE", "label": "Live-site checks\npackages/probes" },
+        { "id": "AG", "label": "Agents\npackages/agents" },
+        { "id": "BR", "label": "Amazon Bedrock\nNova models" },
+        { "id": "TAV", "label": "Tavily\nweb search" }
+      ],
+      "edges": [
+        { "from": "OP", "to": "HOST" }, { "from": "HOST", "to": "API" }, { "from": "API", "to": "DATA" }, { "from": "API", "to": "ENG" },
+        { "from": "SITE", "to": "API" }, { "from": "AG", "to": "BR" }, { "from": "AG", "to": "TAV" }
+      ]
+    },
+    { "id": "f3", "type": "fact", "start": 98, "end": 110, "value": "A person decides", "size": 104, "text": "recommends, and a named person decides, with an audit trail, appeals and overrides", "source": "README.md, line 133" },
+    { "id": "s3", "type": "screen", "start": 110, "end": 126, "image": "guide", "scale": 1.5, "from": 0, "to": 500, "width": 0.66 },
+    { "id": "f4", "type": "fact", "start": 126, "end": 138, "value": "Two modes", "size": 110, "text": "Innovator and Evaluator, one evidence model", "source": "README.md, line 143" },
+    { "id": "w2", "type": "words", "start": 138, "end": 148, "size": 64, "text": "Sources every claim with where it came from, how it was obtained, when, and a content hash.", "highlight": ["claim"] },
+    { "id": "w3", "type": "words", "start": 148, "end": 159, "size": 80, "text": "Evidence first. A person decides.", "highlight": ["evidence"] },
+    { "id": "t2", "type": "title", "start": 168, "end": 180, "y": 0.86, "size": 72, "text": "ReAmplify", "sub": "reamplify.amplify.app" }
+  ]
+}

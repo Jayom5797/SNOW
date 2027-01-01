@@ -31,7 +31,16 @@ Parameters:
     Description: The watchdog stops any task older than this.
   MaxRunningTasks:
     Type: Number
-    Default: 3
+    Default: 12
+    Description: >-
+      Tasks running at once across all films. A film renders in up to 9 segments at once.
+      At 2 vCPU per render task, 12 tasks stay under the account's 30 vCPU Fargate limit.
+  RenderCpu:
+    Type: String
+    Default: '2048'
+  RenderMemory:
+    Type: String
+    Default: '4096'
 
 Resources:
   SourceBucket:
@@ -164,6 +173,30 @@ Resources:
               awslogs-region: !Ref AWS::Region
               awslogs-stream-prefix: capture
 
+  # Render task: draws film segments and joins them. No secrets; it reads only the files of its own film.
+  RenderTaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Family: snow-film-render
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      Cpu: !Ref RenderCpu
+      Memory: !Ref RenderMemory
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      RuntimePlatform:
+        CpuArchitecture: X86_64
+        OperatingSystemFamily: LINUX
+      ContainerDefinitions:
+        - Name: worker
+          Image: !Sub '${Repository.RepositoryUri}:latest'
+          Essential: true
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref TaskLogGroup
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: render
+
   DispatchLogGroup:
     Type: AWS::Logs::LogGroup
     Properties:
@@ -223,6 +256,7 @@ Resources:
           CLUSTER: !Ref Cluster
           TASK_DEF_WORKER: snow-film-worker
           TASK_DEF_CAPTURE: snow-film-capture
+          TASK_DEF_RENDER: snow-film-render
           SUBNETS: !Join [',', !Ref SubnetIds]
           SECURITY_GROUP: !Ref SecurityGroup
           CALLBACK_HOST: !Ref CallbackHost
@@ -246,7 +280,7 @@ Resources:
             if (!/^[A-Za-z0-9_-]{6,64}$/.test(b.jobId ?? '')) return reply(400, { error: 'bad jobId' });
             let base; try { base = new URL(b.callbackBase); } catch { return reply(400, { error: 'bad callbackBase' }); }
             if (base.protocol !== 'https:' || base.host !== E.CALLBACK_HOST) return reply(400, { error: 'callback host not allowed' });
-            const def = { probe: E.TASK_DEF_WORKER, kit: E.TASK_DEF_WORKER, collect: E.TASK_DEF_CAPTURE }[b.kind];
+            const def = { probe: E.TASK_DEF_WORKER, kit: E.TASK_DEF_WORKER, film: E.TASK_DEF_WORKER, collect: E.TASK_DEF_CAPTURE, render: E.TASK_DEF_RENDER, mux: E.TASK_DEF_RENDER }[b.kind];
             if (!def) return reply(400, { error: 'bad kind' });
             const running = await ecs.send(new ListTasksCommand({ cluster: E.CLUSTER, desiredStatus: 'RUNNING' }));
             if (running.taskArns.length >= Number(E.MAX_RUNNING)) return reply(429, { error: 'too many films running' });

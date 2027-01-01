@@ -5,6 +5,7 @@
 import { runCollect } from './collect.mjs';
 import { runKit } from './kit.mjs';
 import { runProbe } from './probe.mjs';
+import { runMux, runRender } from './render.mjs';
 
 const { JOB_ID, CALLBACK_BASE, JOB_TOKEN, KIRO_API_KEYS = '' } = process.env;
 const keys = KIRO_API_KEYS.split(',').map((k) => k.trim()).filter(Boolean);
@@ -74,6 +75,14 @@ async function main() {
   }
   if (job.kind === 'kit') {
     await report({ type: 'result', result: await runKit({ job, keys, report, uploadUrls, downloadUrls }) });
+    return;
+  }
+  if (job.kind === 'render') {
+    await report({ type: 'result', result: await runRender({ job, report, uploadUrls, downloadUrls }) });
+    return;
+  }
+  if (job.kind === 'mux') {
+    await report({ type: 'result', result: await runMux({ job, report, uploadUrls, downloadUrls }) });
     return;
   }
   throw new Error(`unknown job kind: ${job.kind}`);

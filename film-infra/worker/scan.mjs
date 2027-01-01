@@ -164,12 +164,25 @@ function scanBrand(files, texts) {
 }
 
 // ---------------------------------------------------------------- mermaid
-const NODE = String.raw`([A-Za-z_][\w-]*)(?:\s*(\[\[[^\]]*\]\]|\[[^\]]*\]|\(\([^)]*\)\)|\([^)]*\)|\{[^}]*\}|>[^\]]*\]))?`;
+// An id may hold single dashes (my-node) but not the dashes of an arrow (A-->B).
+const NODE = String.raw`([A-Za-z_]\w*(?:-(?![-.>])\w+)*)(?:\s*(\[\[[^\]]*\]\]|\[[^\]]*\]|\(\([^)]*\)\)|\([^)]*\)|\{[^}]*\}|>[^\]]*\]))?`;
 const EDGE = String.raw`(-->|---|-\.->|-\.-|==>|===|--[xo])(?:\s*\|([^|]*)\|)?`;
 
-function labelOf(raw) {
+/**
+ * The text of a node shape. Shapes nest ([(db)], ([stadium]), [[sub]]), so wrappers and quotes are removed until none are left.
+ * <br/> becomes a line break; other tags and markdown emphasis are dropped.
+ */
+export function labelOf(raw) {
   if (!raw) return null;
-  return raw.replace(/^(\[\[|\[|\(\(|\(|\{|>)/, '').replace(/(\]\]|\]|\)\)|\)|\})$/, '').replace(/^["']|["']$/g, '').trim();
+  let s = raw.trim();
+  for (let i = 0; i < 4; i++) {
+    const before = s;
+    s = s.replace(/^(\[\[|\[\(|\(\[|\[\/|\[\\|\[|\(\(|\(|\{\{|\{|>)/, '').replace(/(\]\]|\)\]|\]\)|\/\]|\\\]|\]|\)\)|\)|\}\}|\})$/, '').trim();
+    s = s.replace(/^["'`]+|["'`]+$/g, '').trim();
+    if (s === before) break;
+  }
+  s = s.replace(/<br\s*\/?>/gi, '\n').replace(/<[^>]+>/g, '').replace(/\*\*|__/g, '');
+  return s.split('\n').map((l) => l.trim()).filter(Boolean).join('\n') || null;
 }
 
 /** Parses the common flowchart forms: A[Label] --> B(Label), with optional |edge text|. Other diagram types are kept raw. */
@@ -183,7 +196,9 @@ export function parseMermaid(block) {
   const re = new RegExp(`${NODE}|${EDGE}`, 'g');
   for (const line of lines.slice(1)) {
     if (/^(subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i.test(line)) continue;
-    let prev = null;
+    // "A & B --> C & D" links every node before an arrow to every node after it; chains link step by step.
+    let group = [];
+    let prevGroup = [];
     let pendingEdge = null;
     re.lastIndex = 0;
     for (let m; (m = re.exec(line)); ) {
@@ -192,11 +207,12 @@ export function parseMermaid(block) {
         const label = labelOf(m[2]);
         const existing = nodes.get(id);
         nodes.set(id, { id, label: label ?? existing?.label ?? id });
-        if (prev && pendingEdge) edges.push({ from: prev, to: id, label: pendingEdge.label });
-        prev = id;
-        pendingEdge = null;
+        if (pendingEdge) for (const from of prevGroup) edges.push({ from, to: id, label: pendingEdge.label });
+        group.push(id);
       } else if (m[3]) {
-        pendingEdge = { label: m[4] ? m[4].trim() : null };
+        prevGroup = group;
+        group = [];
+        pendingEdge = { label: m[4] ? labelOf(m[4]) : null };
       }
     }
   }

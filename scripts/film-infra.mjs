@@ -12,8 +12,8 @@
 //
 // Every resource is tagged project=snow-v2, component=film-engine. Nothing here prints a key or token.
 import { spawnSync } from 'node:child_process';
-import { randomBytes } from 'node:crypto';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHmac, randomBytes } from 'node:crypto';
+import { cpSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,7 +129,7 @@ async function main() {
     const subnets = aws(['ec2', 'describe-subnets', '--filters', `Name=vpc-id,Values=${vpc}`, 'Name=default-for-az,Values=true']).Subnets.filter((s) => s.MapPublicIpOnLaunch).map((s) => s.SubnetId);
     if (!subnets.length) throw new Error('No public subnets in the default VPC.');
     console.log(`default VPC ${vpc}, ${subnets.length} public subnets`);
-    const r = spawnSync('aws', ['cloudformation', 'deploy', '--region', REGION, '--stack-name', STACK, '--template-file', path.join(ROOT, 'film-infra', 'template.yaml'), '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--parameter-overrides', `VpcId=${vpc}`, `SubnetIds=${subnets.join(',')}`, '--tags', ...Object.entries(TAGS).map(([k, v]) => `${k}=${v}`)], { encoding: 'utf8', env: { ...process.env, AWS_PAGER: '' } });
+    const r = spawnSync('aws', ['cloudformation', 'deploy', '--region', REGION, '--stack-name', STACK, '--template-file', path.join(ROOT, 'film-infra', 'template.yaml'), '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--parameter-overrides', `VpcId=${vpc}`, `SubnetIds=${subnets.join(',')}`, 'MaxRunningTasks=12', '--tags', ...Object.entries(TAGS).map(([k, v]) => `${k}=${v}`)], { encoding: 'utf8', env: { ...process.env, AWS_PAGER: '' } });
     console.log((r.stdout || '').trim());
     if (r.status !== 0) {
       console.error((r.stderr || '').trim().slice(0, 1200));
@@ -148,7 +148,11 @@ async function main() {
     const dir = mkdtempSync(path.join(os.tmpdir(), 'film-build-'));
     const zip = path.join(dir, 'worker.zip');
     const workerDir = path.join(ROOT, 'film-infra', 'worker');
-    const t = spawnSync('tar', ['-a', '-c', '-f', zip, '-C', workerDir, ...readdirSync(workerDir)], { encoding: 'utf8' });
+    // The worker folder plus the film engine, which lives in public/film-engine/ so the site can use it too.
+    const stage = path.join(dir, 'src');
+    cpSync(workerDir, stage, { recursive: true, filter: (p) => !p.includes(`${path.sep}node_modules`) });
+    cpSync(path.join(ROOT, 'public', 'film-engine', 'engine.js'), path.join(stage, 'engine.js'));
+    const t = spawnSync('tar', ['-a', '-c', '-f', zip, '-C', stage, ...readdirSync(stage)], { encoding: 'utf8' });
     if (t.status !== 0) throw new Error(`zip failed: ${t.stderr}`);
     aws(['s3', 'cp', zip, `s3://${o.SourceBucket}/worker.zip`, '--only-show-errors'], { json: false });
     rmSync(dir, { recursive: true, force: true });
@@ -344,6 +348,63 @@ async function main() {
       }
     }
     throw new Error('the kit did not finish in 15 minutes');
+  }
+
+  if (cmd === 'render') {
+    // Renders a hand-written timeline through the real path: a film job, parallel segment tasks, then the join.
+    // The CLI stands in for the director: it uploads timeline.json and reports the film job's result with that job's token.
+    const [tlFile] = rest.filter((a) => !a.startsWith('--') && a !== flagValue('read'));
+    if (!tlFile || !existsSync(tlFile)) throw new Error('Usage: render <timeline.json> --read <jobId,jobId>');
+    const readJobs = String(flagValue('read') ?? '').split(',').filter((s) => /^[A-Za-z0-9_-]{6,64}$/.test(s));
+    const timeline = JSON.parse(readFileSync(tlFile, 'utf8'));
+    const master = getSecret(PARAM_TOKEN);
+    if (!master) throw new Error('Run secrets first.');
+    const id = `film-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+    const now = new Date().toISOString();
+    const job = { id, kind: 'film', status: 'running', stage: 'directing', createdAt: now, updatedAt: now, ownerId: 'cli', input: { readJobs }, events: [{ at: now, message: 'Film created by the CLI with a hand-written timeline.' }], usage: [] };
+    const dir = mkdtempSync(path.join(os.tmpdir(), 'film-render-'));
+    const file = path.join(dir, 'job.json');
+    writeFileSync(file, JSON.stringify(job));
+    const base = `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${id}`;
+    aws(['s3', 'cp', file, `${base}/job.json`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
+    aws(['s3', 'cp', tlFile, `${base}/timeline.json`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
+    const jobToken = createHmac('sha256', master).update(id).digest('hex');
+    const started = Date.now();
+    const res = await fetch('https://snow-v2.amplify.app/api/film/worker/report', { method: 'POST', headers: { 'content-type': 'application/json', 'x-film-job-token': jobToken, 'user-agent': 'snow-film-cli/1' }, body: JSON.stringify({ jobId: id, type: 'result', result: { director: 'cli', durationSec: timeline.durationSec } }) });
+    console.log(`film ${id}: report answered ${res.status}`);
+    if (!res.ok) throw new Error(await res.text());
+    const read = (jobId) => {
+      aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${jobId}/job.json`, file, '--only-show-errors'], { json: false, allowFail: true });
+      return JSON.parse(readFileSync(file, 'utf8'));
+    };
+    let shown = 0;
+    for (let i = 0; i < 180; i++) {
+      await sleep(10_000);
+      const cur = read(id);
+      for (const e of cur.events.slice(shown)) console.log(`  ${e.at.slice(11, 19)} ${e.message}`);
+      shown = cur.events.length;
+      if (cur.status === 'completed' || cur.status === 'failed') {
+        const wall = Math.round((Date.now() - started) / 1000);
+        console.log(`status: ${cur.status}${cur.error ? `, error: ${cur.error}` : ''}; ${wall} s from the report to the end`);
+        const out = path.join(os.tmpdir(), `film-${id}`);
+        const stats = [];
+        for (const p of cur.renders ?? []) {
+          const r = read(p.jobId);
+          stats.push({ index: p.index, jobId: p.jobId, status: r.status, error: r.error, created: r.createdAt, updated: r.updatedAt, stats: r.result?.stats });
+        }
+        if (cur.muxJobId) {
+          aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${cur.muxJobId}/final.mp4`, path.join(out, 'final.mp4'), '--only-show-errors'], { json: false, allowFail: true });
+          aws(['s3', 'cp', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${cur.muxJobId}/sheet.jpg`, path.join(out, 'sheet.jpg'), '--only-show-errors'], { json: false, allowFail: true });
+          const m = read(cur.muxJobId);
+          stats.push({ mux: cur.muxJobId, status: m.status, error: m.error, result: m.result, created: m.createdAt, updated: m.updatedAt });
+        }
+        writeFileSync(path.join(out, 'render-stats.json'), JSON.stringify({ film: cur, parts: stats, wallSec: wall }, null, 2));
+        console.log(`files in ${out}`);
+        rmSync(dir, { recursive: true, force: true });
+        return;
+      }
+    }
+    throw new Error('the film did not finish in 30 minutes');
   }
 
   if (cmd === 'scan-logs') {

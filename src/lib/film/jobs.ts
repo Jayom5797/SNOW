@@ -1,6 +1,24 @@
 import { getObjectJsonWithEtag, putObjectJsonIfMatch } from '../storage';
 
-export type FilmJobKind = 'probe' | 'collect' | 'kit';
+/**
+ * probe: Kiro check. collect: repo and site. kit: components and story questions.
+ * film: the director (script, voice, timeline); its record then tracks the render. render: one segment. mux: joins them.
+ */
+export type FilmJobKind = 'probe' | 'collect' | 'kit' | 'film' | 'render' | 'mux';
+
+export interface FilmSegment {
+  index: number;
+  /** First frame, inclusive. */
+  from: number;
+  /** Last frame, exclusive. */
+  to: number;
+}
+
+export interface FilmRenderPart extends FilmSegment {
+  jobId: string;
+  status: FilmJobStatus;
+  attempts: number;
+}
 
 /** What the user tells the film about their product. Optional; never filled in by a model. */
 export interface FilmStory {
@@ -46,9 +64,23 @@ export interface FilmJob {
     sourceJobId?: string;
     durationSec?: number;
     story?: FilmStory;
+    /** Other jobs whose folders this job may read (set by the server, never by the worker). */
+    readJobs?: string[];
+    /** For render and mux jobs: the film they belong to. */
+    parentId?: string;
+    segment?: FilmSegment;
+    segments?: { index: number; jobId: string }[];
+    /** For a film job: the kit it was built from. */
+    kitJobId?: string;
   };
   /** For a collect job: the kit job started from it. */
   kitJobId?: string;
+  /** For a film job: where it is. */
+  stage?: 'directing' | 'rendering' | 'joining' | 'done';
+  renders?: FilmRenderPart[];
+  muxJobId?: string;
+  /** For a film job: the finished video and its contact sheet, as storage keys under films/. */
+  video?: { key: string; sheet?: string; durationSec?: number };
   events: FilmJobEvent[];
   usage: FilmUsage[];
   taskArn?: string;

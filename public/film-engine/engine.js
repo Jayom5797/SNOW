@@ -1,0 +1,684 @@
+/*
+ * Snow film engine. One function of time: film.seek(t) draws the frame at t seconds on one 2D canvas.
+ * Nothing depends on the wall clock, the frame before, or Math.random, so any frame can be rendered on its own,
+ * on any machine, in any order. That is what lets a film be split into segments rendered in parallel.
+ *
+ * Input: a resolved timeline (times in seconds) and preloaded assets:
+ *   assets.images[id] = HTMLImageElement | ImageBitmap (screenshots, logos drawn as images)
+ *   assets.points[id] = [[x, y, z, value], ...] normalised to -1..1 (decoded point sets, or points sampled from a logo)
+ *
+ * Event types: background, words, title, screen, diagram, particles, fact, logo, captions.
+ * Every event has start and end (seconds) and its own params. Unknown types are ignored, never thrown on.
+ */
+(function (root) {
+  'use strict';
+
+  // ------------------------------------------------------------------ small maths
+  const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
+  const lerp = (a, b, f) => a + (b - a) * f;
+  const smooth = (a, b, x) => {
+    const k = clamp((x - a) / (b - a || 1e-9));
+    return k * k * (3 - 2 * k);
+  };
+  const expo = (a, b, x) => {
+    const k = clamp((x - a) / (b - a || 1e-9));
+    return k === 1 ? 1 : 1 - Math.pow(2, -10 * k);
+  };
+  /** 0 before start, 1 inside, 0 after end, with soft edges. */
+  const window_ = (t, a, b, fin = 0.45, fout = 0.45) => Math.min(smooth(a, a + fin, t), 1 - smooth(b - fout, b, t));
+  function seeded(seed) {
+    let s = seed % 2147483647;
+    if (s <= 0) s += 2147483646;
+    return () => (s = (s * 16807) % 2147483647) / 2147483647;
+  }
+  function hexToRgb(hex) {
+    const h = String(hex || '#ffffff').replace('#', '');
+    const v = h.length === 3 ? h.split('').map((c) => c + c).join('') : h.padEnd(6, '0').slice(0, 6);
+    return [parseInt(v.slice(0, 2), 16), parseInt(v.slice(2, 4), 16), parseInt(v.slice(4, 6), 16)];
+  }
+  const rgba = (hex, a) => {
+    const [r, g, b] = hexToRgb(hex);
+    return `rgba(${r},${g},${b},${clamp(a)})`;
+  };
+
+  // ------------------------------------------------------------------ text
+  function font(size, weight, family) {
+    return `${weight || 600} ${Math.round(size)}px ${family || 'Inter, "Helvetica Neue", Arial, sans-serif'}`;
+  }
+  /** Splits words into lines that fit maxW. Returns [{words:[{w,width}], width}]. */
+  function layoutWords(ctx, words, size, weight, family, maxW) {
+    ctx.font = font(size, weight, family);
+    const space = ctx.measureText(' ').width;
+    const lines = [];
+    let line = { words: [], width: 0 };
+    for (const w of words) {
+      const width = ctx.measureText(w).width;
+      const add = line.words.length ? space + width : width;
+      if (line.words.length && line.width + add > maxW) {
+        lines.push(line);
+        line = { words: [], width: 0 };
+      }
+      line.words.push({ w, width });
+      line.width += line.words.length > 1 ? space + width : width;
+    }
+    if (line.words.length) lines.push(line);
+    return { lines, space };
+  }
+
+  /** Emoji and pictographs are dropped: the render machine has no colour emoji font, and they read as clutter. */
+  const plain = (s) =>
+    String(s || '')
+      .replace(/[\p{Extended_Pictographic}\u{1F1E6}-\u{1F1FF}\uFE0F\u200D\u20E3]/gu, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  /** A node label as [name, note]: lines from "\n" or "<br/>", the note being the rest joined. */
+  function labelLines(label) {
+    const lines = String(label || '')
+      .split(/\n|<br\s*\/?>/i)
+      .map(plain)
+      .filter(Boolean);
+    return [lines[0] || '', lines.slice(1).join(', ')];
+  }
+
+  // ------------------------------------------------------------------ the film
+  function createFilm(canvas, timeline, assets) {
+    const ctx = canvas.getContext('2d', { alpha: false });
+    const W = canvas.width;
+    const H = canvas.height;
+    const U = H / 1080; // one unit = one pixel at 1080p
+    const pal = Object.assign({ bg: '#0b0a10', surface: '#15131d', text: '#f4f1ff', muted: '#a9a4bd', accent: '#a78bfa', accent2: '#5eead4' }, timeline.palette || {});
+    const fam = timeline.font || 'Inter, "Helvetica Neue", Arial, sans-serif';
+    const events = (timeline.events || []).slice().sort((a, b) => (a.layer || 0) - (b.layer || 0) || a.start - b.start);
+    const words = timeline.words || []; // [{w, t, e}] global spoken word times
+    const boxes = []; // text boxes drawn this frame, for the checks
+
+    // particle field: one set of particles for the whole film, moving between targets on its own schedule
+    const field = (() => {
+      const sched = timeline.particles || [];
+      if (!sched.length) return null;
+      const targets = {};
+      let n = 0;
+      for (const s of sched) {
+        const pts = assets.points[s.target];
+        if (pts && !targets[s.target]) {
+          targets[s.target] = pts;
+          n = Math.max(n, pts.length);
+        }
+      }
+      n = Math.min(n, timeline.maxParticles || 14000);
+      if (!n) return null;
+      const rnd = seeded(9173);
+      const parts = [];
+      for (let i = 0; i < n; i++) {
+        const a = rnd() * Math.PI * 2;
+        const r = Math.sqrt(rnd());
+        parts.push({ sx: Math.cos(a) * r * 1.9, sy: Math.sin(a) * r * 1.1, delay: rnd() * 0.5, phase: rnd() * Math.PI * 2, size: 0.8 + rnd() * 1.4 });
+      }
+      // each target sampled to n points (repeat when it has fewer), so any particle has a place in every shape
+      const sampled = {};
+      for (const [id, pts] of Object.entries(targets)) {
+        // decoded values come in the source's own range (the tree's run 0..~30); brightness wants 0..1
+        let max = 0;
+        for (const p of pts) if (p[3] > max) max = p[3];
+        const scale = max > 1 ? 1 / max : 1;
+        const out = new Array(n);
+        const step = pts.length / n;
+        for (let i = 0; i < n; i++) {
+          const p = pts[Math.floor(i * step) % pts.length];
+          out[i] = [p[0], p[1], p[2] || 0, p[3] === undefined ? 1 : Math.sqrt(p[3] * scale)];
+        }
+        sampled[id] = out;
+      }
+      return { parts, sched, sampled, n };
+    })();
+
+    function particleTargetAt(t) {
+      // schedule: [{target, start, end, x, y, scale, color}] where x,y in 0..1 of the frame and scale in frame heights
+      const s = field.sched;
+      let cur = null;
+      let prev = null;
+      for (const e of s) {
+        if (t >= e.start) {
+          prev = cur;
+          cur = e;
+        }
+      }
+      return { cur, prev };
+    }
+
+    function drawParticles(t) {
+      if (!field) return;
+      const { cur, prev } = particleTargetAt(t);
+      if (!cur) return;
+      const fadeIn = smooth(cur.start - 0.2, cur.start + 0.8, t) * (1 - smooth(cur.end - 0.6, cur.end, t));
+      const alphaGlobal = prev && t < cur.start + 2.2 ? Math.max(fadeIn, 1 - smooth(prev.end - 0.6, prev.end, t)) : fadeIn;
+      if (alphaGlobal <= 0.01) return;
+      const place = (e, p, pt) => {
+        const sc = (e.scale || 0.8) * H * 0.5;
+        return [(e.x ?? 0.5) * W + pt[0] * sc, (e.y ?? 0.5) * H - pt[1] * sc];
+      };
+      const curPts = field.sampled[cur.target];
+      const prevPts = prev ? field.sampled[prev.target] : null;
+      const span = Math.max(0.6, cur.morph || 2.2);
+      ctx.save();
+      const col = hexToRgb(cur.color || pal.accent);
+      for (let i = 0; i < field.n; i++) {
+        const p = field.parts[i];
+        const k = smooth(cur.start + p.delay * span * 0.5, cur.start + p.delay * span * 0.5 + span * 0.6, t);
+        const to = place(cur, p, curPts[i]);
+        let from;
+        if (prevPts) from = place(prev, p, prevPts[i]);
+        else from = [W / 2 + p.sx * H * 0.5, H / 2 + p.sy * H * 0.5];
+        // mid-flight particles scatter a little, then settle
+        const wob = Math.sin(k * Math.PI) * 26 * U;
+        const x = lerp(from[0], to[0], k) + Math.cos(p.phase) * wob + Math.sin(t * 0.9 + p.phase) * 1.2 * U;
+        const y = lerp(from[1], to[1], k) + Math.sin(p.phase) * wob + Math.cos(t * 0.8 + p.phase) * 1.2 * U;
+        const v = curPts[i][3];
+        const a = alphaGlobal * (0.35 + 0.65 * v);
+        ctx.fillStyle = `rgba(${Math.min(255, col[0] + 60 * v)},${Math.min(255, col[1] + 60 * v)},${Math.min(255, col[2] + 50 * v)},${a})`;
+        const s = p.size * U;
+        ctx.fillRect(x - s / 2, y - s / 2, s, s);
+      }
+      ctx.restore();
+    }
+
+    /** One colour version of an image (a dark logo made light for a dark film). Made once and kept. */
+    const tintCache = {};
+    function tinted(id, img, color) {
+      const key = id + '|' + color;
+      if (tintCache[key]) return tintCache[key];
+      const c = document.createElement('canvas');
+      c.width = Math.max(1, img.width || 1);
+      c.height = Math.max(1, img.height || 1);
+      const x = c.getContext('2d');
+      x.drawImage(img, 0, 0, c.width, c.height);
+      x.globalCompositeOperation = 'source-in';
+      x.fillStyle = color === 'text' ? pal.text : color === 'accent' ? pal.accent : color;
+      x.fillRect(0, 0, c.width, c.height);
+      return (tintCache[key] = c);
+    }
+
+    // ---------------------------------------------------------------- event drawers
+    const drawers = {
+      background(e, t) {
+        const g = ctx.createRadialGradient(W * (0.5 + 0.08 * Math.sin(t * 0.07)), H * 0.42, 0, W * 0.5, H * 0.5, W * 0.75);
+        g.addColorStop(0, rgba(e.glow || pal.accent, 0.16));
+        g.addColorStop(1, rgba(pal.bg, 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+        // slow dust for depth
+        const rnd = seeded(31);
+        ctx.fillStyle = rgba(pal.text, 0.12);
+        for (let i = 0; i < 90; i++) {
+          const x = (rnd() * W + t * (4 + rnd() * 6) * U) % W;
+          const y = rnd() * H;
+          const s = (0.6 + rnd() * 1.6) * U;
+          ctx.fillRect(x, y, s, s);
+        }
+      },
+
+      /** Words appear as they are spoken. params: text, size, y, align, x, weight, color, wordTimes?[] */
+      words(e, t) {
+        const a = window_(t, e.start, e.end, 0.3, 0.5);
+        if (a <= 0) return;
+        const list = plain(e.text).split(/\s+/).filter(Boolean);
+        const size = (e.size || 72) * U;
+        const maxW = (e.maxWidth || 0.78) * W;
+        const { lines, space } = layoutWords(ctx, list, size, e.weight || 650, e.font || fam, maxW);
+        const lh = size * 1.14;
+        const total = lines.length * lh;
+        const y0 = (e.y ?? 0.5) * H - total / 2 + size * 0.8;
+        const times = e.wordTimes && e.wordTimes.length === list.length ? e.wordTimes : list.map((_, i) => e.start + 0.2 + (i * Math.max(0.2, e.end - e.start - 1.2)) / Math.max(1, list.length));
+        let k = 0;
+        ctx.save();
+        ctx.textBaseline = 'alphabetic';
+        lines.forEach((line, li) => {
+          const align = e.align || 'center';
+          let x = align === 'center' ? (e.x ?? 0.5) * W - line.width / 2 : (e.x ?? 0.08) * W;
+          const y = y0 + li * lh;
+          for (const w of line.words) {
+            const tw = times[k++];
+            const p = expo(tw - 0.05, tw + 0.45, t);
+            ctx.globalAlpha = a * p;
+            ctx.fillStyle = e.highlight && e.highlight.includes(w.w.replace(/[^\w]/g, '').toLowerCase()) ? e.highlightColor || pal.accent : e.color || pal.text;
+            ctx.font = font(size, e.weight || 650, e.font || fam);
+            ctx.fillText(w.w, x, y + (1 - p) * 18 * U);
+            boxes.push({ id: e.id, text: w.w, x, y: y - size * 0.8, w: w.width, h: size, size, alpha: ctx.globalAlpha });
+            x += w.width + space;
+          }
+        });
+        ctx.restore();
+      },
+
+      /** A small label above, a big line, an optional line under it. params: kicker, text, sub */
+      title(e, t) {
+        const a = window_(t, e.start, e.end, 0.5, 0.5);
+        if (a <= 0) return;
+        const rise = (1 - expo(e.start, e.start + 0.9, t)) * 30 * U;
+        ctx.save();
+        ctx.textAlign = 'center';
+        const cx = (e.x ?? 0.5) * W;
+        const cy = (e.y ?? 0.46) * H;
+        if (e.kicker) {
+          ctx.globalAlpha = a * 0.9;
+          ctx.fillStyle = pal.accent;
+          ctx.font = font(26 * U, 600, fam);
+          ctx.fillText(String(e.kicker).toUpperCase(), cx, cy - 90 * U + rise);
+          boxes.push({ id: e.id, text: e.kicker, x: cx - 300 * U, y: cy - 116 * U, w: 600 * U, h: 30 * U, size: 26 * U, alpha: a });
+        }
+        ctx.globalAlpha = a;
+        ctx.fillStyle = pal.text;
+        const size = (e.size || 96) * U;
+        ctx.font = font(size, 700, e.font || fam);
+        ctx.fillText(e.text || '', cx, cy + rise);
+        const tw = ctx.measureText(e.text || '').width;
+        boxes.push({ id: e.id, text: e.text, x: cx - tw / 2, y: cy - size * 0.8, w: tw, h: size, size, alpha: a });
+        if (e.sub) {
+          ctx.globalAlpha = a * smooth(e.start + 0.5, e.start + 1.2, t);
+          ctx.fillStyle = pal.muted;
+          ctx.font = font(34 * U, 450, fam);
+          ctx.fillText(e.sub, cx, cy + 70 * U + rise);
+          const sw = ctx.measureText(e.sub).width;
+          boxes.push({ id: e.id, text: e.sub, x: cx - sw / 2, y: cy + 42 * U, w: sw, h: 34 * U, size: 34 * U, alpha: ctx.globalAlpha });
+        }
+        ctx.restore();
+      },
+
+      /**
+       * A screenshot in a rounded panel that scrolls between two positions and rings chosen elements.
+       * params: image (asset id), scale (CSS to image pixels, 1.5 for the capture), from, to (scroll y in CSS px),
+       * rings: [{x, y, w, h (CSS px), at (seconds), label?}], side: 'center'|'left'|'right', tilt
+       */
+      screen(e, t) {
+        const img = assets.images[e.image];
+        if (!img) return;
+        const a = window_(t, e.start, e.end, 0.6, 0.6);
+        if (a <= 0) return;
+        const css = e.scale || 1.5;
+        const viewCss = { w: 1280, h: e.viewHeight || 800 };
+        const pw = (e.width || 0.62) * W;
+        const ph = pw * (viewCss.h / viewCss.w);
+        const side = e.side || 'center';
+        const cx = side === 'left' ? W * 0.36 : side === 'right' ? W * 0.64 : W * 0.5;
+        const enter = expo(e.start, e.start + 1.1, t);
+        const cy = H * (e.y ?? 0.5) + (1 - enter) * 60 * U;
+        const scroll = lerp(e.from || 0, e.to || 0, smooth(e.start + 0.8, e.end - 0.8, t));
+        const maxScroll = Math.max(0, img.height / css - viewCss.h);
+        const sy = clamp(scroll, 0, maxScroll);
+        const x = cx - pw / 2;
+        const y = cy - ph / 2;
+        const rad = 18 * U;
+        ctx.save();
+        ctx.globalAlpha = a;
+        // soft shadow and frame
+        ctx.shadowColor = rgba('#000000', 0.55);
+        ctx.shadowBlur = 60 * U;
+        ctx.shadowOffsetY = 24 * U;
+        ctx.beginPath();
+        ctx.roundRect(x, y, pw, ph, rad);
+        ctx.fillStyle = pal.surface;
+        ctx.fill();
+        ctx.shadowColor = 'transparent';
+        ctx.clip();
+        const k = pw / (viewCss.w * css);
+        ctx.drawImage(img, 0, sy * css, viewCss.w * css, viewCss.h * css, x, y, pw, ph);
+        ctx.restore();
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.strokeStyle = rgba(pal.text, 0.16);
+        ctx.lineWidth = 1.5 * U;
+        ctx.beginPath();
+        ctx.roundRect(x, y, pw, ph, rad);
+        ctx.stroke();
+        // rings on real elements, placed from the element boxes measured during capture
+        for (const r of e.rings || []) {
+          const ra = window_(t, r.at, r.until || e.end - 0.3, 0.35, 0.35) * a;
+          if (ra <= 0) continue;
+          const rx = x + r.x * css * k - 8 * U;
+          const ry = y + (r.y - sy) * css * k - 8 * U;
+          const rw = r.w * css * k + 16 * U;
+          const rh = r.h * css * k + 16 * U;
+          if (ry + rh < y || ry > y + ph) continue;
+          const grow = expo(r.at, r.at + 0.5, t);
+          ctx.globalAlpha = ra;
+          ctx.strokeStyle = pal.accent;
+          ctx.lineWidth = 3.5 * U;
+          ctx.beginPath();
+          ctx.roundRect(rx - (1 - grow) * 20 * U, ry - (1 - grow) * 20 * U, rw + (1 - grow) * 40 * U, rh + (1 - grow) * 40 * U, 10 * U);
+          ctx.stroke();
+          if (r.label) {
+            ctx.font = font(24 * U, 600, fam);
+            const lw = ctx.measureText(r.label).width + 24 * U;
+            ctx.fillStyle = pal.accent;
+            ctx.beginPath();
+            ctx.roundRect(rx, ry - 44 * U, lw, 36 * U, 8 * U);
+            ctx.fill();
+            ctx.fillStyle = pal.bg;
+            ctx.fillText(r.label, rx + 12 * U, ry - 18 * U);
+            boxes.push({ id: e.id, text: r.label, x: rx, y: ry - 44 * U, w: lw, h: 36 * U, size: 24 * U, alpha: ra });
+          }
+        }
+        ctx.restore();
+      },
+
+      /**
+       * A diagram that draws itself: each node traces on at its time, edges draw in, dots travel along them.
+       * params: nodes [{id, label, at?}], edges [{from, to}], title?
+       */
+      diagram(e, t) {
+        const a = window_(t, e.start, e.end, 0.5, 0.6);
+        if (a <= 0) return;
+        const nodes = e.nodes || [];
+        const edges = e.edges || [];
+        if (!nodes.length) return;
+        // layers from the edges (longest path from a node with no incoming edge), left to right
+        const layer = {};
+        const incoming = {};
+        for (const n of nodes) incoming[n.id] = 0;
+        for (const ed of edges) if (incoming[ed.to] !== undefined) incoming[ed.to]++;
+        for (const n of nodes) layer[n.id] = 0;
+        for (let pass = 0; pass < nodes.length; pass++) {
+          for (const ed of edges) if (layer[ed.from] !== undefined && layer[ed.to] !== undefined && layer[ed.to] < layer[ed.from] + 1) layer[ed.to] = Math.min(layer[ed.from] + 1, 6);
+        }
+        const cols = {};
+        for (const n of nodes) (cols[layer[n.id]] = cols[layer[n.id]] || []).push(n);
+        const keys = Object.keys(cols).map(Number).sort((x, y) => x - y);
+        const left = 0.1 * W;
+        const right = 0.9 * W;
+        const top = (e.title ? 0.3 : 0.22) * H;
+        const bottom = 0.86 * H;
+        const pos = {};
+        keys.forEach((k, ci) => {
+          const list = cols[k];
+          list.forEach((n, ri) => {
+            pos[n.id] = [keys.length === 1 ? W / 2 : lerp(left, right, ci / (keys.length - 1)), list.length === 1 ? (top + bottom) / 2 : lerp(top, bottom, ri / (list.length - 1))];
+          });
+        });
+        const span = Math.max(1.5, e.end - e.start - 1.5);
+        const at = (n, i) => (n.at !== undefined ? n.at : e.start + 0.6 + (i * span * 0.7) / Math.max(1, nodes.length));
+        const nodeAt = {};
+        nodes.forEach((n, i) => (nodeAt[n.id] = at(n, i)));
+        const bw = Math.min(320 * U, ((right - left) / Math.max(1, keys.length)) * 0.82);
+        const most = Math.max(...keys.map((k) => cols[k].length));
+        const bh = Math.min(104 * U, ((bottom - top) / Math.max(1, most)) * 0.8);
+        ctx.save();
+        if (e.title) {
+          ctx.globalAlpha = a;
+          ctx.fillStyle = pal.text;
+          ctx.font = font(54 * U, 650, fam);
+          ctx.textAlign = 'center';
+          ctx.fillText(e.title, W / 2, 0.14 * H);
+          const tw = ctx.measureText(e.title).width;
+          boxes.push({ id: e.id, text: e.title, x: W / 2 - tw / 2, y: 0.14 * H - 44 * U, w: tw, h: 54 * U, size: 54 * U, alpha: a });
+        }
+        // edges
+        for (const ed of edges) {
+          const p = pos[ed.from];
+          const q = pos[ed.to];
+          if (!p || !q) continue;
+          const t0 = Math.max(nodeAt[ed.from], nodeAt[ed.to]) + 0.2;
+          const k = expo(t0, t0 + 0.8, t);
+          if (k <= 0) continue;
+          const x1 = p[0] + bw / 2;
+          const x2 = q[0] - bw / 2;
+          const mx = (x1 + x2) / 2;
+          const bez = (u) => {
+            const iu = 1 - u;
+            return [iu * iu * iu * x1 + 3 * iu * iu * u * mx + 3 * iu * u * u * mx + u * u * u * x2, iu * iu * iu * p[1] + 3 * iu * iu * u * p[1] + 3 * iu * u * u * q[1] + u * u * u * q[1]];
+          };
+          ctx.globalAlpha = a * 0.7;
+          ctx.strokeStyle = rgba(pal.accent, 0.8);
+          ctx.lineWidth = 2.2 * U;
+          ctx.beginPath();
+          const steps = 30;
+          for (let s = 0; s <= steps * k; s++) {
+            const [bx, by] = bez(s / steps);
+            if (s === 0) ctx.moveTo(bx, by);
+            else ctx.lineTo(bx, by);
+          }
+          ctx.stroke();
+          if (k >= 1) {
+            for (let d = 0; d < 2; d++) {
+              const u = (((t - t0) * 0.45 + d * 0.5) % 1 + 1) % 1;
+              const [dx, dy] = bez(u);
+              ctx.globalAlpha = a * Math.sin(u * Math.PI);
+              ctx.fillStyle = pal.accent2;
+              ctx.beginPath();
+              ctx.arc(dx, dy, 4.5 * U, 0, Math.PI * 2);
+              ctx.fill();
+            }
+          }
+        }
+        // nodes: the outline traces on, then fills, then the label appears
+        ctx.textAlign = 'center';
+        nodes.forEach((n) => {
+          const [nx, ny] = pos[n.id];
+          const t0 = nodeAt[n.id];
+          const trace = expo(t0, t0 + 0.7, t);
+          if (trace <= 0) return;
+          const x = nx - bw / 2;
+          const y = ny - bh / 2;
+          const per = 2 * (bw + bh);
+          ctx.globalAlpha = a;
+          ctx.fillStyle = rgba(pal.surface, smooth(t0 + 0.4, t0 + 0.9, t));
+          ctx.beginPath();
+          ctx.roundRect(x, y, bw, bh, 14 * U);
+          ctx.fill();
+          ctx.setLineDash([per * trace, per]);
+          ctx.strokeStyle = n.highlight ? pal.accent2 : pal.accent;
+          ctx.lineWidth = 2.5 * U;
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const la = smooth(t0 + 0.35, t0 + 0.8, t);
+          // first line is the name; a second line, if any, is a smaller note. Anything longer is left out.
+          const [head, firstNote] = labelLines(n.label);
+          let note = firstNote;
+          const fit = (text, start, weight) => {
+            let s = start;
+            ctx.font = font(s, weight, fam);
+            while (s > 12 * U && ctx.measureText(text).width > bw - 24 * U) {
+              s -= 1 * U;
+              ctx.font = font(s, weight, fam);
+            }
+            return s;
+          };
+          const hs = fit(head, Math.min(30 * U, bh * 0.34), 650);
+          let ns = 0;
+          if (note) {
+            ns = Math.max(14 * U, fit(note, Math.min(21 * U, bh * 0.24), 450));
+            ctx.font = font(ns, 450, fam);
+            const words = note.split(' ');
+            while (words.length > 1 && ctx.measureText(note).width > bw - 24 * U) {
+              words.pop();
+              note = words.join(' ').replace(/[,;:]$/, '') + '…';
+            }
+          }
+          const blockH = hs + (note ? ns * 1.35 : 0);
+          const hy = ny - blockH / 2 + hs * 0.82;
+          ctx.globalAlpha = a * la;
+          ctx.fillStyle = pal.text;
+          ctx.font = font(hs, 650, fam);
+          ctx.fillText(head, nx, hy);
+          const lw = ctx.measureText(head).width;
+          boxes.push({ id: e.id, text: head, x: nx - lw / 2, y: hy - hs * 0.8, w: lw, h: hs, size: hs, alpha: a * la });
+          if (note) {
+            ctx.fillStyle = pal.muted;
+            ctx.font = font(ns, 450, fam);
+            ctx.fillText(note, nx, hy + ns * 1.35);
+            const nw = ctx.measureText(note).width;
+            boxes.push({ id: e.id, text: note, x: nx - nw / 2, y: hy + ns * 1.35 - ns * 0.8, w: nw, h: ns, size: ns, alpha: a * la });
+          }
+        });
+        ctx.restore();
+      },
+
+      /** A fact on screen: a big value or line, a supporting line, and where it comes from. */
+      fact(e, t) {
+        const a = window_(t, e.start, e.end, 0.5, 0.5);
+        if (a <= 0) return;
+        ctx.save();
+        ctx.textAlign = e.align === 'left' ? 'left' : 'center';
+        const cx = e.align === 'left' ? 0.1 * W : (e.x ?? 0.5) * W;
+        const cy = (e.y ?? 0.44) * H;
+        const rise = (1 - expo(e.start, e.start + 0.8, t)) * 24 * U;
+        const bigSize = (e.size || 120) * U;
+        ctx.globalAlpha = a;
+        ctx.fillStyle = e.color || pal.accent;
+        ctx.font = font(bigSize, 700, fam);
+        const big = layoutWords(ctx, plain(e.value).split(/\s+/).filter(Boolean), bigSize, 700, fam, 0.8 * W);
+        big.lines.forEach((line, i) => {
+          const text = line.words.map((w) => w.w).join(' ');
+          const y = cy + rise + i * bigSize * 1.08;
+          ctx.fillText(text, cx, y);
+          boxes.push({ id: e.id, text, x: ctx.textAlign === 'left' ? cx : cx - line.width / 2, y: y - bigSize * 0.8, w: line.width, h: bigSize, size: bigSize, alpha: a });
+        });
+        const below = cy + rise + (big.lines.length - 1) * bigSize * 1.08 + 80 * U;
+        if (e.text) {
+          ctx.globalAlpha = a * smooth(e.start + 0.4, e.start + 1.0, t);
+          ctx.fillStyle = pal.text;
+          const s = 40 * U;
+          const sub = layoutWords(ctx, plain(e.text).split(/\s+/).filter(Boolean), s, 500, fam, 0.7 * W);
+          ctx.font = font(s, 500, fam);
+          sub.lines.forEach((line, i) => {
+            const text = line.words.map((w) => w.w).join(' ');
+            ctx.fillText(text, cx, below + i * s * 1.25);
+            boxes.push({ id: e.id, text, x: ctx.textAlign === 'left' ? cx : cx - line.width / 2, y: below + i * s * 1.25 - s * 0.8, w: line.width, h: s, size: s, alpha: ctx.globalAlpha });
+          });
+        }
+        if (e.source) {
+          ctx.globalAlpha = a * 0.75;
+          ctx.fillStyle = pal.muted;
+          ctx.font = font(24 * U, 500, fam);
+          ctx.fillText(e.source, cx, H * 0.9);
+          const sw = ctx.measureText(e.source).width;
+          boxes.push({ id: e.id, text: e.source, x: ctx.textAlign === 'left' ? cx : cx - sw / 2, y: H * 0.9 - 20 * U, w: sw, h: 24 * U, size: 24 * U, alpha: ctx.globalAlpha });
+        }
+        ctx.restore();
+      },
+
+      /** A logo image that scales in with a soft glow. params: image, width (share of frame width), x, y */
+      logo(e, t) {
+        const img = assets.images[e.image];
+        if (!img) return;
+        const a = window_(t, e.start, e.end, 0.7, 0.6);
+        if (a <= 0) return;
+        const k = expo(e.start, e.start + 1.4, t);
+        const w = (e.width || 0.32) * W * lerp(0.86, 1, k);
+        const h = w * ((img.height || 1) / (img.width || 1));
+        const x = (e.x ?? 0.5) * W - w / 2;
+        const y = (e.y ?? 0.45) * H - h / 2;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.shadowColor = rgba(pal.accent, 0.5);
+        ctx.shadowBlur = 50 * U * k;
+        ctx.drawImage(e.tint ? tinted(e.image, img, e.tint) : img, x, y, w, h);
+        ctx.restore();
+      },
+
+      /** Spoken words shown at the bottom, a few at a time, the current one brighter. */
+      captions(e, t) {
+        if (!words.length) return;
+        const now = words.filter((w) => w.t <= t && t <= (w.e ?? w.t + 0.4) + 0.6);
+        if (!now.length) return;
+        const last = now[now.length - 1];
+        const i = words.indexOf(last);
+        const group = words.slice(Math.max(0, i - 5), i + 1).filter((w) => t - (w.e ?? w.t) < 2.5);
+        const text = group.map((w) => w.w).join(' ');
+        ctx.save();
+        ctx.textAlign = 'center';
+        const size = 34 * U;
+        ctx.font = font(size, 600, fam);
+        const tw = ctx.measureText(text).width;
+        ctx.globalAlpha = 0.85;
+        ctx.fillStyle = rgba('#000000', 0.55);
+        ctx.beginPath();
+        ctx.roundRect(W / 2 - tw / 2 - 24 * U, H * 0.9 - size, tw + 48 * U, size * 1.6, 12 * U);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = pal.text;
+        ctx.fillText(text, W / 2, H * 0.9 + size * 0.22);
+        boxes.push({ id: e.id || 'captions', text, x: W / 2 - tw / 2, y: H * 0.9 - size * 0.8, w: tw, h: size, size, alpha: 1 });
+        ctx.restore();
+      },
+    };
+
+    function seek(t) {
+      boxes.length = 0;
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.globalAlpha = 1;
+      ctx.fillStyle = pal.bg;
+      ctx.fillRect(0, 0, W, H);
+      // a slow camera: the whole frame drifts and breathes a little
+      const cam = timeline.camera === false ? null : { s: 1 + 0.012 * Math.sin(t * 0.21), x: 6 * U * Math.sin(t * 0.13), y: 4 * U * Math.cos(t * 0.17) };
+      if (cam) ctx.setTransform(cam.s, 0, 0, cam.s, (W - W * cam.s) / 2 + cam.x, (H - H * cam.s) / 2 + cam.y);
+      for (const e of events) if (e.type === 'background') drawers.background(e, t);
+      drawParticles(t);
+      for (const e of events) {
+        if (e.type === 'background' || e.type === 'captions') continue;
+        if (t < e.start - 0.05 || t > e.end + 0.05) continue;
+        const d = drawers[e.type];
+        if (d) d(e, t);
+      }
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      for (const e of events) if (e.type === 'captions') drawers.captions(e, t);
+      return boxes.slice();
+    }
+
+    return { seek, width: W, height: H, duration: timeline.durationSec };
+  }
+
+  // ------------------------------------------------------------------ asset helpers
+  /** Turns an image (for example a logo) into a point set by sampling its bright or opaque pixels. */
+  function pointsFromImage(img, count, seed) {
+    const w = 360;
+    const h = Math.max(1, Math.round((w * (img.height || 1)) / (img.width || 1)));
+    const c = document.createElement('canvas');
+    c.width = w;
+    c.height = h;
+    const x = c.getContext('2d');
+    x.drawImage(img, 0, 0, w, h);
+    const d = x.getImageData(0, 0, w, h).data;
+    const on = [];
+    for (let y = 0; y < h; y++) for (let i = 0; i < w; i++) {
+      const k = (y * w + i) * 4;
+      const lum = (d[k] + d[k + 1] + d[k + 2]) / 765;
+      if (d[k + 3] > 100 && lum > 0.08) on.push([i, y, lum]);
+    }
+    if (!on.length) return [];
+    const rnd = seeded(seed || 7);
+    const s = Math.max(w, h) / 2;
+    const out = [];
+    for (let i = 0; i < count; i++) {
+      const p = on[Math.floor(rnd() * on.length)];
+      out.push([(p[0] + rnd() - w / 2) / s, -(p[1] + rnd() - h / 2) / s, 0, 0.4 + 0.6 * p[2]]);
+    }
+    return out;
+  }
+
+  /** Points along the outline of text, for a particle title. */
+  function pointsFromText(text, count, fontFamily, seed) {
+    const c = document.createElement('canvas');
+    c.width = 1400;
+    c.height = 300;
+    const x = c.getContext('2d');
+    x.fillStyle = '#fff';
+    x.font = `800 200px ${fontFamily || 'Inter, Arial, sans-serif'}`;
+    x.textAlign = 'center';
+    x.textBaseline = 'middle';
+    x.fillText(text, 700, 150);
+    const img = { width: 1400, height: 300 };
+    const d = x.getImageData(0, 0, 1400, 300).data;
+    const on = [];
+    for (let y = 0; y < 300; y += 2) for (let i = 0; i < 1400; i += 2) if (d[(y * 1400 + i) * 4 + 3] > 128) on.push([i, y]);
+    const rnd = seeded(seed || 11);
+    const out = [];
+    for (let i = 0; i < count && on.length; i++) {
+      const p = on[Math.floor(rnd() * on.length)];
+      out.push([(p[0] - 700) / 700, -(p[1] - 150) / 700, 0, 1]);
+    }
+    return out;
+    void img;
+  }
+
+  root.SnowFilm = { createFilm, pointsFromImage, pointsFromText, version: 1 };
+})(typeof window !== 'undefined' ? window : globalThis);

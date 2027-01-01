@@ -24,7 +24,8 @@ export async function POST(req: NextRequest) {
   if (!workerAuthOk(req, jobId)) return NextResponse.json({ error: 'unauthorized' }, { status: 401 });
   const job = await getFilmJob(jobId);
   if (!job) return NextResponse.json({ error: 'Job not found' }, { status: 404 });
-  if (fromJobId !== jobId && fromJobId !== job.input.sourceJobId) {
+  // readJobs is written by the server when it creates the job (render and mux jobs read their film's folders).
+  if (fromJobId !== jobId && fromJobId !== job.input.sourceJobId && !(job.input.readJobs ?? []).includes(fromJobId)) {
     return NextResponse.json({ error: 'This job may not read that folder.' }, { status: 403 });
   }
   if (names.some((n) => !NAME.test(n) || n.includes('..'))) return NextResponse.json({ error: 'Invalid file name.' }, { status: 400 });

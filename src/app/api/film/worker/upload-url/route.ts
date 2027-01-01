@@ -13,6 +13,8 @@ const TYPES: Record<string, string> = {
   zip: 'application/zip',
   txt: 'text/plain',
   mp3: 'audio/mpeg',
+  mp4: 'video/mp4',
+  wav: 'audio/wav',
 };
 
 const Body = z.object({
