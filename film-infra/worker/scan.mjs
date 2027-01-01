@@ -218,11 +218,180 @@ function scanMermaid(files, texts) {
   return out;
 }
 
+// ---------------------------------------------------------------- code graph (for an architecture diagram when there is no Mermaid)
+const CODE_EXT = ['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.vue', '.svelte'];
+const RESOLVE_EXT = ['', '.ts', '.tsx', '.js', '.jsx', '.mjs', '.cjs', '.vue', '.svelte', '/index.ts', '/index.tsx', '/index.js', '/index.jsx'];
+
+/** The library a CDN address loads: cdnjs/jsdelivr/unpkg paths, a name-version folder, or else the file name. */
+export function libFromUrl(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    return url.slice(0, 60);
+  }
+  const parts = u.pathname.split('/').filter(Boolean);
+  const after = (marker) => {
+    const i = parts.indexOf(marker);
+    return i >= 0 && parts[i + 1] ? parts[i + 1] : null;
+  };
+  const named = after('libs') ?? after('npm') ?? (u.hostname.includes('unpkg') ? parts[0] : null);
+  if (named) {
+    const scoped = named.startsWith('@') && parts[parts.indexOf(named) + 1] ? `${named}/${parts[parts.indexOf(named) + 1]}` : named;
+    return scoped.replace(/@[^/]*$/, '');
+  }
+  const versioned = parts.find((p) => /^[a-z][\w.-]*?-\d+\.\d+/i.test(p));
+  if (versioned) return versioned.replace(/-\d+\.\d+.*$/, '');
+  const file = (parts.at(-1) ?? '').replace(/(\.min)?\.(js|css|mjs)$/i, '').replace(/[.-]\d+\.\d+.*$/, '').replace(/\.(full|umd|bundle|prod|production)$/i, '');
+  if (file && !/^[\d.]+$/.test(file)) return file;
+  // a bare version such as cdn.tailwindcss.com/3.4.1: name it after the host
+  const host = u.hostname.split('.').filter((h) => !['www', 'cdn', 'code', 'static', 'js'].includes(h));
+  return host.length > 1 ? host[host.length - 2] : u.hostname;
+}
+
+/** Groups files by folder (two levels, three under apps/ packages/ src/) so a large repo gives a readable diagram. */
+function groupOf(id) {
+  if (id.startsWith('lib:')) return id;
+  const parts = id.split('/');
+  if (parts.length === 1) return '(root)';
+  const deep = ['apps', 'packages', 'services', 'src', 'libs'].includes(parts[0]) ? 3 : 2;
+  return parts.slice(0, Math.min(deep, parts.length - 1)).join('/');
+}
+
+/** Nodes are files and outside libraries, edges are "loads" relations, each with the file and line that states it. */
+function scanCodeGraph(files, texts) {
+  const byPath = new Set(files.map((f) => f.path));
+  const nodes = new Map();
+  const edges = [];
+  const edgeKeys = new Set();
+  const kindOf = (p) => (/\.html?$/.test(p) ? 'page' : /\.(css|scss)$/.test(p) ? 'style' : 'module');
+  const node = (id, kind) => {
+    if (!nodes.has(id)) nodes.set(id, { id, kind });
+    return id;
+  };
+  const edge = (from, to, kind, file, line) => {
+    const key = `${from}>${to}>${kind}`;
+    if (edges.length < 5000 && from !== to && !edgeKeys.has(key)) {
+      edgeKeys.add(key);
+      edges.push({ from, to, kind, file, line });
+    }
+  };
+  const resolveLocal = (fromFile, spec) => {
+    const clean = spec.split(/[?#]/)[0];
+    if (!clean || /^(https?:|data:|mailto:|\/\/)/.test(clean)) return null;
+    const base = clean.startsWith('/') ? clean.slice(1) : path.posix.join(path.posix.dirname(fromFile), clean);
+    const norm = path.posix.normalize(base);
+    for (const ext of RESOLVE_EXT) if (byPath.has(norm + ext)) return norm + ext;
+    if (clean.startsWith('/')) {
+      // root-relative paths in web apps usually point into public/
+      const pub = files.find((f) => f.path.endsWith(`/public${clean}`) || f.path === `public${clean}`);
+      if (pub) return pub.path;
+    }
+    return null;
+  };
+  // Workspace packages: a package.json below the root with a name. Imports of that name go to its entry file.
+  const workspace = new Map();
+  for (const f of files) {
+    if (path.posix.basename(f.path) !== 'package.json' || !f.path.includes('/')) continue;
+    try {
+      const pkg = JSON.parse(texts.get(f.path) ?? '');
+      if (typeof pkg.name !== 'string') continue;
+      const dir = path.posix.dirname(f.path);
+      const main = [pkg.main, pkg.module, pkg.types, 'src/index.ts', 'src/index.tsx', 'src/index.js', 'index.ts', 'index.js']
+        .filter((m) => typeof m === 'string')
+        .map((m) => path.posix.normalize(path.posix.join(dir, m)))
+        .find((p) => byPath.has(p));
+      workspace.set(pkg.name, main ?? f.path);
+    } catch {
+      // not JSON
+    }
+  }
+  for (const f of files) {
+    const text = texts.get(f.path);
+    if (!text) continue;
+    if (f.ext === '.html' || f.ext === '.htm') {
+      node(f.path, 'page');
+      const tags = /<(script)\b[^>]*\bsrc=["']([^"']+)["']|<(link)\b[^>]*\brel=["']stylesheet["'][^>]*\bhref=["']([^"']+)["']|<(a)\b[^>]*\bhref=["']([^"'#]+)["']/gi;
+      for (let m; (m = tags.exec(text)); ) {
+        const spec = m[2] ?? m[4] ?? m[6];
+        const kind = m[1] ? 'script' : m[3] ? 'style' : 'link';
+        const line = lineOf(text, m.index);
+        if (/^https?:\/\//i.test(spec)) {
+          if (kind !== 'link') edge(f.path, node(`lib:${libFromUrl(spec)}`, 'external'), kind, f.path, line);
+          continue;
+        }
+        const target = resolveLocal(f.path, spec);
+        // a link counts only between pages; links to documents or data files are not architecture
+        if (target && (kind !== 'link' || /\.html?$/.test(target))) edge(f.path, node(target, kindOf(target)), kind, f.path, line);
+      }
+    } else if (CODE_EXT.includes(f.ext)) {
+      const re = /(?:^|[^.\w])(?:import\s+(?:[^'"]*?\sfrom\s+)?|export\s+[^'"]*?\sfrom\s+|require\(\s*|import\(\s*)['"]([^'"]+)['"]/g;
+      for (let m; (m = re.exec(text)); ) {
+        const spec = m[1];
+        const line = lineOf(text, m.index);
+        if (spec.startsWith('.') || spec.startsWith('/') || spec.startsWith('@/') || spec.startsWith('~/')) {
+          const target = resolveLocal(f.path, spec.startsWith('@/') || spec.startsWith('~/') ? `/src/${spec.slice(2)}` : spec) ?? (spec.startsWith('@/') ? resolveLocal(f.path, `/${spec.slice(2)}`) : null);
+          if (target) edge(node(f.path, 'module'), node(target, kindOf(target)), 'import', f.path, line);
+        } else if (!spec.startsWith('node:')) {
+          const pkg = spec.startsWith('@') ? spec.split('/').slice(0, 2).join('/') : spec.split('/')[0];
+          const own = workspace.get(pkg);
+          // a monorepo's own package is part of the architecture, not an outside library
+          if (own) edge(node(f.path, 'module'), node(own, kindOf(own)), 'import', f.path, line);
+          else edge(node(f.path, 'module'), node(`lib:${pkg}`, 'external'), 'import', f.path, line);
+        }
+      }
+      const glob = /\bwindow\.([A-Z][A-Za-z0-9_]{2,})\s*=/g;
+      for (let m; (m = glob.exec(text)); ) {
+        const n = nodes.get(node(f.path, 'module'));
+        n.exportsGlobal = [...new Set([...(n.exportsGlobal ?? []), m[1]])].slice(0, 5);
+      }
+    }
+  }
+  // how often each outside library is used, so a diagram can keep the important ones
+  const uses = {};
+  for (const e of edges) if (e.to.startsWith('lib:')) uses[e.to] = (uses[e.to] ?? 0) + 1;
+  const list = [...nodes.values()].map((n) => (n.kind === 'external' ? { ...n, uses: uses[n.id] ?? 0 } : n));
+
+  // Folder-level graph: what a diagram of a large repo is drawn from. Each edge keeps a count and example sources.
+  const groups = new Map();
+  for (const n of list) {
+    const g = groupOf(n.id);
+    const e = groups.get(g) ?? { id: g, kind: n.kind === 'external' ? 'external' : 'folder', files: 0, pages: 0 };
+    if (n.kind !== 'external') e.files++;
+    if (n.kind === 'page') e.pages++;
+    groups.set(g, e);
+  }
+  const gEdges = new Map();
+  for (const e of edges) {
+    const from = groupOf(e.from);
+    const to = groupOf(e.to);
+    if (from === to) continue;
+    const key = `${from}>${to}`;
+    const ge = gEdges.get(key) ?? { from, to, count: 0, examples: [] };
+    ge.count++;
+    if (ge.examples.length < 3) ge.examples.push({ file: e.file, line: e.line });
+    gEdges.set(key, ge);
+  }
+  return {
+    nodes: list.slice(0, 400),
+    edges: edges.slice(0, 600),
+    nodeCount: list.length,
+    edgeCount: edges.length,
+    groups: [...groups.values()].sort((a, b) => b.files - a.files).slice(0, 80),
+    groupEdges: [...gEdges.values()].sort((a, b) => b.count - a.count).slice(0, 200),
+    // A flat repo (few folders) is drawn file by file; a large one folder by folder.
+    suggestedLevel: [...groups.values()].filter((g) => g.kind === 'folder').length >= 3 ? 'folder' : 'file',
+  };
+}
+
 // ---------------------------------------------------------------- routes, architecture signals, facts
 function scanRoutes(files, texts) {
   const pages = [];
   const api = [];
   const html = files.filter((f) => f.ext === '.html' || f.ext === '.htm').slice(0, 30).map((f) => f.path);
+  const framework = files.some((f) => /(^|\/)app\/(?:.*\/)?page\.(tsx|jsx|ts|js)$/.test(f.path) || /(^|\/)pages\/[^/]+\.(tsx|jsx)$/.test(f.path));
+  // A static site: every HTML file outside test and example folders is a page. Framework apps route through code instead.
+  if (!framework) for (const p of html) if (!/(^|\/)(test|tests|__tests__|e2e|fixtures|examples?)\//.test(p)) pages.push({ route: ('/' + p.replace(/(^|\/)index\.html?$/, '$1').replace(/\.html?$/, '')).replace(/\/+$/, '') || '/', file: p, kind: 'static-html' });
   const routeOf = (p, marker) => {
     const after = p.slice(p.indexOf(marker) + marker.length).replace(/\/?(page|route)\.(tsx|jsx|ts|js)$/, '').replace(/\.(tsx|jsx|ts|js)$/, '');
     const cleaned = after.split('/').filter((s) => s && !/^\(.*\)$/.test(s)).join('/');
@@ -360,7 +529,40 @@ function scanFacts(files, texts) {
       }
     }
   }
-  return { readme: readme?.path ?? null, title, tagline, headings, facts };
+  const strip = (s) => s.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
+  // Feature points: bullets, numbered items and table rows under each heading of the README and top-level docs.
+  const points = [];
+  for (const f of docs.slice(0, 8)) {
+    const text = texts.get(f.path);
+    if (!text) continue;
+    let section = null;
+    let inFence = false;
+    const lines = text.split('\n');
+    for (let i = 0; i < lines.length && points.length < 120; i++) {
+      const line = lines[i].trim();
+      if (/^```/.test(line)) inFence = !inFence;
+      if (inFence || !line) continue;
+      const h = /^(#{1,4})\s+(.+)$/.exec(line);
+      if (h) {
+        section = strip(h[2]).slice(0, 100);
+        continue;
+      }
+      const bullet = /^(?:[-*+]|\d+[.)])\s+(.{12,})$/.exec(line);
+      if (bullet && !/^\[[ xX]\]/.test(bullet[1])) {
+        points.push({ section, kind: 'bullet', text: strip(bullet[1]).slice(0, 240), file: f.path, line: i + 1 });
+        continue;
+      }
+      if (line.startsWith('|') && !/^\|[\s:|-]+\|?$/.test(line)) {
+        // the header row of a table is followed by its |---| separator line
+        if (/^\|[\s:|-]+\|?$/.test((lines[i + 1] ?? '').trim())) continue;
+        const cells = line.split('|').map((c) => strip(c)).filter(Boolean);
+        if (cells.length >= 2 && !/^-+$/.test(cells[0])) points.push({ section, kind: 'table-row', cells: cells.slice(0, 6), file: f.path, line: i + 1 });
+      }
+    }
+  }
+  if (tagline) tagline = strip(tagline);
+  if (title) title = strip(title);
+  return { readme: readme?.path ?? null, title, tagline, headings, facts, points };
 }
 
 /** Scans an unpacked repository folder. `log` receives progress lines. */
@@ -402,6 +604,7 @@ export function scanRepo(root, log = () => {}) {
     mermaid: scanMermaid(files, texts),
     routes: scanRoutes(files, texts),
     architecture: scanArchitecture(files, texts, root),
+    codeGraph: scanCodeGraph(files, texts),
     docs: scanFacts(files, texts),
   };
 }
