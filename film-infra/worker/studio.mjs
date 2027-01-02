@@ -109,6 +109,7 @@ export async function designDiagrams({ kit, chosen, keys, work, palette, onUsage
           ? `Section heading: ${c.mermaid.heading ?? 'none'}\nFile: ${c.source?.file}:${c.source?.line}\nNode ids: ${(g.nodes ?? []).map((n) => n.id).join(', ') || 'see the block'}\n\`\`\`mermaid\n${c.mermaid.raw}\n\`\`\``
           : `An architecture diagram built from the code graph. Nodes (id: label, files):\n${(g.nodes ?? []).map((n) => `${n.id}: ${n.label} (${(n.sources ?? []).join(', ')})`).join('\n')}\nEdges:\n${(g.edges ?? []).map((e) => `${e.from} -> ${e.to}${e.label ? ` (${e.label})` : ''}`).join('\n')}`;
         const allowedText = [c.title, c.mermaid?.raw ?? '', c.mermaid?.heading ?? '', ...labels, ...(g.nodes ?? []).flatMap((n) => n.sources ?? [])].join('\n');
+        const d = await designDiagram({ page, keys, work, id: c.id, title: c.title, source, allowedText, nodeIds: (g.nodes ?? []).map((n) => n.id), palette, onUsage, checkImage: check, checkAnswer: [pair[0][0], pair[1][0]], event });
         let design = null;
         if (d.ok && d.serious.length <= 2) design = { svg: d.svg, steps: d.steps, preview: d.preview, type: d.meta?.type ?? null, problems: d.problems.length, by: 'kiro' };
         else {

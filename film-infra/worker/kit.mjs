@@ -15,6 +15,7 @@ import { extractJson, runKiro } from './kiro.mjs';
 const MODEL_KIT = 'claude-sonnet-5.5';
 const MODEL_LOOK = 'claude-haiku-5.5';
 const MAX_PICTURES = 12;
+const MAX_REPO_MODELS = 6;
 const MAX_DIAGRAMS = 12;
 const short = (s, n) => (String(s).length > n ? `${String(s).slice(0, n)}...` : String(s));
 
