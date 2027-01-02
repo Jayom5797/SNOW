@@ -47,8 +47,11 @@ export function wrap(text, size, maxW, maxLines, mono = false) {
         lines.push(cur);
         cur = '';
       }
-      lines.push(w.slice(0, per));
-      w = w.slice(per);
+      // a long name (a file path) breaks after a / . _ or - when it can, not in the middle of a word
+      const soft = Math.max(...['/', '.', '_', '-'].map((ch) => w.lastIndexOf(ch, per - 1)));
+      const cut = soft >= 3 ? soft + 1 : per;
+      lines.push(w.slice(0, cut));
+      w = w.slice(cut);
     }
     if (!cur) cur = w;
     else if ((cur + ' ' + w).length <= per) cur += ' ' + w;
@@ -302,7 +305,7 @@ function tryLayout(nodesIn, edgesIn, palette, max, compact, direction = {}) {
       lines.push(`<text x="${p.x + p.w / 2}" y="${Math.round(ty + noteSize)}" text-anchor="middle" font-family="DejaVu Sans Mono" font-size="${noteSize}" fill="${P.muted}">${esc(l)}</text>`);
       ty += noteSize + 6;
     }
-    return `<g data-node="${esc(n.id)}" data-motion-item data-step="${Math.min(8, stepOfNode(n.id))}"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="${P.surface}" stroke="${hot ? P.accent : P.text}" stroke-opacity="${hot ? 1 : 0.22}" stroke-width="${hot ? 2.5 : 1.5}"/>${lines.join('')}</g>`;
+    return `<g data-node="${esc(n.id)}" data-motion-item="" data-step="${Math.min(8, stepOfNode(n.id))}"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="${P.surface}" stroke="${hot ? P.accent : P.text}" stroke-opacity="${hot ? 1 : 0.22}" stroke-width="${hot ? 2.5 : 1.5}"/>${lines.join('')}</g>`;
   };
 
   const labelBoxes = [];
@@ -356,7 +359,7 @@ function tryLayout(nodesIn, edgesIn, palette, max, compact, direction = {}) {
         }
       }
     }
-    return `<g data-from="${esc(e.from)}" data-to="${esc(e.to)}" data-motion-item data-step="${step}"><path d="${d}" fill="none" stroke="${P.muted}" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr)"/>${label}</g>`;
+    return `<g data-from="${esc(e.from)}" data-to="${esc(e.to)}" data-motion-item="" data-step="${step}"><path d="${d}" fill="none" stroke="${P.muted}" stroke-width="2" stroke-linejoin="round" marker-end="url(#arr)"/>${label}</g>`;
   };
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><defs><marker id="arr" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 Z" fill="${P.muted}"/></marker></defs>${nodes.map(nodeSvg).join('')}${edges.map(edgeSvg).join('')}</svg>`;

@@ -73,10 +73,10 @@ const CHECK_COLORS = [['red', [220, 30, 30]], ['green', [30, 170, 60]], ['blue',
 async function codeDiagram({ page, graph, palette, allowedText, direction = {} }) {
   if ((graph.nodes ?? []).length < 2) return null;
   const r = layoutDiagram({ nodes: graph.nodes, edges: graph.edges ?? [], palette, ...direction });
-  if (!r.fits) return null;
+  if (!r.fits) return { failed: 'it does not fit the frame' };
   const chk = await checkDiagramSvg({ page, svg: r.svg, allowedText, nodeIds: (graph.nodes ?? []).map((n) => n.id) });
-  const serious = chk.problems.filter((p) => /overlap|leaves the allowed|spills|not parse/.test(p));
-  if (!chk.svg || serious.length) return null;
+  const serious = chk.problems.filter((p) => /overlap|leaves the allowed|spills|not parse|not in the source/.test(p));
+  if (!chk.svg || serious.length) return { failed: (serious[0] ?? chk.problems[0] ?? 'the SVG does not parse').slice(0, 160) };
   const preview = await previewSvg(page, chk.svg, palette.bg);
   return { svg: chk.svg, steps: r.steps, preview, type: 'flowchart', problems: chk.problems.length, focal: r.focal };
 }
@@ -170,9 +170,10 @@ export async function designDiagrams({ diagrams, keys, work, palette, onUsage: r
     for (const c of drawable) {
       try {
         const direction = checkDirection(directions[c.id], c.graph);
-        const d = (await codeDiagram({ page, graph: c.graph, palette, allowedText: allowedFor(c), direction })) ?? (await codeDiagram({ page, graph: c.graph, palette, allowedText: allowedFor(c) }));
-        if (!d) {
-          await event(`studio: diagram ${c.id} could not be laid out; it is drawn plainly`);
+        let d = await codeDiagram({ page, graph: c.graph, palette, allowedText: allowedFor(c), direction });
+        if (d?.failed && Object.keys(direction).length) d = await codeDiagram({ page, graph: c.graph, palette, allowedText: allowedFor(c) });
+        if (!d || d.failed) {
+          await event(`studio: diagram ${c.id} could not be laid out (${d?.failed ?? 'fewer than two boxes'}); it is drawn plainly`);
           continue;
         }
         await upload(c, { ...d, by: Object.keys(direction).length ? 'code+direction' : 'code' });

@@ -430,7 +430,8 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
     } else if (c.kind === 'screen') {
       const img = `screen_${c.id}`;
       assets.images[img] = `${collectJobId}/${c.screen.screenshot}`;
-      events.push({ id, type: 'screen', start, end, image: img, scale: 1.5, from: 0, toFrac: 0.55, width: 0.64, y: 0.53 });
+      // the capture's pixel scale: 1.5 for a full-page shot, 1 for a frame kept from the load recording
+      events.push({ id, type: 'screen', start, end, image: img, scale: c.screen.pixelScale ?? 1.5, from: 0, toFrac: 0.55, width: 0.64, y: 0.53 });
       if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.75, end: end - 0.3, size: 46, y: 0.075, text: heading, reveal: 0.14, highlight: (shot.highlight ?? []).map(norm) });
     } else if (c.kind === 'diagram' && c.designed) {
       const did = `dia_${c.id}`;

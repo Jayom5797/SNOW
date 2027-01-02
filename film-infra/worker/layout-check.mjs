@@ -10,6 +10,13 @@ const pal = { bg: '#0b0a10', surface: '#15131d', text: '#f4f1ff', muted: '#a9a4b
 
 // wrap
 assert.deepEqual(wrap('one two three', 20, 90, 2), ['one two', 'three']);
+// a file path breaks at a separator, not mid-word ("game/battleRun" + "ner.ts" was refused as invented text)
+assert.deepEqual(wrap('game/battleRunner.ts', 22, 220, 2), ['game/', 'battleRunner.ts']);
+// the SVG is valid XML (a bare data-motion-item attribute made every code diagram fail the check's XML parser)
+{
+  const r0 = layoutDiagram({ nodes: [{ id: 'a', label: 'A' }, { id: 'b', label: 'B' }], edges: [{ from: 'a', to: 'b' }], palette: pal });
+  assert.ok(!/data-motion-item(?!=)/.test(r0.svg), 'every attribute has a value');
+}
 assert.ok(wrap('a very long description that keeps going and going', 14, 120, 2, true).at(-1).endsWith('…'), 'cut text ends with an ellipsis');
 
 // layers: a chain, a fork and a cycle

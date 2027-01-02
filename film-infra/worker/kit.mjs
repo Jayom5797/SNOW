@@ -237,7 +237,7 @@ export async function runKit({ job, keys, report, uploadUrls, downloadUrls }) {
         const ref = `s${i + 1}`;
         writeFileSync(path.join(work, `${ref}.jpg`), Buffer.from(b64, 'base64'));
         put(`kit/previews/${ref}.jpg`, Buffer.from(b64, 'base64'), 'image/jpeg');
-        out.push({ ref, url: p.url, title: p.title, boxes: p.boxes.length, screenshot: p.screenshot.file, textSample: p.boxes.slice(0, 14).map((b) => b.text).join(' | ') });
+        out.push({ ref, url: p.url, title: p.title, boxes: p.boxes.length, screenshot: p.screenshot.file, pixelScale: p.screenshot.pixelScale ?? 1.5, textSample: p.boxes.slice(0, 14).map((b) => b.text).join(' | ') });
       }
       return out;
     };

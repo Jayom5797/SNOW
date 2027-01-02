@@ -438,11 +438,21 @@ export async function captureSite({ liveUrl, put, flush, log }) {
         } catch (err) {
           // a heavy WebGL page can take minutes to paint in full on CPU: the first screen is kept instead
           entry.errors.push(`full-page screenshot skipped: ${short(err.message, 80)}`);
-          shot = await page.screenshot({ type: 'jpeg', quality: 82, timeout: 20_000 });
+          shot = await page.screenshot({ type: 'jpeg', quality: 82, timeout: 20_000 }).catch((e2) => {
+            entry.errors.push(`screen screenshot skipped: ${short(e2.message, 80)}`);
+            return null;
+          });
         }
-        const file = `capture/${id}-full.jpg`;
-        put(file, shot, 'image/jpeg');
-        entry.screenshot = { file, cssWidth: VIEW.width, cssHeight: clipHeight, fullCssHeight: cssHeight, pixelScale: DSF, truncated: cssHeight > clipHeight };
+        if (shot) {
+          const file = `capture/${id}-full.jpg`;
+          put(file, shot, 'image/jpeg');
+          entry.screenshot = { file, cssWidth: VIEW.width, cssHeight: clipHeight, fullCssHeight: cssHeight, pixelScale: DSF, truncated: cssHeight > clipHeight };
+        } else {
+          // even one screen timed out (the Ghostlight game on CPU): the last frame recorded while the page loaded is the
+          // screenshot. It is the first screen only, at CSS size.
+          const lastFrame = manifest.sequences.find((q) => q.name === 'load' && q.pageId === id)?.frames?.at(-1);
+          if (lastFrame) entry.screenshot = { file: lastFrame.file, cssWidth: VIEW.width, cssHeight: VIEW.height, fullCssHeight: cssHeight, pixelScale: 1, truncated: true, fromLoadFrame: true };
+        }
         await flush();
       } catch (err) {
         entry.errors.push(short(err.message, 200));

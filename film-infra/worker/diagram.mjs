@@ -139,7 +139,7 @@ export function findProblems(measured, allowedText, nodeIds) {
   const allowedNums = new Set(numbersIn(allowedText));
   const { texts, nodes, items } = measured;
   for (const t of texts) {
-    const unknown = words(t.text).filter((w) => w.length > 2 && !STOP.has(w) && !/^\d/.test(w) && !allowed.has(stem(w)) && !(w.length >= 4 && allowedJoined.includes(w)));
+    const unknown = words(t.text).filter((w) => w.length > 2 && !STOP.has(w) && !/^\d/.test(w) && !allowed.has(stem(w)) && !(w.length >= 3 && allowedJoined.replace(/ /g, '').includes(w)));
     if (unknown.length) problems.push(`label "${t.text}" uses words that are not in the source (${unknown.slice(0, 4).join(', ')}); use the source's own words`);
     for (const n of numbersIn(t.text)) if (!allowedNums.has(n)) problems.push(`label "${t.text}" has the number ${n}, which is not in the source`);
     if (t.x < SAFE.left - 1 || t.x + t.w > SAFE.right + 1 || t.y < SAFE.top - 1 || t.y + t.h > SAFE.bottom + 1) problems.push(`label "${t.text}" leaves the allowed area (x ${SAFE.left}..${SAFE.right}, y ${SAFE.top}..${SAFE.bottom}): it spans x ${Math.round(t.x)}..${Math.round(t.x + t.w)}, y ${Math.round(t.y)}..${Math.round(t.y + t.h)}`);
