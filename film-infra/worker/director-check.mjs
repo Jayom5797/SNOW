@@ -4,7 +4,8 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { buildTimeline, checkScript, mustSayLines, numbersIn, paletteFrom, sceneData, shotMenu } from './director.mjs';
+import { ruleTemplates } from './studio.mjs';
+import { buildTimeline, checkScript, defaultChoice, maxChapters, mustSayLines, numbersIn, paletteFrom, sceneData, shotMenu } from './director.mjs';
 
 const [dir, kitJobId, out] = process.argv.slice(2);
 const kit = JSON.parse(readFileSync(path.join(dir, 'kit.json'), 'utf8'));
@@ -19,6 +20,18 @@ if (!kit.components.some((c) => c.kind === 'model')) {
 // a stand-in designed diagram on the first diagram, so the designed path is built too
 const firstDiagram = kit.components.find((c) => c.kind === 'diagram');
 if (firstDiagram && !firstDiagram.designed) Object.assign(firstDiagram, { designed: `kit/data/${firstDiagram.id}.diagram.json`, design: { type: 'architecture', steps: [{ step: 1, labels: ['Keyboard'] }, { step: 2, labels: ['battle runner'] }] } });
+// the default choice: at least one of every kind, then by score with no kind over about 40 %, sized to the length
+{
+  const part = (id, kind, score) => ({ id, kind, score, status: 'ready' });
+  const k = { components: [...Array.from({ length: 10 }, (_, i) => part(`p${i}`, 'picture', 9)), part('m1', 'model', 5), part('m2', 'model', 4), part('m3', 'model', 3), part('d1', 'diagram', 2), part('d2', 'diagram', 1), part('pal', 'palette', 8)] };
+  const pick = defaultChoice(k, 90);
+  const kinds = (ids) => ids.map((id) => k.components.find((c) => c.id === id).kind);
+  assert.ok(kinds(pick).includes('model') && kinds(pick).includes('diagram'), `every kind is in the default choice: ${pick.join(',')}`);
+  assert.ok(kinds(pick).filter((x) => x === 'picture').length <= Math.ceil((maxChapters(90) + 2) * 0.4), 'pictures do not take over');
+  assert.ok(pick.includes('pal'), 'the palette is always chosen');
+  assert.ok(pick.length <= maxChapters(90) + 3, `sized to the film: ${pick.length}`);
+  console.log(`default choice for 10 pictures, 3 models, 2 diagrams at 90 s: ${kinds(pick).join(' ')}`);
+}
 const { usable, grounding } = shotMenu(kit, null);
 console.log(`shots: ${usable.map((u) => `${u.id}:${u.shot}`).join(' ')}`);
 
@@ -64,10 +77,14 @@ const factAt = chapters.findIndex((c) => kit.components.find((x) => x.id === c.s
 assert.ok(sceneData({ kit, script, chapters: timed, i: factAt }), 'a fact chapter has scene data');
 assert.equal(sceneData({ kit, script, chapters: timed, i: chapters.findIndex((c) => c.shot.use === 'title') })?.kind, 'title');
 assert.equal(sceneData({ kit, script, chapters: timed, i: chapters.findIndex((c) => kit.components.find((x) => x.id === c.shot.use)?.kind === 'picture') }), null, 'a picture chapter keeps its own shot');
-const timeline = buildTimeline({ kit, kitJobId, collectJobId: kit.sourceJobId, script, chapters: timed, palette: paletteFrom(kit), audioKey: 'film-x/narration.wav', scenes: { [factAt]: { code: 's.text(s.data.heading, 100, 100, {});', skill: 'snow-x' } } });
+const timeline = buildTimeline({ kit, kitJobId, collectJobId: kit.sourceJobId, script, chapters: timed, palette: paletteFrom(kit), audioKey: 'film-x/narration.wav', scenes: { [factAt]: { code: 's.text(s.data.heading, 100, 100, {});', skill: 'snow-x' } }, templates: ruleTemplates(chapters.map((c, i) => ({ i, sd: sceneData({ kit, script, chapters: timed, i }) })).filter((x) => x.sd && x.i !== factAt).map(({ i, sd }) => ({ index: i, kind: sd.kind, duration: sd.duration, data: sd.data }))) });
+const tplEvents = timeline.events.filter((e) => e.type === 'template');
+assert.ok(tplEvents.length >= 1, 'text chapters get scene templates');
+assert.ok(tplEvents.every((e) => e.data && e.template), 'template events carry their data');
+console.log(`templates: ${tplEvents.map((e) => e.template).join(' ')}`);
 assert.ok(timeline.events.some((e) => e.type === 'scene' && e.scene === `ch${factAt + 1}`), 'the designed scene replaces the plain fact layout');
 assert.ok(timeline.scenes[`ch${factAt + 1}`]?.data?.heading, 'the scene carries its data');
-assert.ok(timeline.events.some((e) => e.type === 'model') && Object.keys(timeline.assets.models).length === 1, 'the model shot and asset are built');
+assert.ok(timeline.events.some((e) => e.type === 'model') && Object.keys(timeline.assets.models).length >= 1, 'the model shot and asset are built');
 console.log(`timeline: ${timeline.durationSec} s, ${timeline.events.length} events, ${timeline.words.length} words, palette ${JSON.stringify(timeline.palette)}`);
 console.log(`assets: ${JSON.stringify(timeline.assets)}`);
 if (out) writeFileSync(out, JSON.stringify(timeline, null, 1));

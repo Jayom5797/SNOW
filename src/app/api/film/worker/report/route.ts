@@ -5,13 +5,14 @@ import { redactKeys, workerAuthOk } from '@/lib/film/guard';
 import { getFilmJob, totalCredits, updateFilmJob } from '@/lib/film/jobs';
 import { drainFilmQueue } from '@/lib/film/queue';
 import { onJobStartFailed, onMuxFinished, onRenderFinished, startRenders } from '@/lib/film/render';
-import { startKitFor } from '@/lib/film/start';
+import { startFilmFor, startKitFor } from '@/lib/film/start';
 
 export const runtime = 'nodejs';
 
 const Report = z.object({
   jobId: z.string().max(64),
-  type: z.enum(['event', 'usage', 'result', 'error']),
+  type: z.enum(['event', 'usage', 'result', 'error', 'stage']),
+  stage: z.enum(['scan-ready']).optional(),
   message: z.string().max(600).optional(),
   usage: z
     .object({
@@ -44,7 +45,7 @@ export async function POST(req: NextRequest) {
   }
 
   const job = await updateFilmJob(report.jobId, (j) => {
-    if (report.type === 'event' && report.message) j.events.push({ at, message: report.message });
+    if ((report.type === 'event' || report.type === 'stage') && report.message) j.events.push({ at, message: report.message });
     if (report.type === 'usage' && report.usage) {
       j.usage.push({
         at,
@@ -73,9 +74,16 @@ export async function POST(req: NextRequest) {
     }
   });
 
-  // A finished collect job that asked for it starts its kit job here, so nothing waits on the browser.
-  if (report.type === 'result' && job?.kind === 'collect' && job.input.autoKit && !job.kitJobId) {
-    await startKitFor(job).catch((err) => console.error('kit start failed:', err instanceof Error ? err.message : err));
+  // A collect job that asked for it starts its kit job here, so nothing waits on the browser. The kit starts as soon as the
+  // scan is ready and adds the site screens when the capture lands (speed work); a collect without a scan starts it at the end.
+  const kitNow = (report.type === 'stage' && report.stage === 'scan-ready') || report.type === 'result';
+  if (kitNow && job?.kind === 'collect' && job.input.autoKit && !job.kitJobId) {
+    const captureRunning = report.type === 'stage' && Boolean(job.input.liveUrl);
+    await startKitFor(job, { waitForCapture: captureRunning }).catch((err) => console.error('kit start failed:', err instanceof Error ? err.message : err));
+  }
+  // Auto: a finished kit starts its film from the default choice (no choice screen)
+  if (report.type === 'result' && job?.kind === 'kit' && job.input.autoFilm && !job.filmJobId) {
+    await startFilmFor(job, { durationSec: job.input.durationSec }).catch((err) => console.error('auto film start failed:', err instanceof Error ? err.message : err));
   }
   // The film pipeline moves on from here too: director done -> segments; segment done -> join; join done -> film done.
   const finished = report.type === 'result' || report.type === 'error';

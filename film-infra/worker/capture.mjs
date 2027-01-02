@@ -9,8 +9,13 @@ import { checkPublicUrl, hostIsPublic } from './guard.mjs';
 const VIEW = { width: 1280, height: 800 };
 const DSF = 1.5;
 const MAX_EXTRA_PAGES = 5;
-const MAX_CANVAS_SEQUENCES = 3;
-const LOAD_RECORD_MS = 40_000;
+const MAX_CANVAS_SEQUENCES = 1;
+// Time budget (speed work): the Ghostlight capture took 9 min, most of it recording and processing frames while a WebGL game
+// drew on the same CPU. The home page gets CAPTURE_BUDGET_MS in all; later steps are skipped once it is spent.
+const LOAD_RECORD_MS = 12_000;
+const CAPTURE_BUDGET_MS = 150_000;
+const EXTRA_PAGE_MS = 35_000;
+const EXTRA_PAGES_AT_ONCE = 3;
 const MAX_FULLPAGE_CSS_HEIGHT = 16_000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const short = (s, n = 200) => (String(s).length > n ? `${String(s).slice(0, n)}...` : String(s));
@@ -251,6 +256,8 @@ async function pageLinks(page, origin) {
  */
 export async function captureSite({ liveUrl, put, flush, log }) {
   const start = await checkPublicUrl(liveUrl);
+  const began = Date.now();
+  const left = () => CAPTURE_BUDGET_MS - (Date.now() - began);
   const blocked = [];
   const warnings = [];
   const { browser, sandbox } = await launch(log);
@@ -284,7 +291,7 @@ export async function captureSite({ liveUrl, put, flush, log }) {
             return { status: resp ? resp.status() : null, loadedAt };
           });
           entry.status = rec.outcome.status;
-          const stored = await storeFrames(analyzer, put, 'capture/seq-load', rec.raw, 60);
+          const stored = await storeFrames(analyzer, put, 'capture/seq-load', rec.raw, 24);
           manifest.sequences.push({ name: 'load', pageId: id, loadedAtMs: rec.outcome.loadedAt, totalMs: rec.totalMs, framesProduced: stored.produced, frames: stored.frames });
           manifest.pageState = await page.evaluate(() => {
             const tree = document.querySelector('#tree');
@@ -316,11 +323,11 @@ export async function captureSite({ liveUrl, put, flush, log }) {
           };
           const scrollStart = Date.now();
           const scrollRaw = [];
-          const steps = Math.min(24, Math.max(1, Math.ceil(Math.min(total, 14_000) / 600)));
-          for (let i = 0; i < steps; i++) {
-            const y = Math.min(i * 600, Math.max(0, total - VIEW.height));
+          const steps = left() < 60_000 ? 0 : Math.min(10, Math.max(1, Math.ceil(Math.min(total, 14_000) / 900)));
+          for (let i = 0; i < steps && left() > 45_000; i++) {
+            const y = Math.min(i * 900, Math.max(0, total - VIEW.height));
             await scrollInstant(page, y);
-            await sleep(500);
+            await sleep(250);
             try {
               const s = await shoot();
               scrollRaw.push({ data: s.data, at: s.at - scrollStart, scrollY: y });
@@ -328,7 +335,7 @@ export async function captureSite({ liveUrl, put, flush, log }) {
               entry.errors.push(`scroll step ${i + 1}: ${short(err.message, 80)}`);
             }
           }
-          const storedScroll = await storeFrames(analyzer, put, 'capture/seq-scroll', scrollRaw, 40);
+          const storedScroll = await storeFrames(analyzer, put, 'capture/seq-scroll', scrollRaw, 12);
           manifest.sequences.push({ name: 'scroll', pageId: id, pageHeight: total, totalMs: Date.now() - scrollStart, framesProduced: storedScroll.produced, frames: storedScroll.frames });
           log(`capture: scroll sequence ${storedScroll.frames.length} frames over ${Math.round((Date.now() - scrollStart) / 100) / 10}s`);
           await flush();
@@ -336,6 +343,7 @@ export async function captureSite({ liveUrl, put, flush, log }) {
           // Big canvases below the fold (scroll-triggered effects): bring each to the middle of the screen and photograph it for up to 9 s.
           const below = entry.canvases.filter((c) => c.w * c.h >= 100_000 && c.y > VIEW.height).sort((a, b) => a.y - b.y).slice(0, MAX_CANVAS_SEQUENCES);
           for (const [i, c] of below.entries()) {
+            if (left() < 40_000) break;
             // A canvas inside a position:sticky container is driven by scroll position: its picture depends on how far the
             // container has scrolled, not on time. Sweep the container's whole range. Otherwise record it over time.
             const pinned = await page.evaluate((index) => {
@@ -355,7 +363,7 @@ export async function captureSite({ liveUrl, put, flush, log }) {
               kind = 'scroll-sweep';
               const from = pinned.top;
               const to = Math.max(from, pinned.top + pinned.height - VIEW.height);
-              const n = Math.min(16, Math.max(4, Math.ceil((to - from) / 220)));
+              const n = Math.min(8, Math.max(4, Math.ceil((to - from) / 400)));
               for (let k = 0; k < n; k++) {
                 const y = Math.round(from + ((to - from) * k) / (n - 1));
                 await scrollInstant(page, y);
@@ -371,7 +379,7 @@ export async function captureSite({ liveUrl, put, flush, log }) {
               const y = Math.max(0, c.y - Math.max(0, (VIEW.height - c.h) / 2));
               await scrollInstant(page, y);
               await sleep(400);
-              while (Date.now() - start2 < 9000 && raw2.length < 10) {
+              while (Date.now() - start2 < 4000 && raw2.length < 6) {
                 try {
                   const s = await shoot();
                   raw2.push({ data: s.data, at: s.at - start2, scrollY: y });
@@ -424,7 +432,14 @@ export async function captureSite({ liveUrl, put, flush, log }) {
         await freezeAnimations(page);
         const cssHeight = await page.evaluate(() => document.documentElement.scrollHeight);
         const clipHeight = Math.min(cssHeight, MAX_FULLPAGE_CSS_HEIGHT);
-        const shot = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: true, timeout: 120_000, ...(cssHeight > clipHeight ? { clip: { x: 0, y: 0, width: VIEW.width, height: clipHeight } } : {}) });
+        let shot;
+        try {
+          shot = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: true, timeout: first ? Math.max(20_000, Math.min(60_000, left())) : 25_000, ...(cssHeight > clipHeight ? { clip: { x: 0, y: 0, width: VIEW.width, height: clipHeight } } : {}) });
+        } catch (err) {
+          // a heavy WebGL page can take minutes to paint in full on CPU: the first screen is kept instead
+          entry.errors.push(`full-page screenshot skipped: ${short(err.message, 80)}`);
+          shot = await page.screenshot({ type: 'jpeg', quality: 82, timeout: 20_000 });
+        }
         const file = `capture/${id}-full.jpg`;
         put(file, shot, 'image/jpeg');
         entry.screenshot = { file, cssWidth: VIEW.width, cssHeight: clipHeight, fullCssHeight: cssHeight, pixelScale: DSF, truncated: cssHeight > clipHeight };
@@ -440,11 +455,18 @@ export async function captureSite({ liveUrl, put, flush, log }) {
     const home = await visit(start.href, true);
     manifest.pages.push(home.entry);
     log(`capture: home ${home.entry.status}, ${home.entry.boxes.length} boxes, ${home.entry.canvases.length} canvases, ${home.links.length} more pages to visit`);
-    for (const link of home.links) {
-      const r = await visit(link, false);
-      manifest.pages.push(r.entry);
-      log(`capture: ${link} ${r.entry.status}, ${r.entry.boxes.length} boxes${r.entry.errors.length ? `, error: ${r.entry.errors[0]}` : ''}`);
-    }
+    // other pages several at once, each with its own time limit; a page that runs over is left out
+    const queue = [...home.links];
+    await Promise.all(Array.from({ length: Math.min(EXTRA_PAGES_AT_ONCE, queue.length) }, async () => {
+      while (queue.length) {
+        const link = queue.shift();
+        const r = await Promise.race([visit(link, false), sleep(EXTRA_PAGE_MS).then(() => null)]);
+        if (!r) { log(`capture: ${link} skipped (over ${EXTRA_PAGE_MS / 1000} s)`); continue; }
+        manifest.pages.push(r.entry);
+        log(`capture: ${link} ${r.entry.status}, ${r.entry.boxes.length} boxes${r.entry.errors.length ? `, error: ${r.entry.errors[0]}` : ''}`);
+      }
+    }));
+    log(`capture: done in ${Math.round((Date.now() - began) / 1000)} s`);
 
     if (manifest.webgl.lost > 0) warnings.push(`${manifest.webgl.lost} WebGL context(s) were lost under software rendering. Effects on this site may be missing from the capture.`);
     if (manifest.webgl.contexts.length === 0) warnings.push('No WebGL context was created on the home page.');

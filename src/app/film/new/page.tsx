@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState } from 'react';
 import { WorkspaceBar } from '@/components/layout/workspace-bar';
+import { defaultChoice, shotRoom } from '@/lib/film/choice';
 
 const field = 'w-full rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-sm';
 const label = 'block text-sm font-medium text-[var(--fg)]';
@@ -14,6 +15,7 @@ interface JobView {
   events: Array<{ at: string; message: string }>;
   error?: string;
   kitJobId?: string;
+  filmJobId?: string;
 }
 interface FilmLinks {
   videoUrl: string;
@@ -64,6 +66,7 @@ export default function NewFilmPage() {
   const [missed, setMissed] = useState('');
   const [saved, setSaved] = useState('');
   const [film, setFilm] = useState<JobView | null>(null);
+  const [auto, setAuto] = useState(false);
   const [links, setLinks] = useState<FilmLinks | null>(null);
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -85,16 +88,18 @@ export default function NewFilmPage() {
         setKitJob(k);
         if (k.status === 'failed') return stop();
         if (k.status !== 'completed') return;
+        // Auto: the server starts the film from the kit; follow it as soon as it exists
+        if (auto) {
+          if (k.filmJobId) followFilm(k.filmJobId);
+          return;
+        }
         stop();
         const data = await readJson<{ kit: KitView | null; choices: { chosen: string[] } | null }>(await fetch(`/api/film/kit/${k.id}`, { cache: 'no-store' }));
         if (!data.kit) return;
         setKit(data.kit);
         // Pre-select ready components Kiro rated well; empty screens start unselected. The user decides.
-        // Same rule as defaultChoice in the worker's director.mjs: rated 6 or more, plus the best three non-empty screens
-        // the best four repository pictures and the best two 3D models.
-        const ready = data.kit.components.filter((x) => x.status === 'ready');
-        const best = (kind: string, n: number) => ready.filter((x) => x.kind === kind && !x.emptyState).sort((a, b) => b.score - a.score).slice(0, n);
-        setChosen(new Set(data.choices?.chosen ?? [...ready.filter((x) => x.score >= 6 && !x.emptyState), ...best('screen', 3), ...best('picture', 4), ...best('model', 2)].map((x) => x.id)));
+        // the same rule the worker uses: at least one of every kind, then the rest by score, sized to the film length
+        setChosen(new Set(data.choices?.chosen ?? defaultChoice(data.kit.components, durationSec)));
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not read the progress.');
         stop();
@@ -102,8 +107,28 @@ export default function NewFilmPage() {
     }, 3000);
   };
 
+  /** Follows a film job until its video is ready or it fails. */
+  const followFilm = (filmId: string) => {
+    stop();
+    timer.current = setInterval(async () => {
+      try {
+        const r = await readJson<{ job: JobView; links: FilmLinks | null }>(await fetch(`/api/film/jobs/${filmId}`, { cache: 'no-store' }));
+        setFilm(r.job);
+        if (r.job.status === 'completed') {
+          setLinks(r.links);
+          stop();
+        }
+        if (r.job.status === 'failed') stop();
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Could not read the progress.');
+        stop();
+      }
+    }, 4000);
+  };
   const start = async () => {
     setError('');
+    setFilm(null);
+    setLinks(null);
     setCollect(null);
     setKitJob(null);
     setKit(null);
@@ -113,7 +138,7 @@ export default function NewFilmPage() {
         await fetch('/api/film/new', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ repoUrl, ref: ref || undefined, liveUrl: liveUrl || undefined, durationSec, story }),
+          body: JSON.stringify({ repoUrl, ref: ref || undefined, liveUrl: liveUrl || undefined, durationSec, story, auto }),
         })
       );
       poll(data.id);
@@ -143,28 +168,14 @@ export default function NewFilmPage() {
       const data = await readJson<{ filmId: string }>(
         await fetch(`/api/film/kit/${kitJob.id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ chosen: [...chosen], hidden: [], missed: missed || undefined, make: true, durationSec }) })
       );
-      stop();
-      timer.current = setInterval(async () => {
-        try {
-          const r = await readJson<{ job: JobView; links: FilmLinks | null }>(await fetch(`/api/film/jobs/${data.filmId}`, { cache: 'no-store' }));
-          setFilm(r.job);
-          if (r.job.status === 'completed') {
-            setLinks(r.links);
-            stop();
-          }
-          if (r.job.status === 'failed') stop();
-        } catch (err) {
-          setError(err instanceof Error ? err.message : 'Could not read the progress.');
-          stop();
-        }
-      }, 4000);
+      followFilm(data.filmId);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not start the film.');
     }
   };
 
   // one shot about every 8 s (director.mjs maxChapters)
-  const room = Math.max(4, Math.round(durationSec / 8));
+  const room = shotRoom(durationSec);
   const running = Boolean(collect && !kit && collect.status !== 'failed' && kitJob?.status !== 'failed');
   const making = Boolean(film && film.status !== 'completed' && film.status !== 'failed');
   const events = [...(collect?.events ?? []), ...(kitJob?.events ?? []), ...(film?.events ?? [])];
@@ -203,8 +214,15 @@ export default function NewFilmPage() {
             <textarea id="notes" className={field} rows={6} maxLength={6000} placeholder={NOTES_HINT} value={story.notes ?? ''} onChange={(e) => setStory({ ...story, notes: e.target.value })} />
             <p className={hint}>Use quotes for exact words, for example &quot;Kiroween 2026&quot;. Everything else is optional.</p>
           </div>
+          <label className="flex items-start gap-2 text-sm">
+            <input type="checkbox" className="mt-1" checked={auto} onChange={(e) => setAuto(e.target.checked)} />
+            <span>
+              <span className="font-medium">Auto: make the film for me</span>
+              <span className="block text-xs text-[var(--fg-muted)]">Skip the choice screen. Snow picks a mix of every kind of material it finds (pictures, screens, 3D models, diagrams, facts) sized to the length.</span>
+            </span>
+          </label>
           <button type="button" className={primary} disabled={!repoUrl || running} onClick={() => void start()}>
-            {running ? 'Working...' : 'Find my material'}
+            {running || making ? 'Working...' : auto ? 'Make my film' : 'Find my material'}
           </button>
           {error && <p className="rounded-lg bg-[var(--danger-soft)] px-3 py-2 text-sm text-[var(--danger)]">{error}</p>}
         </section>

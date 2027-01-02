@@ -130,7 +130,7 @@ async function main() {
     const subnets = aws(['ec2', 'describe-subnets', '--filters', `Name=vpc-id,Values=${vpc}`, 'Name=default-for-az,Values=true']).Subnets.filter((s) => s.MapPublicIpOnLaunch).map((s) => s.SubnetId);
     if (!subnets.length) throw new Error('No public subnets in the default VPC.');
     console.log(`default VPC ${vpc}, ${subnets.length} public subnets`);
-    const r = spawnSync('aws', ['cloudformation', 'deploy', '--region', REGION, '--stack-name', STACK, '--template-file', path.join(ROOT, 'film-infra', 'template.yaml'), '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--parameter-overrides', `VpcId=${vpc}`, `SubnetIds=${subnets.join(',')}`, 'MaxRunningTasks=12', 'WorkerCpu=2048', 'WorkerMemory=8192', '--tags', ...Object.entries(TAGS).map(([k, v]) => `${k}=${v}`)], { encoding: 'utf8', env: { ...process.env, AWS_PAGER: '' } });
+    const r = spawnSync('aws', ['cloudformation', 'deploy', '--region', REGION, '--stack-name', STACK, '--template-file', path.join(ROOT, 'film-infra', 'template.yaml'), '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--parameter-overrides', `VpcId=${vpc}`, `SubnetIds=${subnets.join(',')}`, 'MaxRunningTasks=12', 'WorkerCpu=4096', 'WorkerMemory=8192', '--tags', ...Object.entries(TAGS).map(([k, v]) => `${k}=${v}`)], { encoding: 'utf8', env: { ...process.env, AWS_PAGER: '' } });
     console.log((r.stdout || '').trim());
     if (r.status !== 0) {
       console.error((r.stderr || '').trim().slice(0, 1200));
@@ -288,12 +288,14 @@ async function main() {
     // The same job /api/film/new starts: collect, then the server chains the kit job. Waits for both and downloads the kit.
     const refIndex = rest.indexOf('--ref');
     const [repoUrl, liveUrl] = rest.filter((a, i) => !a.startsWith('--') && (refIndex < 0 || i !== refIndex + 1));
-    if (!repoUrl) throw new Error('Usage: film <repoUrl> [liveUrl] [--ref branch]');
+    if (!repoUrl) throw new Error('Usage: film <repoUrl> [liveUrl] [--ref branch] [--auto] [--duration 120]');
+    const auto = flag('auto');
+    const begun = Date.now();
     const o = outputs();
     const token = getSecret(PARAM_TOKEN);
     const id = `collect-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const now = new Date().toISOString();
-    const job = { id, kind: 'collect', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { repoUrl, ...(liveUrl ? { liveUrl } : {}), ...(flagValue('ref') ? { ref: flagValue('ref') } : {}), autoKit: true, durationSec: 60, story: {} }, events: [], usage: [] };
+    const job = { id, kind: 'collect', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { repoUrl, ...(liveUrl ? { liveUrl } : {}), ...(flagValue('ref') ? { ref: flagValue('ref') } : {}), autoKit: true, ...(auto ? { autoFilm: true } : {}), durationSec: Number(flagValue('duration') ?? 60), story: {} }, events: [], usage: [] };
     const dir = mkdtempSync(path.join(os.tmpdir(), 'film-run-'));
     const file = path.join(dir, 'job.json');
     writeFileSync(file, JSON.stringify(job));
@@ -323,8 +325,20 @@ async function main() {
       if (k.status === 'completed') {
         const out = path.join(os.tmpdir(), `film-${kitId}`);
         aws(['s3', 'sync', `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${kitId}/`, out, '--only-show-errors'], { json: false, allowFail: true });
-        console.log(`kit ${kitId} completed; files in ${out}`);
-        rmSync(dir, { recursive: true, force: true });
+        console.log(`kit ${kitId} completed after ${Math.round((Date.now() - begun) / 1000)} s; files in ${out}`);
+        if (!auto) {
+          rmSync(dir, { recursive: true, force: true });
+          return;
+        }
+        // Auto: the server starts the film from the kit; follow it to the end, timing the whole run
+        let filmId = null;
+        for (let w = 0; w < 30 && !filmId; w++) {
+          filmId = read(kitId).filmJobId ?? null;
+          if (!filmId) await sleep(5000);
+        }
+        if (!filmId) throw new Error('Auto: the film did not start after the kit');
+        console.log(`film ${filmId} started by the server`);
+        await waitForFilm(filmId, begun, dir);
         return;
       }
     }

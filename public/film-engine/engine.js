@@ -381,6 +381,101 @@
     return tools;
   }
 
+  // ------------------------------------------------------------------ scene templates (speed work)
+  /**
+   * Ready-made designed scenes built on the toolbox, one per common text moment. Each follows a Snow skill family:
+   * statement (kinetic type), stat (data poster with a counter), quote (quote highlighter), poster (swiss grid),
+   * split (editorial two-column), title (glow title card). s.data: heading, text, value, source, words, highlight.
+   * o: background ('grid' | 'dots' | 'particles' | 'glow' | 'none'), align ('left' | 'center'), emphasis [lowercase words].
+   */
+  function backdrop(ctx, s, o) {
+    const bg = o.background || 'glow';
+    if (bg === 'grid') s.grid('blueprint', { spacing: 48, alpha: 0.1 });
+    if (bg === 'dots') s.grid('dots', { spacing: 40, alpha: 0.22 });
+    if (bg === 'particles') s.particles(17, 160, s.t, { speed: 9, alpha: 0.28 });
+    if (bg === 'glow' || bg === 'particles') s.glow(s.w * 0.5, s.h * 0.42, 520 * s.U, 'accent', 0.16);
+  }
+  const numberIn = (str) => (String(str || '').match(/\d[\d,.]*\s*(%|x|ms|s|min|h|k|m)?/i) || [null])[0];
+  const TEMPLATES = {
+    statement(ctx, s, o) {
+      backdrop(ctx, s, o);
+      const left = o.align !== 'center';
+      const x = left ? s.w * 0.08 : s.w * 0.5;
+      const k = s.ease.out(s.at(s.t, 0.2, 1.1));
+      if (left) {
+        ctx.fillStyle = s.palette.accent;
+        ctx.fillRect(x, s.h * 0.3, 6 * s.U, 150 * s.U * k);
+      }
+      const head = s.kinetic(String(s.data.heading || '').split(/\s+/).filter(Boolean), left ? x + 36 * s.U : x, s.h * 0.3, s.t, { size: 96, weight: 750, align: left ? 'left' : 'center', maxWidth: s.w * 0.78, highlight: o.emphasis || s.data.highlight || [], start: 0.25, step: 0.12 });
+      if (s.data.text) s.text(s.data.text, left ? x + 36 * s.U : x, s.h * 0.3 + head.h + 36 * s.U, { size: 42, weight: 450, color: 'muted', align: left ? 'left' : 'center', maxWidth: s.w * 0.66, maxLines: 3, alpha: s.ease.out(s.at(s.t, 0.9, 1.7)) });
+      if (s.data.source) s.text(s.data.source, left ? x + 36 * s.U : x, s.h * 0.72, { size: 22, font: 'mono', color: 'muted', align: left ? 'left' : 'center', alpha: 0.7 * s.at(s.t, 1.4, 2.2) });
+    },
+    stat(ctx, s, o) {
+      backdrop(ctx, s, { ...o, background: o.background || 'grid' });
+      const value = numberIn(s.data.heading) || numberIn(s.data.text);
+      if (!value) return TEMPLATES.statement(ctx, s, o);
+      const x = s.w * 0.08;
+      const big = s.counter(value.trim(), x, s.h * 0.22, s.at(s.t, 0.2, 1.8), { size: 210, color: 'accent' });
+      ctx.fillStyle = s.palette.muted;
+      ctx.globalAlpha *= 0.5;
+      ctx.fillRect(x, s.h * 0.22 + big.h + 18 * s.U, s.w * 0.84 * s.ease.out(s.at(s.t, 0.6, 1.6)), 2 * s.U);
+      ctx.globalAlpha /= 0.5;
+      s.text(s.data.heading, x, s.h * 0.22 + big.h + 44 * s.U, { size: 60, weight: 700, maxWidth: s.w * 0.84, maxLines: 2, alpha: s.ease.out(s.at(s.t, 0.8, 1.5)) });
+      if (s.data.text) s.text(s.data.text, x, s.h * 0.62, { size: 36, color: 'muted', maxWidth: s.w * 0.6, maxLines: 2, alpha: s.ease.out(s.at(s.t, 1.2, 2)) });
+      if (s.data.source) s.text(s.data.source, s.w * 0.92, s.h * 0.74, { size: 22, font: 'mono', color: 'muted', align: 'right', alpha: 0.7 * s.at(s.t, 1.4, 2.2) });
+    },
+    quote(ctx, s, o) {
+      backdrop(ctx, s, { ...o, background: o.background || 'glow' });
+      const x = s.w * 0.12;
+      s.text('“', x - 40 * s.U, s.h * 0.16, { size: 220, weight: 700, color: 'accent', alpha: 0.5 * s.at(s.t, 0, 0.6) });
+      const quote = String(s.data.text || s.data.heading || '').split(/\s+/).filter(Boolean);
+      // the quote lights up word by word as the narration speaks, or at a steady pace
+      const block = s.kinetic(quote, x + 30 * s.U, s.h * 0.3, s.t, { size: 58, weight: 600, maxWidth: s.w * 0.74, highlight: o.emphasis || s.data.highlight || [], start: 0.3, step: Math.min(0.2, Math.max(0.06, (s.d * 0.55) / Math.max(1, quote.length))) });
+      if (s.data.heading && s.data.text) s.text(s.data.heading, x + 30 * s.U, s.h * 0.3 + block.h + 40 * s.U, { size: 34, weight: 700, color: 'accent', alpha: s.at(s.t, 1.2, 2) });
+      if (s.data.source) s.text(s.data.source, x + 30 * s.U, s.h * 0.74, { size: 22, font: 'mono', color: 'muted', alpha: 0.7 * s.at(s.t, 1.4, 2.2) });
+    },
+    poster(ctx, s, o) {
+      // a swiss grid: twelve columns, a narrow metadata rail, one big headline
+      s.grid('lines', { spacing: (s.w * 0.84) / 12, alpha: 0.06 });
+      const x = s.w * 0.08;
+      const rail = s.w * 0.22;
+      const k = s.ease.out(s.at(s.t, 0.1, 0.9));
+      ctx.fillStyle = s.palette.accent;
+      ctx.fillRect(x, s.h * 0.18, rail * k, 4 * s.U);
+      if (s.data.source) s.text(s.data.source, x, s.h * 0.18 + 24 * s.U, { size: 20, font: 'mono', color: 'muted', maxWidth: rail - 20 * s.U, alpha: s.at(s.t, 0.6, 1.2) });
+      const head = s.kinetic(String(s.data.heading || '').split(/\s+/).filter(Boolean), x + rail + 24 * s.U, s.h * 0.16, s.t, { size: 104, weight: 800, maxWidth: s.w * 0.84 - rail - 24 * s.U, highlight: o.emphasis || s.data.highlight || [], start: 0.3, step: 0.14 });
+      if (s.data.text) s.text(s.data.text, x + rail + 24 * s.U, s.h * 0.16 + head.h + 30 * s.U, { size: 32, color: 'muted', maxWidth: s.w * 0.84 - rail - 24 * s.U, maxLines: 3, alpha: s.ease.out(s.at(s.t, 1.1, 1.9)) });
+    },
+    split(ctx, s, o) {
+      backdrop(ctx, s, { ...o, background: o.background || 'dots' });
+      const mid = s.w * 0.46;
+      const k = s.ease.out(s.at(s.t, 0.2, 1));
+      ctx.fillStyle = s.palette.accent;
+      ctx.globalAlpha *= 0.8;
+      ctx.fillRect(mid, s.h * 0.2, 2 * s.U, s.h * 0.5 * k);
+      ctx.globalAlpha /= 0.8;
+      s.kinetic(String(s.data.heading || '').split(/\s+/).filter(Boolean), s.w * 0.08, s.h * 0.24, s.t, { size: 80, weight: 750, maxWidth: mid - s.w * 0.12, highlight: o.emphasis || s.data.highlight || [], start: 0.2, step: 0.12 });
+      // the supporting text as short lines, each arriving in turn
+      const lines = String(s.data.text || '').split(/(?<=[.;:])\s+/).filter(Boolean).slice(0, 4);
+      let y = s.h * 0.24;
+      lines.forEach((line, i) => {
+        const a = s.ease.out(s.at(s.t, 0.9 + i * 0.5, 1.5 + i * 0.5));
+        s.ring(mid + 36 * s.U, y + 8 * s.U, 14 * s.U, 14 * s.U, a, { radius: 7, width: 2 });
+        const h = s.text(line, mid + 70 * s.U, y, { size: 36, color: i === 0 ? 'text' : 'muted', maxWidth: s.w * 0.44, maxLines: 2, alpha: a });
+        y += h.h + 26 * s.U;
+      });
+      if (s.data.source) s.text(s.data.source, mid + 70 * s.U, s.h * 0.74, { size: 20, font: 'mono', color: 'muted', alpha: 0.7 * s.at(s.t, 1.6, 2.4) });
+    },
+    title(ctx, s, o) {
+      s.particles(23, 220, s.t, { speed: 8, alpha: 0.3 });
+      s.glow(s.w * 0.5, s.h * 0.42, 620 * s.U * (0.8 + 0.2 * s.ease.out(s.at(s.t, 0, 1.5))), 'accent', 0.22);
+      const k = s.ease.out(s.at(s.t, 0.1, 1.1));
+      s.text(s.data.heading, s.w * 0.5, s.h * 0.34 + (1 - k) * 30 * s.U, { size: 128, weight: 800, align: 'center', maxWidth: s.w * 0.84, maxLines: 2, alpha: k });
+      if (s.data.text) s.text(s.data.text, s.w * 0.5, s.h * 0.56, { size: 38, color: 'muted', align: 'center', maxWidth: s.w * 0.7, maxLines: 2, alpha: s.ease.out(s.at(s.t, 0.8, 1.6)) });
+      void o;
+    },
+  };
+
   /** Compiles a scene artist's code. The checks in the director reject code that reaches outside the toolbox first. */
   function compileScene(code) {
     // eslint-disable-next-line no-new-func
@@ -974,6 +1069,23 @@
         ctx.drawImage(frame, W / 2 - dw / 2, H * 0.47 - dh / 2, dw, dh);
         ctx.restore();
       },
+      /** A scene template: params template (name in TEMPLATES), opts, data (heading, text, value, source, words, highlight). */
+      template(e, t) {
+        const draw = TEMPLATES[e.template] || TEMPLATES.statement;
+        const a = window_(t, e.start, e.end, 0.45, 0.5);
+        if (a <= 0) return;
+        const d = Math.max(0.1, e.end - e.start);
+        const s = Object.create(tools);
+        s.t = t - e.start;
+        s.d = d;
+        s.p = clamp(s.t / d);
+        s.data = e.data || {};
+        ctx.save();
+        ctx.globalAlpha = a;
+        draw(ctx, s, e.opts || {});
+        ctx.restore();
+      },
+
       /** A designed scene: the artist's code drawing with the toolbox. params: scene (id in timeline.scenes), data */
       scene(e, t) {
         const fn = scenes[e.scene];
@@ -1211,5 +1323,5 @@
     void img;
   }
 
-  root.SnowFilm = { createFilm, pointsFromImage, pointsFromText, version: 2 };
+  root.SnowFilm = { createFilm, pointsFromImage, pointsFromText, templates: Object.keys(TEMPLATES), version: 3 };
 })(typeof window !== 'undefined' ? window : globalThis);

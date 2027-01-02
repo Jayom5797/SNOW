@@ -64,6 +64,12 @@ export interface FilmJob {
     autoKit?: boolean;
     /** For a kit job: the collect job it is built from. */
     sourceJobId?: string;
+    /** For a kit job started from the scan while the site capture still runs: add the screens when they land. */
+    waitForCapture?: boolean;
+    /** Auto (collect and kit jobs): the film starts from the default choice as soon as the kit is ready. */
+    autoFilm?: boolean;
+    /** For a film job: also run the free-form scene artist (slower; off by default since the speed work). */
+    heroScenes?: boolean;
     durationSec?: number;
     story?: FilmStory;
     /** Other jobs whose folders this job may read (set by the server, never by the worker). */
@@ -77,6 +83,8 @@ export interface FilmJob {
   };
   /** For a collect job: the kit job started from it. */
   kitJobId?: string;
+  /** For a kit job: the film started from it (Auto, or the Make the film button). */
+  filmJobId?: string;
   /** For a film job: where it is. */
   stage?: 'directing' | 'rendering' | 'joining' | 'done';
   renders?: FilmRenderPart[];

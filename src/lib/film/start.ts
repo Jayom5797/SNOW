@@ -63,11 +63,15 @@ export async function startFilmFor(kit: FilmJob, options: { durationSec?: number
     usage: [],
   };
   const started = await createAndDispatch(film);
+  // the kit remembers its film, so a page (or Auto) can follow it
+  await updateFilmJob(kit.id, (j) => {
+    j.filmJobId = film.id;
+  }).catch(() => undefined);
   return started.ok ? started : { ok: false, id: film.id, error: started.error };
 }
 
 /** Starts the kit job for a finished collect job. Called by the server when the collect worker reports its result. */
-export async function startKitFor(collect: FilmJob): Promise<string | null> {
+export async function startKitFor(collect: FilmJob, options: { waitForCapture?: boolean } = {}): Promise<string | null> {
   if (collect.kitJobId) return collect.kitJobId;
   const capacity = await checkFilmCapacity();
   const now = new Date().toISOString();
@@ -79,7 +83,7 @@ export async function startKitFor(collect: FilmJob): Promise<string | null> {
     updatedAt: now,
     ownerId: collect.ownerId,
     ownerEmail: collect.ownerEmail,
-    input: { sourceJobId: collect.id, maxCredits: 12, durationSec: collect.input.durationSec, story: collect.input.story },
+    input: { sourceJobId: collect.id, maxCredits: 12, durationSec: collect.input.durationSec, story: collect.input.story, ...(options.waitForCapture ? { waitForCapture: true } : {}), ...(collect.input.autoFilm ? { autoFilm: true } : {}) },
     events: [{ at: now, message: `Job created from ${collect.id}.` }],
     usage: [],
   };

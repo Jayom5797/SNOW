@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 process.env.SNOW_SKILLS_DIR = path.join(here, '..', '..', 'snow-skills', 'Snow-PrePeoduction');
-const { codeProblems, diagramsToDesign, frameProblems, layoutsFor, parseScene, skillCandidates } = await import('./studio.mjs');
+const { checkDirection, codeProblems, frameProblems, layoutsFor, parseScene, skillCandidates, usedDiagrams } = await import('./studio.mjs');
 
 // the reply: a json block then a js block; "```js" must not match "```json"
 const f3 = '```';
@@ -53,6 +53,10 @@ assert.ok(!b.some((s) => a.some((x) => x.id === s.id)), 'no skill reused while o
 
 // diagrams to design: only the chosen, best first, at most four
 const kit = { components: ['a', 'b', 'c', 'd', 'e', 'f'].map((id, i) => ({ id, kind: 'diagram', status: 'ready', score: i, mermaid: { raw: 'flowchart LR\nA-->B' } })).concat([{ id: 'x', kind: 'picture', status: 'ready', score: 9 }]) };
-assert.deepEqual(diagramsToDesign(kit, ['a', 'b', 'c', 'd', 'e', 'x']).map((c) => c.id), ['e', 'd', 'c', 'b']);
-assert.deepEqual(diagramsToDesign(kit, ['x']).map((c) => c.id), []);
+// only the diagrams the script uses, in script order
+assert.deepEqual(usedDiagrams(kit, { chapters: ['c', 'x', 'a', 'c'].map((use) => ({ shot: { use } })) }).map((c) => c.id), ['c', 'a']);
+// art direction keeps only what fits the graph
+const g = { nodes: [{ id: 'A', label: 'Rubric engine packages/core' }, { id: 'B', label: 'Hono server' }, { id: 'C', label: 'PostgreSQL' }], edges: [] };
+assert.deepEqual(checkDirection({ focal: ['B', 'Z'], labels: { A: 'Rubric engine', B: 'Fast API', Z: 'x' }, order: [['C'], ['A', 'B'], ['A', 'Q']] }, g), { focal: ['B'], labels: { A: 'Rubric engine' }, order: [['C'], ['A', 'B']] });
+assert.deepEqual(checkDirection(null, g), {});
 console.log('studio checks: all passed');

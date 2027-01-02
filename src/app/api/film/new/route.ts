@@ -18,6 +18,8 @@ const Body = z.object({
   durationSec: z.number().int().min(30).max(180).default(60),
   // notes: the one field on /film/new. The older separate fields are still accepted.
   story: z.object({ notes: text(6000), origin: text(4000), aha: text(3000), mustSay: text(600), oneImage: text(600), missed: text(1500) }).optional(),
+  /** Auto: make the film from the default choice as soon as the kit is ready, with no choice screen. */
+  auto: z.boolean().optional(),
 });
 
 /**
@@ -40,7 +42,7 @@ export async function POST(req: NextRequest) {
 
     const parsed = Body.safeParse(await req.json().catch(() => null));
     if (!parsed.success) return NextResponse.json({ error: parsed.error.issues[0]?.message ?? 'Invalid request.' }, { status: 400 });
-    const { repoUrl, ref, liveUrl, durationSec, story } = parsed.data;
+    const { repoUrl, ref, liveUrl, durationSec, story, auto } = parsed.data;
     if (liveUrl && !/^https?:\/\/[^\s/]+/i.test(liveUrl)) {
       return NextResponse.json({ error: 'The live address must start with http:// or https://.' }, { status: 400 });
     }
@@ -54,7 +56,7 @@ export async function POST(req: NextRequest) {
       updatedAt: now,
       ownerId: user.id,
       ownerEmail: user.email,
-      input: { repoUrl, ...(ref ? { ref } : {}), ...(liveUrl ? { liveUrl } : {}), autoKit: true, durationSec, story: story ?? {} },
+      input: { repoUrl, ...(ref ? { ref } : {}), ...(liveUrl ? { liveUrl } : {}), autoKit: true, ...(auto ? { autoFilm: true } : {}), durationSec, story: story ?? {} },
       events: [{ at: now, message: 'Film started.' }],
       usage: [],
     };

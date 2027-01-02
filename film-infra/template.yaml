@@ -16,7 +16,7 @@ Parameters:
   # 2 vCPU: the film step runs Kiro calls and Chromium side by side (six scene calls on 1 vCPU took over 300 s each)
   WorkerCpu:
     Type: String
-    Default: '2048'
+    Default: '4096'
   WorkerMemory:
     Type: String
     Default: '8192'

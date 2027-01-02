@@ -11,7 +11,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { extractJson, keyStatus, runKiro } from './kiro.mjs';
 import { labelOf } from './scan.mjs';
-import { designDiagrams, designScenes } from './studio.mjs';
+import { chooseTemplates, designDiagrams, designScenes, ruleTemplates, usedDiagrams } from './studio.mjs';
 
 const MODEL = 'claude-sonnet-5.5';
 // Polly neural Matthew at the default rate: 396 words took 141 s of speech in film-mydiqv4x-7de4e9 (2.8 words a second)
@@ -66,22 +66,38 @@ const norm = (s) => plain(s).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').repla
  * not empty and the best four repository pictures, whatever their rating, because screens are the demo (a screen rating can be low when the vision check
  * did not run and Kiro judged the page from its text alone). The same rule pre-selects the cards on /film/new.
  */
-export function defaultChoice(kit) {
-  const ready = kit.components.filter((c) => c.status === 'ready');
-  const ids = new Set(ready.filter((c) => (c.score ?? 0) >= 6).map((c) => c.id));
-  for (const kind of ['screen', 'picture', 'model']) {
-    ready
-      .filter((c) => c.kind === kind && !c.emptyState)
-      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-      .slice(0, kind === 'screen' ? 3 : kind === 'picture' ? 4 : 2)
-      .forEach((c) => ids.add(c.id));
+export function defaultChoice(kit, durationSec = 90) {
+  // The same rule runs on /film/new (src/lib/film/choice.ts) to pre-select the cards; keep the two in step.
+  const SHOT_KINDS = ['picture', 'screen', 'model', 'diagram', 'fact', 'point-set', 'svg-path'];
+  const room = maxChapters(durationSec) + 2;
+  const cap = Math.max(2, Math.ceil(room * 0.4)); // no kind takes more than about 40 % of the shots
+  const ready = kit.components.filter((c) => c.status === 'ready' && SHOT_KINDS.includes(c.kind) && !c.emptyState);
+  const byScore = (a, b) => (b.score ?? 0) - (a.score ?? 0);
+  const chosen = [];
+  const count = {};
+  const take = (c) => {
+    chosen.push(c);
+    count[c.kind] = (count[c.kind] ?? 0) + 1;
+  };
+  // 1. the best of every kind the kit has: a kit with 10 pictures, 3 models and 2 diagrams gets at least one of each
+  for (const kind of SHOT_KINDS) {
+    const best = ready.filter((c) => c.kind === kind).sort(byScore)[0];
+    if (best) take(best);
   }
-  return [...ids];
+  // 2. the rest by score, a kind at a time, until the film is full
+  for (const c of ready.slice().sort(byScore)) {
+    if (chosen.length >= room) break;
+    if (chosen.includes(c) || (count[c.kind] ?? 0) >= cap) continue;
+    take(c);
+  }
+  // the palette colours the film whatever it shows
+  const palette = kit.components.find((c) => c.kind === 'palette' && c.status === 'ready');
+  return [...chosen.map((c) => c.id), ...(palette ? [palette.id] : [])];
 }
 
 /** The shots the kit offers, described for the model, plus the text that grounds facts and numbers. */
-export function shotMenu(kit, chosenIds) {
-  const chosen = new Set(chosenIds?.length ? chosenIds : defaultChoice(kit));
+export function shotMenu(kit, chosenIds, durationSec = 90) {
+  const chosen = new Set(chosenIds?.length ? chosenIds : defaultChoice(kit, durationSec));
   const usable = [];
   // once the artist has designed any diagram, the undesigned ones stay out (their plain drawing looked broken next to them)
   const anyDesigned = kit.components.some((c) => c.kind === 'diagram' && c.designed);
@@ -339,7 +355,7 @@ export function sceneData({ kit, script, chapters, i }) {
 }
 
 /** Builds the engine timeline from the checked script and the spoken word times. Pure, so it can be checked locally. */
-export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey, scenes = {} }) {
+export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey, scenes = {}, templates = {} }) {
   const byId = new Map(kit.components.map((c) => [c.id, c]));
   const events = [];
   const particles = [];
@@ -376,6 +392,13 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
     if (designedScene && sd) {
       sceneScripts[id] = { code: designedScene.code, data: sd.data, skill: designedScene.skill };
       events.push({ id, type: 'scene', start, end, scene: id });
+      return;
+    }
+    // a scene template for a text chapter (the fast path)
+    const tpl = templates[i];
+    const td = tpl ? sceneData({ kit, script, chapters, i }) : null;
+    if (tpl && td) {
+      events.push({ id, type: 'template', start, end, template: tpl.template, opts: tpl.opts, data: td.data });
       return;
     }
     if (shot.use === 'title' || !c) {
@@ -492,7 +515,7 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
   const kit = await fetchJson(byName['kit.json']);
   const choices = byName['choices.json'] ? await fetchJson(byName['choices.json']).catch(() => null) : null;
   const collectJobId = kit.sourceJobId;
-  const { usable, grounding, chosen } = shotMenu(kit, choices?.chosen);
+  const { usable, grounding, chosen } = shotMenu(kit, choices?.chosen, durationSec);
   if (!usable.length) throw new Error('None of the chosen components can be shown yet.');
   // speech time is the film minus the lead-in, the outro and the pauses between chapters (about one chapter per 12 s)
   // 0.96: the first films at the full count ran 2 to 3 % over the asked length
@@ -501,12 +524,7 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
 
   const work = mkdtempSync(path.join(tmpdir(), 'direct-'));
   const palette = { bg: '#0b0a10', surface: '#15131d', text: '#f4f1ff', muted: '#a9a4bd', accent: '#a78bfa', accent2: '#5eead4', ...paletteFrom(kit) };
-  // 0. the chosen diagrams are designed while the script is written (they need only the kit)
   const studioUsage = onUsage;
-  const diagramsReady = designDiagrams({ kit, chosen, keys, work, palette, onUsage: studioUsage, uploadUrls, jobId: job.id, event }).catch(async (err) => {
-    await event(`studio: diagrams skipped (${String(err instanceof Error ? err.message : err).slice(0, 120)})`);
-    return {};
-  });
 
   // 1. the script
   const prompt = scriptPrompt({ kit, usable, story, durationSec, targetWords });
@@ -534,6 +552,12 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
   if (!script) throw new Error(`The script did not pass its checks: ${problems.slice(0, 4).join('; ')}`);
   script.chapters = script.chapters.map((c) => ({ ...c, narration: plain(c.narration) }));
   await event(`director: script ready, ${script.chapters.length} chapters, ${script.chapters.reduce((s, c) => s + wordCount(c.narration), 0)} words${problems.length ? ` (kept with: ${problems.slice(0, 2).join('; ')})` : ''}`);
+
+  // 2a. the diagrams the script uses are made now, while the voice is spoken (the script decides; only those are made)
+  const diagramsReady = designDiagrams({ diagrams: usedDiagrams(kit, script), keys, work, palette, onUsage: studioUsage, uploadUrls, jobId: job.id, event }).catch(async (err) => {
+    await event(`studio: diagrams skipped (${String(err instanceof Error ? err.message : err).slice(0, 120)})`);
+    return {};
+  });
 
   // 2. the voice, all chapters at once (a few at a time, to stay under Polly's request rate)
   const { PollyClient } = await pollySdk();
@@ -577,13 +601,19 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
     .map((_, i) => ({ i, sd: sceneData({ kit, script, chapters, i }) }))
     .filter((x) => x.sd)
     .map(({ i, sd }) => ({ index: i, kind: sd.kind, duration: sd.duration, data: sd.data }));
-  const scenes = await designScenes({ chapters: sceneChapters, keys, work, palette, product: plain(script.title), onUsage: studioUsage, event }).catch(async (err) => {
-    await event(`studio: scenes skipped (${String(err instanceof Error ? err.message : err).slice(0, 120)})`);
-    return {};
-  });
+  // text chapters get scene templates from one Kiro call (speed work); free-form artist scenes only when asked for
+  const tStart = Date.now();
+  const templates = await chooseTemplates({ chapters: sceneChapters, keys, work, onUsage: studioUsage, product: plain(script.title) }).catch(() => ruleTemplates(sceneChapters));
+  await event(`studio: ${Object.keys(templates).length} text chapter(s) get scene templates (${[...new Set(Object.values(templates).map((x) => x.template))].join(', ')}) in ${Math.round((Date.now() - tStart) / 1000)} s`);
+  const scenes = job.input?.heroScenes
+    ? await designScenes({ chapters: sceneChapters, keys, work, palette, product: plain(script.title), onUsage: studioUsage, event }).catch(async (err) => {
+        await event(`studio: scenes skipped (${String(err instanceof Error ? err.message : err).slice(0, 120)})`);
+        return {};
+      })
+    : {};
 
   // 4. the timeline
-  const timeline = buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey: `${job.id}/narration.wav`, scenes });
+  const timeline = buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey: `${job.id}/narration.wav`, scenes, templates });
   writeFileSync(path.join(work, 'timeline.json'), JSON.stringify(timeline));
   writeFileSync(path.join(work, 'script.json'), JSON.stringify({ script, voice, chapters: chapters.map((c) => ({ start: c.start, duration: c.duration })) }, null, 2));
   const files = [

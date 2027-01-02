@@ -9,8 +9,9 @@ import { getFilmJob, updateFilmJob, type FilmJob, type FilmJobKind, type FilmRen
  * The server drives this from worker reports, so nothing waits on the browser or on a long request.
  */
 
-const SEGMENT_SEC = 20;
-const MAX_SEGMENTS = 9;
+// 10 s segments, all at once (speed work). 11 render tasks at 2 vCPU plus the film task stay inside the 12-task limit and the 30 vCPU quota.
+const SEGMENT_SEC = 10;
+const MAX_SEGMENTS = 11;
 const MAX_ATTEMPTS = 2;
 
 interface TimelineHead {

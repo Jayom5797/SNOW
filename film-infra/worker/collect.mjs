@@ -104,6 +104,8 @@ export async function runCollect({ job, report, uploadUrls }) {
       };
       await report({ type: 'event', message: `scan: ${scan.candidateCount} visual candidates, ${scan.mermaid.length} Mermaid blocks, ${scan.docs.facts.length} fact candidates` });
       await uploader.flush();
+      // the repo side is in S3: the server can start the kit now, while the site capture runs (speed work)
+      await report({ type: 'stage', stage: 'scan-ready', message: 'scan ready; the kit can start' }).catch(() => undefined);
     } catch (err) {
       const text = err instanceof RepoAccessError ? `${err.status}: ${err.message}` : message(err);
       result.errors.push(`repository: ${text}`);

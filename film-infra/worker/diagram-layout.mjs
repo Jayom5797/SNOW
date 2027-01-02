@@ -137,20 +137,22 @@ export function layerNodes(nodes, edges) {
  * Lays a graph out and draws it.
  * palette: {text, muted, surface, accent, bg}. Returns {svg, steps, boxes, routes, dropped, focal}.
  */
-export function layoutDiagram({ nodes: nodesIn, edges: edgesIn, palette }) {
+export function layoutDiagram({ nodes: nodesIn, edges: edgesIn, palette, focal: focalIn = null, labels = null, order = null }) {
+  // art direction from one Kiro call (director): focal boxes, shorter names, and the order the parts appear in
+  const direction = { focal: Array.isArray(focalIn) ? focalIn.map(String) : null, labels: labels && typeof labels === 'object' ? labels : null, order: Array.isArray(order) ? order : null };
   let max = MAX_NODES;
   let result = null;
   // as many boxes as fit: at each count the normal size is tried first, then the compact size, before a box is dropped
   for (; max >= 2; max--) {
     for (const compact of [false, true]) {
-      result = tryLayout(nodesIn, edgesIn, palette, max, compact);
+      result = tryLayout(nodesIn, edgesIn, palette, max, compact, direction);
       if (result.fits) return result;
     }
   }
   return result;
 }
 
-function tryLayout(nodesIn, edgesIn, palette, max, compact) {
+function tryLayout(nodesIn, edgesIn, palette, max, compact, direction = {}) {
   const { nodes, edges, dropped } = prepare(nodesIn, edgesIn, max);
   const layer = layerNodes(nodes, edges);
   const layers = Math.max(1, ...[...layer.values()].map((v) => v + 1));
@@ -167,7 +169,8 @@ function tryLayout(nodesIn, edgesIn, palette, max, compact) {
   const nameSize = compact ? 18 : cols >= 5 ? 20 : 22;
   const noteSize = compact ? 13 : cols >= 5 ? 14 : 15;
   for (const n of nodes) {
-    const [name, note] = labelParts(n.label);
+    const [name0, note] = labelParts(n.label);
+    const name = direction.labels?.[n.id] ? plain(direction.labels[n.id]) : name0;
     n.nameLines = wrap(name || n.id, nameSize, nw - 28, 2);
     n.noteLines = note ? wrap(note, noteSize, nw - 28, noteMax, true) : [];
   }
@@ -273,14 +276,20 @@ function tryLayout(nodesIn, edgesIn, palette, max, compact) {
   }
 
   // steps: one per layer, connectors arrive with their target
+  // steps: the art direction's order when given (groups of node ids), otherwise one per layer
+  const orderStep = new Map();
+  (direction.order ?? []).slice(0, 8).forEach((group, gi) => (Array.isArray(group) ? group : [group]).forEach((id) => { if (!orderStep.has(String(id))) orderStep.set(String(id), gi + 1); }));
+  const stepOfNode = (id) => orderStep.get(id) ?? Math.min(8, (orderStep.size ? Math.max(0, ...orderStep.values()) : 0) + layer.get(id) + 1);
   const stepOf = (li) => Math.min(8, li + 1);
   const degree = (id) => edges.filter((e) => e.from === id || e.to === id).length;
-  const focal = nodes.slice().sort((a, b) => degree(b.id) - degree(a.id) || nodes.indexOf(a) - nodes.indexOf(b))[0]?.id ?? null;
+  const focalSet = new Set((direction.focal ?? []).filter((id) => nodes.some((n) => n.id === id)).slice(0, 2));
+  if (!focalSet.size) { const f0 = nodes.slice().sort((a, b) => degree(b.id) - degree(a.id) || nodes.indexOf(a) - nodes.indexOf(b))[0]?.id; if (f0) focalSet.add(f0); }
+  const focal = [...focalSet][0] ?? null;
 
   const P = palette;
   const nodeSvg = (n) => {
     const p = pos.get(n.id);
-    const hot = n.id === focal && nodes.length > 2;
+    const hot = focalSet.has(n.id) && nodes.length > 2;
     const lines = [];
     const textH = n.nameLines.length * (nameSize + 6) + (n.noteLines.length ? 4 + n.noteLines.length * (noteSize + 6) : 0);
     let ty = p.y + (p.h - textH) / 2;
@@ -293,14 +302,14 @@ function tryLayout(nodesIn, edgesIn, palette, max, compact) {
       lines.push(`<text x="${p.x + p.w / 2}" y="${Math.round(ty + noteSize)}" text-anchor="middle" font-family="DejaVu Sans Mono" font-size="${noteSize}" fill="${P.muted}">${esc(l)}</text>`);
       ty += noteSize + 6;
     }
-    return `<g data-node="${esc(n.id)}" data-motion-item data-step="${stepOf(p.layer)}"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="${P.surface}" stroke="${hot ? P.accent : P.text}" stroke-opacity="${hot ? 1 : 0.22}" stroke-width="${hot ? 2.5 : 1.5}"/>${lines.join('')}</g>`;
+    return `<g data-node="${esc(n.id)}" data-motion-item data-step="${Math.min(8, stepOfNode(n.id))}"><rect x="${p.x}" y="${p.y}" width="${p.w}" height="${p.h}" rx="12" fill="${P.surface}" stroke="${hot ? P.accent : P.text}" stroke-opacity="${hot ? 1 : 0.22}" stroke-width="${hot ? 2.5 : 1.5}"/>${lines.join('')}</g>`;
   };
 
   const labelBoxes = [];
   const edgeSvg = (e) => {
     const toP = pos.get(e.to);
     const fromP = pos.get(e.from);
-    const step = stepOf(e.back ? Math.max(toP.layer, fromP.layer) : toP.layer);
+    const step = Math.min(8, Math.max(stepOfNode(e.from), stepOfNode(e.to)));
     const [first, ...rest] = e.pts;
     let d = `M${first[0]},${first[1]}`;
     const r = 8;
@@ -351,9 +360,9 @@ function tryLayout(nodesIn, edgesIn, palette, max, compact) {
   };
 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}"><defs><marker id="arr" markerWidth="10" markerHeight="8" refX="9" refY="4" orient="auto" markerUnits="userSpaceOnUse"><path d="M0,0 L10,4 L0,8 Z" fill="${P.muted}"/></marker></defs>${nodes.map(nodeSvg).join('')}${edges.map(edgeSvg).join('')}</svg>`;
-  const steps = [...new Set(nodes.map((n) => stepOf(pos.get(n.id).layer)))]
+  const steps = [...new Set(nodes.map((n) => Math.min(8, stepOfNode(n.id))))]
     .sort((a, b) => a - b)
-    .map((s) => ({ step: s, labels: nodes.filter((n) => stepOf(pos.get(n.id).layer) === s).flatMap((n) => [n.nameLines.join(' ').replace(/…$/, ''), ...n.noteLines].filter(Boolean)).slice(0, 8) }));
+    .map((s) => ({ step: s, labels: nodes.filter((n) => Math.min(8, stepOfNode(n.id)) === s).flatMap((n) => [n.nameLines.join(' ').replace(/…$/, ''), ...n.noteLines].filter(Boolean)).slice(0, 8) }));
   const boxes = [...pos.entries()].map(([id, p]) => ({ id, ...p }));
   return { svg, steps, boxes, routes, dropped, focal, fits, compact, nodeCount: nodes.length, cols, rows };
 }
