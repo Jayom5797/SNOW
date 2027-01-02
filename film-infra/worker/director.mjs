@@ -60,17 +60,19 @@ const norm = (s) => plain(s).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').repla
 // ---------------------------------------------------------------- what the script may use
 /**
  * What a film uses when the user has not chosen: everything rated 6 or more, plus the best three screens that are
- * not empty whatever their rating, because screens are the demo (a screen rating can be low when the vision check
+ * not empty and the best four repository pictures, whatever their rating, because screens are the demo (a screen rating can be low when the vision check
  * did not run and Kiro judged the page from its text alone). The same rule pre-selects the cards on /film/new.
  */
 export function defaultChoice(kit) {
   const ready = kit.components.filter((c) => c.status === 'ready');
   const ids = new Set(ready.filter((c) => (c.score ?? 0) >= 6).map((c) => c.id));
-  ready
-    .filter((c) => c.kind === 'screen' && !c.emptyState)
-    .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-    .slice(0, 3)
-    .forEach((c) => ids.add(c.id));
+  for (const kind of ['screen', 'picture']) {
+    ready
+      .filter((c) => c.kind === kind && !c.emptyState)
+      .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
+      .slice(0, kind === 'screen' ? 3 : 4)
+      .forEach((c) => ids.add(c.id));
+  }
   return [...ids];
 }
 
@@ -82,6 +84,7 @@ export function shotMenu(kit, chosenIds) {
     if (!chosen.has(c.id) || c.status !== 'ready') continue;
     const base = { id: c.id, title: plain(c.title), why: plain(c.why) };
     if (c.kind === 'screen' && c.screen?.screenshot) usable.push({ ...base, shot: 'screen', seen: plain(c.seen).slice(0, 400) });
+    else if (c.kind === 'picture' && c.picture?.upload) usable.push({ ...base, shot: 'picture', seen: plain(c.seen || c.title).slice(0, 400) });
     else if (c.kind === 'diagram' && c.graph?.nodes?.length) usable.push({ ...base, shot: 'diagram', nodes: c.graph.nodes.slice(0, 14).map((n) => plain(n.label).slice(0, 60)) });
     else if (c.kind === 'fact' && c.sources?.length) usable.push({ ...base, shot: 'fact', quote: plain(c.sources[0].text).slice(0, 300) });
     else if (c.kind === 'point-set') usable.push({ ...base, shot: 'particles' });
@@ -134,7 +137,7 @@ export function checkScript(script, { usable, grounding, targetWords, mustSay })
     if (/[\p{Extended_Pictographic}]/u.test(ch.narration)) errors.push(`chapter ${n}: narration has emoji`);
   });
   for (const u of usable) if (!used.has(u.id)) errors.push(`component ${u.id} (${u.title}) was chosen by the user but is not used`);
-  for (const [u, count] of used) if (ids.get(u)?.shot === 'screen' && count > 2) errors.push(`screen ${u} is used ${count} times; at most 2`);
+  for (const [u, count] of used) if (['screen', 'picture'].includes(ids.get(u)?.shot) && count > 2) errors.push(`${ids.get(u).shot} ${u} is used ${count} times; at most 2`);
   const total = script.chapters.reduce((s, c) => s + wordCount(c.narration), 0);
   if (total < targetWords * 0.75 || total > targetWords * 1.15) errors.push(`the narration has ${total} words; it must be between ${Math.round(targetWords * 0.8)} and ${Math.round(targetWords * 1.1)}`);
   const spokenText = norm(script.chapters.map((c) => c.narration).join(' '));
@@ -148,7 +151,7 @@ function scriptPrompt({ kit, usable, story, durationSec, targetWords }) {
     .filter(([, v]) => typeof v === 'string' && v.trim())
     .map(([k, v]) => `- ${k}: ${plain(v).slice(0, 700)}`);
   const features = (kit.summary?.features ?? []).map((f) => `- ${plain(f.text)}`);
-  return `You are writing the narration for a ${durationSec}-second launch video of a software product. A voice will read it; the screen shows one shot per chapter.
+  return `You are writing the narration for a ${durationSec}-second launch video of a product (an app, a tool or a game). A voice will read it; the screen shows one shot per chapter.
 
 Product: ${plain(kit.summary?.name)}
 What it does: ${plain(kit.summary?.oneLine)}
@@ -163,12 +166,13 @@ ${lines.join('\n')}
 Also: "title" (the product name and a tagline on screen) and "words" (a short line of large text, given in shot.words).
 
 Return one JSON object, nothing else:
-{"title":"product name","tagline":"up to 8 words","chapters":[{"narration":"what the voice says","shot":{"use":"component id | title | words","heading":"up to 6 words on screen, for fact, diagram and screen shots","words":"for words shots: up to 12 words","highlight":["one word from words or heading"]}}]}
+{"title":"product name","tagline":"up to 8 words","chapters":[{"narration":"what the voice says","shot":{"use":"component id | title | words","heading":"up to 6 words on screen, for fact, diagram, screen and picture shots (optional for pictures)","words":"for words shots: up to 12 words","highlight":["one word from words or heading"]}}]}
 
 Rules:
 - ${Math.max(6, Math.round(durationSec / 14))} to ${Math.round(durationSec / 8)} chapters, ${targetWords} words of narration in total (about ${WORDS_PER_SEC} words a second). Each chapter 10 to 45 words.
 - Use every shot listed above at least once. A screen at most twice. Put related shots next to each other.
-- Start with the strongest opening (a particles or logo shot if there is one, otherwise "title"). End on the product name.
+- Start with the strongest opening (a particles or logo shot if there is one, otherwise the most striking picture, otherwise "title"). End on the product name.
+- A picture shot fills the screen: narrate what it shows, in the product's own voice, without inventing story details beyond the notes.
 - Say only what the notes and source texts support. Never write a number, name, customer or result that is not in them.
 - Plain spoken English: short sentences, no emoji, no markdown, no hype words. Talk to the viewer.
 - The narration of a chapter must fit its shot: describe what is on screen while it is shown.${mustSayLines(story).map((l) => `\n- Say this word for word: "${l}"`).join('')}`;
@@ -296,7 +300,20 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
       }
       return;
     }
-    if (c.kind === 'screen') {
+    if (c.kind === 'picture') {
+      const img = `pic_${c.id}`;
+      assets.images[img] = `${collectJobId}/${c.picture.upload}`;
+      // each picture drifts its own way, so a run of pictures does not repeat one move
+      const moves = [
+        [1.0, 1.08, 0.45, 0.55],
+        [1.08, 1.0, 0.55, 0.45],
+        [1.02, 1.1, 0.5, 0.4],
+        [1.1, 1.02, 0.4, 0.55],
+      ];
+      const [z0, z1, fx, fy] = moves[i % moves.length];
+      events.push({ id, type: 'still', start, end, image: img, zoomFrom: z0, zoomTo: z1, focusX: fx, focusY: fy });
+      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.5, end, size: 58, y: 0.12, x: 0.07, align: 'left', text: heading, reveal: 0.14, shadow: true, highlight: (shot.highlight ?? []).map(norm) });
+    } else if (c.kind === 'screen') {
       const img = `screen_${c.id}`;
       assets.images[img] = `${collectJobId}/${c.screen.screenshot}`;
       events.push({ id, type: 'screen', start, end, image: img, scale: 1.5, from: 0, toFrac: 0.55, width: 0.64, y: 0.53 });

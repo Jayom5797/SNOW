@@ -14,6 +14,7 @@ import { extractJson, runKiro } from './kiro.mjs';
 
 const MODEL_KIT = 'claude-sonnet-5.5';
 const MODEL_LOOK = 'claude-haiku-5.5';
+const MAX_PICTURES = 12;
 const short = (s, n) => (String(s).length > n ? `${String(s).slice(0, n)}...` : String(s));
 
 // ---------------------------------------------------------------- what Kiro must return
@@ -39,13 +40,14 @@ const KitParts = z.object({
     .array(
       z.object({
         ref: z.string().max(40),
-        kind: z.enum(['point-set', 'svg-path', 'screen', 'palette', 'font', 'diagram', 'fact', 'live-effect']),
+        kind: z.enum(['point-set', 'svg-path', 'screen', 'picture', 'palette', 'font', 'diagram', 'fact', 'live-effect']),
         title: z.string().max(120),
         why: z.string().max(300),
         score: z.number().min(0).max(10),
         file: z.string().max(300).optional(),
         spec: Spec.optional(),
         screen: z.string().max(20).optional(),
+        picture: z.string().max(20).optional(),
         emptyState: z.boolean().optional(),
         points: z.array(z.string().max(12)).max(12).optional(),
         seen: z.string().max(500).optional(),
@@ -143,6 +145,14 @@ window.crop = async (b64, maxH) => {
   c.getContext('2d').drawImage(img, 0, 0, img.width, h * img.width / w, 0, 0, w, h);
   return c.toDataURL('image/jpeg', 0.82).split(',')[1];
 };
+// a whole picture scaled to 960 px wide (or 720 px high), for the card and for Kiro to look at
+window.fit = async (b64, mime) => {
+  const img = new Image(); img.src = 'data:' + mime + ';base64,' + b64; await img.decode();
+  const k = Math.min(960 / img.width, 720 / img.height, 1);
+  const c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+  return c.toDataURL('image/jpeg', 0.84).split(',')[1];
+};
 </script></body></html>`;
 
 // ---------------------------------------------------------------- the job
@@ -200,11 +210,32 @@ export async function runKit({ job, keys, report, uploadUrls, downloadUrls }) {
       }
     }
 
+    // 2b. pictures kept in the repository (gallery art, screenshots, brand images), numbered r1, r2, ...
+    const pictures = [];
+    const repoImages = (scan?.images ?? []).filter((x) => x.upload).slice(0, MAX_PICTURES);
+    if (repoImages.length) {
+      const picLinks = await downloadUrls(source, repoImages.map((x) => x.upload));
+      for (const [i, img] of repoImages.entries()) {
+        const url = picLinks.find((l) => l.name === img.upload)?.url;
+        if (!url) continue;
+        const ext = path.extname(img.upload).slice(1);
+        try {
+          const b64 = await page.evaluate(([d, m]) => window.fit(d, m), [(await fetchBytes(url)).toString('base64'), ext === 'jpg' ? 'image/jpeg' : `image/${ext}`]);
+          const ref = `r${i + 1}`;
+          writeFileSync(path.join(work, `${ref}.jpg`), Buffer.from(b64, 'base64'));
+          put(`kit/previews/${ref}.jpg`, Buffer.from(b64, 'base64'), 'image/jpeg');
+          pictures.push({ ref, file: img.file, upload: img.upload, width: img.width, height: img.height, title: img.title, score: img.score });
+        } catch (err) {
+          warnings.push(`The picture ${img.file} could not be read (${short(err instanceof Error ? err.message : String(err), 120)}).`);
+        }
+      }
+    }
+
     // 3. what plain code already knows
     const points = (scan?.docs?.points ?? []).slice(0, 80).map((p, i) => ({ id: `p${i + 1}`, ...p }));
     const facts = (scan?.docs?.facts ?? []).slice(0, 40).map((f, i) => ({ id: `f${i + 1}`, ...f }));
     const palette = (scan?.brand?.colors ?? []).slice(0, 12);
-    const knownFiles = new Set([...(scan?.candidates ?? []).map((c) => c.file), ...(scan?.brand?.logos ?? []).map((l) => l.file), ...(scan?.codeGraph?.nodes ?? []).map((n) => n.id), ...(scan?.codeGraph?.groups ?? []).map((g) => g.id), ...(scan?.routes?.pages ?? []).map((p) => p.file), ...(scan?.docs?.points ?? []).map((p) => p.file), ...(scan?.docs?.facts ?? []).map((f) => f.file), ...(scan?.docs?.readme ? [scan.docs.readme] : []), ...(scan?.brand?.designDoc ? [scan.brand.designDoc] : [])]);
+    const knownFiles = new Set([...pictures.map((p) => p.file), ...(scan?.candidates ?? []).map((c) => c.file), ...(scan?.brand?.logos ?? []).map((l) => l.file), ...(scan?.codeGraph?.nodes ?? []).map((n) => n.id), ...(scan?.codeGraph?.groups ?? []).map((g) => g.id), ...(scan?.routes?.pages ?? []).map((p) => p.file), ...(scan?.docs?.points ?? []).map((p) => p.file), ...(scan?.docs?.facts ?? []).map((f) => f.file), ...(scan?.docs?.readme ? [scan.docs.readme] : []), ...(scan?.brand?.designDoc ? [scan.brand.designDoc] : [])]);
 
     // 4. one Kiro call: rank, describe, name decoder specs, build a diagram from the code graph if there is no Mermaid
     const candidateText = (scan?.candidates ?? [])
@@ -242,6 +273,7 @@ export async function runKit({ job, keys, report, uploadUrls, downloadUrls }) {
 PRODUCT: ${scan?.docs?.title ?? 'unknown'} - ${scan?.docs?.tagline ?? ''}
 CHECK IMAGE: ${path.join(work, 'check.png')} (its left half and right half are each one solid colour; report them in "check")
 SCREENSHOTS (look at each image): ${screens.map((s) => `${s.ref} = ${path.join(work, `${s.ref}.jpg`)} (${s.url}; text: ${short(s.textSample, 160)})`).join('\n') || 'none'}
+PICTURES FROM THE REPOSITORY (look at each image): ${pictures.map((p) => `${p.ref} = ${path.join(work, `${p.ref}.jpg`)} (${p.file}, ${p.width}x${p.height})`).join('\n') || 'none'}
 LOGOS: ${(scan?.brand?.logos ?? []).map((l) => l.file).join(', ') || 'none'}
 PALETTE (value, variable name): ${palette.map((c) => `${c.value} ${c.sources[0]?.label ?? ''}`).join(', ') || 'none'}
 MERMAID DIAGRAMS: ${mermaid.length ? mermaid.map((m) => `${m.file}:${m.line} (${m.nodes.length} nodes)`).join(', ') : 'none'}
@@ -253,13 +285,13 @@ VISUAL CODE CANDIDATES:
 ${candidateText || 'none'}
 
 Return ONLY one JSON object with this shape:
-{"components":[{"ref":"c1","kind":"point-set|svg-path|screen|palette|font|diagram|fact|live-effect","title":"short name","why":"one line: what it shows and why it would look good in a launch video","score":0-10,"file":"repository path, for code-based kinds","spec":{decoder spec, only for point-set and svg-path},"screen":"s1 (for kind screen)","seen":"for a screen: what the image itself shows, in one line","emptyState":true if a screen shows no real data,"points":["p4"] (for kind fact: the README point ids it is based on)}],
+{"components":[{"ref":"c1","kind":"point-set|svg-path|screen|picture|palette|font|diagram|fact|live-effect","title":"short name","why":"one line: what it shows and why it would look good in a launch video","score":0-10,"file":"repository path, for code-based kinds","spec":{decoder spec, only for point-set and svg-path},"screen":"s1 (for kind screen)","picture":"r1 (for kind picture)","seen":"for a screen or picture: what the image itself shows, in one line","emptyState":true if a screen shows no real data,"points":["p4"] (for kind fact: the README point ids it is based on)}],
  "diagram":null or {"title":"...","nodes":[{"id":"n1","label":"2 to 4 words","sources":["file or folder from the CODE GRAPH"]}],"edges":[{"from":"n1","to":"n2","label":"optional verb"}]},
  "summary":{"name":"product name","oneLine":"what it does, from the README","features":["p3","p7"]},
  "check":{"left":"colour name","right":"colour name"}}
 
 Rules:
-- List every reusable item you see: packed point sets, SVG paths and logos, each screenshot (rate it; mark empty or loading screens emptyState true with a low score), the palette, canvas or WebGL effects (kind live-effect, with file).
+- List every reusable item you see: packed point sets, SVG paths and logos, each screenshot (rate it; mark empty or loading screens emptyState true with a low score), each repository picture as kind picture (rate how well it works full screen in a video; a diagram image, a photo of text or a tiny UI crop scores low), the palette, canvas or WebGL effects (kind live-effect, with file).
 - "spec" is only for kind point-set or svg-path, and "decoder" must be exactly one of these four, written as in the examples:
   {"decoder":"base64-bitfields","file":"path/to/file.js","variable":"pointsVar","bytesPerRecord":3,"fields":[{"name":"x","bits":10},{"name":"y","bits":9,"flip":true},{"name":"value","bits":5}]}  for a packed base64 string: read the file's comments for the bit layout; fields are read from the highest bits down; set flip on y when screen y grows downward
   {"decoder":"numeric-array","file":"path/to/file.js","variable":"coords","fields":[{"name":"x"},{"name":"y"},{"name":"z"}]}  for a flat number array
@@ -302,6 +334,8 @@ Rules:
         if (c.file && !knownFiles.has(c.file) && !files.has(c.file)) errors.push(`${c.ref}: file ${c.file} is not in the repository list`);
         if (c.spec && !files.has(c.spec.file)) errors.push(`${c.ref}: spec file ${c.spec.file} is not one of the candidate files`);
         if (c.kind === 'screen' && !screens.some((s) => s.ref === c.screen)) errors.push(`${c.ref}: screen ${c.screen} does not exist`);
+        if (c.kind === 'picture' && !pictures.some((p) => p.ref === c.picture)) errors.push(`${c.ref}: picture ${c.picture} does not exist`);
+        if (c.kind === 'picture' && !c.seen) errors.push(`${c.ref}: say in "seen" what the picture shows (look at the image file)`);
         if (c.kind === 'screen' && !c.seen) errors.push(`${c.ref}: say in "seen" what the screenshot image shows (look at the image file)`);
         if (c.kind === 'fact') {
           const cited = (c.points ?? []).map((id) => points.find((p) => p.id === id)).filter(Boolean);
@@ -355,6 +389,12 @@ Rules:
         const s = screens.find((x) => x.ref === c.screen);
         Object.assign(item, { screen: s, preview: `kit/previews/${s.ref}.jpg`, emptyState: Boolean(c.emptyState) });
       }
+      if (c.kind === 'picture') {
+        const p = pictures.find((x) => x.ref === c.picture);
+        // one card per picture: a second Kiro item for the same picture is dropped
+        if (components.some((x) => x.kind === 'picture' && x.picture?.ref === p.ref)) continue;
+        Object.assign(item, { picture: p, source: { file: p.file }, preview: `kit/previews/${p.ref}.jpg` });
+      }
       if (c.spec) {
         // A logo is usually several paths drawn together. Picking one path shows a broken mark ("ReAmplifv" in a test),
         // so a file with a handful of paths is always used whole.
@@ -391,6 +431,11 @@ Rules:
     if (!components.some((c) => c.kind === 'palette') && palette.length) components.push({ id: 'palette', kind: 'palette', title: 'Palette', why: 'Colours defined in the repository', score: 6, by: 'code', status: 'ready', colors: palette.slice(0, 8).map((c) => ({ value: c.value, label: c.sources[0]?.label ?? null, source: c.sources[0] ?? null })) });
     for (const c of components.filter((x) => x.kind === 'palette' && !x.colors)) c.colors = palette.slice(0, 8).map((p) => ({ value: p.value, label: p.sources[0]?.label ?? null, source: p.sources[0] ?? null }));
     for (const s of screens) if (!components.some((c) => c.kind === 'screen' && c.screen?.ref === s.ref)) components.push({ id: s.ref, kind: 'screen', title: s.title ?? s.url, why: 'Captured page', score: 4, by: 'code', status: 'ready', screen: s, preview: `kit/previews/${s.ref}.jpg` });
+    // pictures Kiro did not rate (or when Kiro did not answer): titled from the file name, rated by the scan
+    for (const p of pictures) {
+      if (components.some((c) => c.kind === 'picture' && c.picture?.ref === p.ref)) continue;
+      components.push({ id: p.ref, kind: 'picture', title: p.title, why: `Picture in the repository (${p.file})`, score: Math.min(7, Math.max(3, p.score - 2)), by: 'code', status: 'ready', source: { file: p.file }, picture: p, preview: `kit/previews/${p.ref}.jpg` });
+    }
     for (const [i, m] of mermaid.entries()) components.push({ id: `mermaid${i + 1}`, kind: 'diagram', title: `Diagram from ${m.file}`, why: 'Mermaid diagram in the repository', score: 7, by: 'code', status: 'ready', source: { file: m.file, line: m.line }, graph: { nodes: m.nodes, edges: m.edges } });
     if (kit?.diagram && !mermaid.length && !problems.some((p) => p.startsWith('diagram'))) components.push({ id: 'diagram', kind: 'diagram', title: kit.diagram.title, why: 'Architecture built from the code graph', score: 7, by: 'kiro', status: 'ready', graph: kit.diagram });
     for (const c of components.filter((x) => (x.kind === 'palette' && x.colors?.length) || (x.kind === 'diagram' && x.graph?.nodes?.length))) {

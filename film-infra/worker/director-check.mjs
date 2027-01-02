@@ -8,6 +8,10 @@ import { buildTimeline, checkScript, mustSayLines, numbersIn, paletteFrom, shotM
 
 const [dir, kitJobId, out] = process.argv.slice(2);
 const kit = JSON.parse(readFileSync(path.join(dir, 'kit.json'), 'utf8'));
+// a stand-in repository picture, so the picture path is checked even on a kit that has none
+if (!kit.components.some((c) => c.kind === 'picture')) {
+  kit.components.push({ id: 'r1', kind: 'picture', title: 'blood moon', why: 'Picture in the repository', score: 7, by: 'code', status: 'ready', seen: 'A ship under a red moon', picture: { ref: 'r1', file: 'Documents/gallery/08-blood-moon.png', upload: 'repo-images/r01.png', width: 1920, height: 1080 } });
+}
 const { usable, grounding } = shotMenu(kit, null);
 console.log(`shots: ${usable.map((u) => `${u.id}:${u.shot}`).join(' ')}`);
 
@@ -17,6 +21,7 @@ const chapters = [
   ...pick('particles').map((id) => ({ narration: filler, shot: { use: id, heading: 'Put ideas to the test' } })),
   { narration: filler, shot: { use: 'title' } },
   ...pick('screen').map((id) => ({ narration: filler, shot: { use: id, heading: 'The sample review' } })),
+  ...pick('picture').map((id) => ({ narration: filler, shot: { use: id, heading: 'Under a blood moon' } })),
   ...pick('fact').map((id) => ({ narration: filler, shot: { use: id, heading: 'Unknown stays unknown' } })),
   ...pick('diagram').map((id) => ({ narration: filler, shot: { use: id, heading: 'How it is built' } })),
   { narration: filler, shot: { use: 'words', words: 'Evidence first. A person decides.', highlight: ['evidence'] } },

@@ -1,10 +1,14 @@
 // The 'collect' job: read a public repository as data, scan it, and capture the public pages of the live site.
 // Results go to the job's folder in S3 through presigned upload links, because this task holds no AWS credentials.
+import { readFileSync } from 'node:fs';
+import path from 'node:path';
 import { fetchGithubArchive, RepoAccessError } from './archive.mjs';
 import { captureSite } from './capture.mjs';
 import { BlockedAddressError } from './guard.mjs';
 import { scanRepo } from './scan.mjs';
 
+const MAX_REPO_IMAGES = 16;
+const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const message = (err) => (err instanceof Error ? err.message : String(err));
 
 /** Queues files and uploads them in batches through links the Snow API hands out. */
@@ -24,7 +28,8 @@ function makeUploader(getUrls) {
           const item = batch[next++];
           const link = byName.get(item.name);
           if (!link) throw new Error(`no upload link for ${item.name}`);
-          const res = await fetch(link.url, { method: 'PUT', headers: { 'content-type': item.type }, body: item.body, signal: AbortSignal.timeout(90_000) });
+          // a large archive (up to 160 MB) needs longer than a screenshot
+          const res = await fetch(link.url, { method: 'PUT', headers: { 'content-type': item.type }, body: item.body, signal: AbortSignal.timeout(item.body.length > 20e6 ? 400_000 : 90_000) });
           if (!res.ok) throw new Error(`upload of ${item.name} answered ${res.status}`);
           bytes += item.body.length;
           sent.push(item.name);
@@ -55,6 +60,18 @@ export async function runCollect({ job, report, uploadUrls }) {
 
       const scan = scanRepo(archive.dir, log);
       scan.archive = archive.info;
+      // the best repository pictures go up on their own (r01.png, ...), so the kit and the render never unpack the archive
+      for (const [i, img] of scan.images.slice(0, MAX_REPO_IMAGES).entries()) {
+        const ext = path.extname(img.file).toLowerCase().replace('.jpeg', '.jpg');
+        const name = `repo-images/r${String(i + 1).padStart(2, '0')}${ext}`;
+        try {
+          uploader.put(name, readFileSync(path.join(archive.dir, img.file)), IMAGE_TYPES[ext]);
+          img.upload = name;
+        } catch {
+          // unreadable: left without an upload, the kit skips it
+        }
+      }
+      if (scan.images.length) await report({ type: 'event', message: `images: ${scan.images.length} pictures found in the repository, best ${scan.images.filter((x) => x.upload).length} kept` });
       uploader.put('scan.json', json(scan), 'application/json');
       result.archive = archive.info;
       result.scan = {
@@ -62,6 +79,7 @@ export async function runCollect({ job, report, uploadUrls }) {
         textFiles: scan.stats.textFiles,
         candidateCount: scan.candidateCount,
         topCandidates: scan.candidates.slice(0, 10).map((c) => ({ file: c.file, score: c.score, signals: c.signals.map((s) => s.signal), payloads: c.payloads.map((p) => ({ kind: p.kind, name: p.name, line: p.line, approxBytes: p.approxBytes ?? null })) })),
+        images: scan.images.filter((x) => x.upload).map((x) => ({ file: x.file, upload: x.upload, width: x.width, height: x.height, score: x.score })),
         mermaidBlocks: scan.mermaid.length,
         mermaidParsed: scan.mermaid.filter((m) => m.parsed).length,
         logos: scan.brand.logos.length,

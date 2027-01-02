@@ -1,7 +1,7 @@
 // Plain-code scan of a repository folder. No model, nothing is run. Everything it reports carries its file and line,
 // so later steps (and the user) can check the source. Output is data for the component kit.
 import { createHash } from 'node:crypto';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const TEXT_EXT = new Set(['.js', '.mjs', '.cjs', '.jsx', '.ts', '.tsx', '.html', '.htm', '.css', '.scss', '.svg', '.md', '.mdx', '.json', '.jsonc', '.yml', '.yaml', '.toml', '.txt', '.py', '.go', '.rs', '.vue', '.svelte', '.glsl', '.frag', '.vert']);
@@ -581,6 +581,82 @@ function scanFacts(files, texts) {
   return { readme: readme?.path ?? null, title, tagline, headings, facts, points };
 }
 
+// ---------------------------------------------------------------- images kept in the repository
+export const IMAGE_EXT = new Set(['.png', '.jpg', '.jpeg', '.webp']);
+const IMAGE_FOLDER = /(^|\/)(gallery|screenshots?|screens|shots|promo|press|marketing|art|artwork|concept|media|images?|img|brand|branding|docs?|documents|assets|preview|showcase|cover)(\/|$)/i;
+const IMAGE_NOISE = /(favicon|icon|sprite|tile|texture|normal|roughness|metal|emoji|badge|button|cursor|apple-touch|mask|placeholder|thumb)/i;
+
+/** Width and height from the file header (PNG, JPEG, WebP), without decoding the image. */
+export function imageSize(buf) {
+  if (buf.length > 24 && buf.readUInt32BE(0) === 0x89504e47) return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+  if (buf.length > 4 && buf[0] === 0xff && buf[1] === 0xd8) {
+    let i = 2;
+    while (i + 9 < buf.length) {
+      if (buf[i] !== 0xff) {
+        i++;
+        continue;
+      }
+      const m = buf[i + 1];
+      if (m >= 0xc0 && m <= 0xcf && m !== 0xc4 && m !== 0xc8 && m !== 0xcc) return { width: buf.readUInt16BE(i + 7), height: buf.readUInt16BE(i + 5) };
+      i += 2 + buf.readUInt16BE(i + 2);
+    }
+    return null;
+  }
+  if (buf.length > 30 && buf.toString('ascii', 0, 4) === 'RIFF' && buf.toString('ascii', 8, 12) === 'WEBP') {
+    const kind = buf.toString('ascii', 12, 16);
+    if (kind === 'VP8 ') return { width: buf.readUInt16LE(26) & 0x3fff, height: buf.readUInt16LE(28) & 0x3fff };
+    if (kind === 'VP8L') {
+      const b = buf.readUInt32LE(21);
+      return { width: (b & 0x3fff) + 1, height: ((b >> 14) & 0x3fff) + 1 };
+    }
+    if (kind === 'VP8X') return { width: 1 + buf.readUIntLE(24, 3), height: 1 + buf.readUIntLE(27, 3) };
+  }
+  return null;
+}
+
+/**
+ * Pictures a film could show as they are: gallery art, screenshots, brand images, promo shots.
+ * Large images in named folders rank first; icons, textures and small images are left out.
+ */
+export function scanImages(files) {
+  const out = [];
+  for (const f of files) {
+    if (!IMAGE_EXT.has(f.ext) || f.bytes < 20_000) continue;
+    let size = null;
+    try {
+      // only the start of the file: the size sits in the header
+      const fd = openSync(f.full, 'r');
+      const head = Buffer.alloc(Math.min(f.bytes, 256 * 1024));
+      readSync(fd, head, 0, head.length, 0);
+      closeSync(fd);
+      size = imageSize(head);
+    } catch {
+      continue;
+    }
+    if (!size || size.width < 480 || size.height < 270) continue;
+    const name = path.basename(f.path, f.ext);
+    if (IMAGE_NOISE.test(name)) continue;
+    const aspect = size.width / size.height;
+    let score = 3;
+    const reasons = [];
+    if (IMAGE_FOLDER.test(path.dirname(f.path))) {
+      score += 3;
+      reasons.push('named folder');
+    }
+    if (/(gallery|screenshot|promo|hero|cover|key-?art|banner|logo)/i.test(f.path)) {
+      score += 2;
+      reasons.push('picture name');
+    }
+    if (size.width >= 1200) {
+      score += 1;
+      reasons.push('large');
+    }
+    if (aspect > 1.2 && aspect < 2.4) score += 1;
+    out.push({ file: f.path, bytes: f.bytes, width: size.width, height: size.height, score, reasons, title: name.replace(/^\d+[-_ ]*/, '').replace(/[-_]+/g, ' ').trim() || name });
+  }
+  return out.sort((a, b) => b.score - a.score || b.bytes - a.bytes).slice(0, 40);
+}
+
 /** Scans an unpacked repository folder. `log` receives progress lines. */
 export function scanRepo(root, log = () => {}) {
   const files = walk(root);
@@ -622,5 +698,6 @@ export function scanRepo(root, log = () => {}) {
     architecture: scanArchitecture(files, texts, root),
     codeGraph: scanCodeGraph(files, texts),
     docs: scanFacts(files, texts),
+    images: scanImages(files),
   };
 }

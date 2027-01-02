@@ -287,6 +287,12 @@
         let k = 0;
         ctx.save();
         ctx.textBaseline = 'alphabetic';
+        if (e.shadow) {
+          // text over a picture
+          ctx.shadowColor = rgba('#000000', 0.75);
+          ctx.shadowBlur = 18 * U;
+          ctx.shadowOffsetY = 2 * U;
+        }
         lines.forEach((line, li) => {
           const align = e.align || 'center';
           let x = align === 'center' ? (e.x ?? 0.5) * W - line.width / 2 : (e.x ?? 0.08) * W;
@@ -566,6 +572,68 @@
             boxes.push({ id: e.id, text: note, x: nx - nw / 2, y: hy + ns * 1.35 - ns * 0.8, w: nw, h: ns, size: ns, alpha: a * la });
           }
         });
+        ctx.restore();
+      },
+
+      /**
+       * A picture from the repository filling the frame, with a slow zoom toward a focus point (a Ken Burns move).
+       * A picture far from 16:9 (portrait, square, very wide) is shown whole in a panel over a dimmed, enlarged copy of itself.
+       * params: image, zoomFrom, zoomTo, focusX, focusY (0..1 of the picture)
+       */
+      still(e, t) {
+        const img = assets.images[e.image];
+        if (!img) return;
+        const a = window_(t, e.start, e.end, 0.7, 0.7);
+        if (a <= 0) return;
+        const k = smooth(e.start, e.end, t);
+        // at least 1.03, so the slow camera drift of the whole frame never uncovers an edge
+        const z = Math.max(1.03, lerp(e.zoomFrom || 1, e.zoomTo || 1.08, k));
+        const iw = img.width || 1;
+        const ih = img.height || 1;
+        const aspect = iw / ih;
+        const fx = e.focusX ?? 0.5;
+        const fy = e.focusY ?? 0.5;
+        const cover = (scale) => {
+          const s = Math.max(W / iw, H / ih) * scale;
+          const dw = iw * s;
+          const dh = ih * s;
+          // centred on the focus point, clamped so an edge of the picture never shows
+          const x = clamp(W / 2 - dw * fx, W - dw, 0);
+          const y = clamp(H / 2 - dh * fy, H - dh, 0);
+          return [x, y, dw, dh];
+        };
+        ctx.save();
+        ctx.globalAlpha = a;
+        if (aspect > 1.3 && aspect < 2.3) {
+          const [x, y, dw, dh] = cover(z);
+          ctx.drawImage(img, x, y, dw, dh);
+        } else {
+          const [bx, by, bw, bh] = cover(1.15);
+          ctx.filter = 'blur(28px) brightness(0.45)';
+          ctx.drawImage(img, bx, by, bw, bh);
+          ctx.filter = 'none';
+          const s = Math.min((W * 0.84) / iw, (H * 0.78) / ih) * lerp(1, z, 0.5);
+          const dw = iw * s;
+          const dh = ih * s;
+          ctx.shadowColor = rgba('#000000', 0.6);
+          ctx.shadowBlur = 60 * U;
+          ctx.beginPath();
+          ctx.roundRect(W / 2 - dw / 2, H * 0.47 - dh / 2, dw, dh, 16 * U);
+          ctx.clip();
+          ctx.shadowColor = 'transparent';
+          ctx.drawImage(img, W / 2 - dw / 2, H * 0.47 - dh / 2, dw, dh);
+        }
+        ctx.restore();
+        // darker top and bottom, so a heading and the captions stay readable on any picture
+        ctx.save();
+        ctx.globalAlpha = a;
+        const g = ctx.createLinearGradient(0, 0, 0, H);
+        g.addColorStop(0, rgba('#000000', 0.5));
+        g.addColorStop(0.28, rgba('#000000', 0));
+        g.addColorStop(0.7, rgba('#000000', 0));
+        g.addColorStop(1, rgba('#000000', 0.55));
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
         ctx.restore();
       },
 
