@@ -293,7 +293,13 @@ export async function captureSite({ liveUrl, put, flush, log }) {
             return { status: resp ? resp.status() : null, loadedAt };
           });
           entry.status = rec.outcome.status;
+          // A WebGL page keeps drawing on the CPU (SwiftShader) after the recording, and every later Chromium call
+          // (frame analysis, evaluates, closing) queues behind it. Its loop is stopped once the load frames are in.
+          const stepAt = Date.now();
+          const earlyWebgl = await page.evaluate(() => (window.__film?.contexts?.length ?? 0) > 0).catch(() => false);
+          if (earlyWebgl) await freezeAnimations(page).catch(() => undefined);
           const stored = await storeFrames(analyzer, put, 'capture/seq-load', rec.raw, 24);
+          log(`capture: load frames stored in ${Math.round((Date.now() - stepAt) / 100) / 10}s${earlyWebgl ? ' (WebGL loop stopped first)' : ''}`);
           manifest.sequences.push({ name: 'load', pageId: id, loadedAtMs: rec.outcome.loadedAt, totalMs: rec.totalMs, framesProduced: stored.produced, frames: stored.frames });
           manifest.pageState = await page.evaluate(() => {
             const tree = document.querySelector('#tree');
@@ -492,10 +498,12 @@ export async function captureSite({ liveUrl, put, flush, log }) {
     if (blank.length) warnings.push(`${blank.length} canvas(es) look blank in the capture (software rendering may not have drawn them).`);
     const load = manifest.sequences.find((s) => s.name === 'load');
     if (load && load.frames.length < 5) warnings.push(`Only ${load.frames.length} frames were produced in the first seconds, so early animation may be missing.`);
-    await analyzerCtx.close();
-    await ctx.close();
   } finally {
-    await browser.close().catch(() => undefined);
+    // closing the contexts one by one waited behind a busy WebGL page for minutes; the browser goes in one step,
+    // and the task does not wait more than 10 s for it (the process ends with the task anyway)
+    const closeAt = Date.now();
+    await Promise.race([browser.close().catch(() => undefined), sleep(10_000)]);
+    log(`capture: browser closed in ${Math.round((Date.now() - closeAt) / 100) / 10}s`);
   }
   return manifest;
 }
