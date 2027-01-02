@@ -10,16 +10,12 @@ import { unzipSync } from 'fflate';
 import { chromium } from 'playwright-core';
 import { z } from 'zod';
 import { runDecoder } from './decode.mjs';
-import { designDiagram } from './diagram.mjs';
-import { paletteFrom } from './director.mjs';
 import { extractJson, runKiro } from './kiro.mjs';
 
 const MODEL_KIT = 'claude-sonnet-5.5';
 const MODEL_LOOK = 'claude-haiku-5.5';
 const MAX_PICTURES = 12;
 const MAX_DIAGRAMS = 12;
-/** Diagrams the artist redraws per kit. Each takes one to three Kiro calls. */
-const MAX_DESIGNED = 8;
 const short = (s, n) => (String(s).length > n ? `${String(s).slice(0, n)}...` : String(s));
 
 // ---------------------------------------------------------------- what Kiro must return
@@ -236,11 +232,63 @@ export async function runKit({ job, keys, report, uploadUrls, downloadUrls }) {
       }
     }
 
-    // 3. what plain code already knows
-    const points = (scan?.docs?.points ?? []).slice(0, 80).map((p, i) => ({ id: `p${i + 1}`, ...p }));
+    // 2c. 3D models from the repository, rendered as previews in Chromium with software WebGL
+    const models = (scan?.models ?? []).filter((x) => x.upload).slice(0, MAX_REPO_MODELS);
+    if (models.length) {
+      const modelLinks = await downloadUrls(source, models.map((m) => m.upload));
+      const glbOrigin = 'http://model.local';
+      const { WEBGL_ARGS, routeThree, modelHead } = await import('./models.mjs');
+      const glbBrowser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage', ...WEBGL_ARGS], env: { PATH: process.env.PATH, HOME: process.env.HOME, PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } });
+      const glbPage = await glbBrowser.newPage({ viewport: { width: 640, height: 400 } });
+      try {
+        // one made-up origin serves the page, three.js and each model, so module loading and fetches are same-origin
+        const served = new Map();
+        const html = `<!doctype html><html><head><meta charset="utf-8">${modelHead(glbOrigin)}</head><body style="margin:0;background:#0b0a10"><canvas id="c" width="640" height="400"></canvas></body></html>`;
+        await glbPage.route(`${glbOrigin}/**`, (route) => {
+          const u = new URL(route.request().url());
+          if (u.pathname === '/') return route.fulfill({ contentType: 'text/html', body: html });
+          if (u.pathname.startsWith('/m/') && served.has(u.pathname)) return route.fulfill({ contentType: 'model/gltf-binary', body: served.get(u.pathname) });
+          return route.fulfill({ status: 404, body: '' });
+        });
+        await routeThree(glbPage, glbOrigin);
+        await glbPage.goto(`${glbOrigin}/`);
+        await glbPage.waitForFunction('window.SnowModelsReady', undefined, { timeout: 20_000 });
+        for (const m of models) {
+          const link = modelLinks.find((l) => l.name === m.upload)?.url;
+          if (!link) continue;
+          try {
+            const servedPath = `/m/${served.size + 1}.glb`;
+            served.set(servedPath, await fetchBytes(link));
+            const facts = await glbPage.evaluate(([id, url]) => window.SnowModels.load(id, url, { width: 640, height: 400 }), [m.file, `${glbOrigin}${servedPath}`]);
+            const b64 = await glbPage.evaluate(([id]) => {
+              const canvas = window.SnowModels.draw(id, 0.4, 0, 0.28);
+              if (!canvas) return null;
+              const c = document.createElement('canvas');
+              c.width = 640;
+              c.height = 400;
+              const x = c.getContext('2d');
+              x.fillStyle = '#0b0a10';
+              x.fillRect(0, 0, 640, 400);
+              x.drawImage(canvas, 0, 0, 640, 400);
+              return c.toDataURL('image/png').split(',')[1];
+            }, [m.file]);
+            if (!b64) { warnings.push(`The model ${m.file} rendered an empty canvas.`); continue; }
+            const previewName = `kit/previews/${m.file.replace(/[^A-Za-z0-9_-]/g, '_')}.png`;
+            put(previewName, Buffer.from(b64, 'base64'), 'image/png');
+            m.previewName = previewName;
+            m.facts = facts;
+          } catch (err) {
+            warnings.push(`The model ${m.file} failed to preview (${short(err instanceof Error ? err.message : String(err), 120)}).`);
+          }
+        }
+      } finally {
+        await glbBrowser.close().catch(() => undefined);
+      }
+    }
+    const points = (scan?.docs?.points ?? []).slice(0, 220).map((p, i) => ({ id: `p${i + 1}`, ...p }));
     const facts = (scan?.docs?.facts ?? []).slice(0, 40).map((f, i) => ({ id: `f${i + 1}`, ...f }));
     const palette = (scan?.brand?.colors ?? []).slice(0, 12);
-    const knownFiles = new Set([...pictures.map((p) => p.file), ...(scan?.candidates ?? []).map((c) => c.file), ...(scan?.brand?.logos ?? []).map((l) => l.file), ...(scan?.codeGraph?.nodes ?? []).map((n) => n.id), ...(scan?.codeGraph?.groups ?? []).map((g) => g.id), ...(scan?.routes?.pages ?? []).map((p) => p.file), ...(scan?.docs?.points ?? []).map((p) => p.file), ...(scan?.docs?.facts ?? []).map((f) => f.file), ...(scan?.docs?.readme ? [scan.docs.readme] : []), ...(scan?.brand?.designDoc ? [scan.brand.designDoc] : [])]);
+    const knownFiles = new Set([...models.map((m) => m.file), ...pictures.map((p) => p.file), ...(scan?.candidates ?? []).map((c) => c.file), ...(scan?.brand?.logos ?? []).map((l) => l.file), ...(scan?.codeGraph?.nodes ?? []).map((n) => n.id), ...(scan?.codeGraph?.groups ?? []).map((g) => g.id), ...(scan?.routes?.pages ?? []).map((p) => p.file), ...(scan?.docs?.points ?? []).map((p) => p.file), ...(scan?.docs?.facts ?? []).map((f) => f.file), ...(scan?.docs?.readme ? [scan.docs.readme] : []), ...(scan?.brand?.designDoc ? [scan.brand.designDoc] : [])]);
 
     // 4. one Kiro call: rank, describe, name decoder specs, build a diagram from the code graph if there is no Mermaid
     const candidateText = (scan?.candidates ?? [])
@@ -285,8 +333,8 @@ PALETTE (value, variable name): ${palette.map((c) => `${c.value} ${c.sources[0]?
 MERMAID DIAGRAMS: ${mermaid.length ? mermaid.map((m) => `${m.file}:${m.line} (${m.nodes.length} nodes)`).join(', ') : 'none'}
 CODE GRAPH:
 ${graphText}
-README POINTS (id: text):
-${points.map((p) => `${p.id}: [${p.section ?? ''}] ${p.text ?? (p.cells ?? []).join(' / ')}`).join('\n') || 'none'}
+DOCUMENT POINTS from the README and the other docs (id: [file, section] text):
+${points.map((p) => `${p.id}: [${p.file}, ${p.section ?? ''}] ${p.text ?? (p.cells ?? []).join(' / ')}`).join('\n') || 'none'}
 VISUAL CODE CANDIDATES:
 ${candidateText || 'none'}
 
@@ -442,6 +490,12 @@ Rules:
       if (components.some((c) => c.kind === 'picture' && c.picture?.ref === p.ref)) continue;
       components.push({ id: p.ref, kind: 'picture', title: p.title, why: `Picture in the repository (${p.file})`, score: Math.min(7, Math.max(3, p.score - 2)), by: 'code', status: 'ready', source: { file: p.file }, picture: p, preview: `kit/previews/${p.ref}.jpg` });
     }
+    // 3D models with previews
+    for (const m of models.filter((x) => x.previewName)) {
+      if (components.some((c) => c.kind === 'model' && c.model?.file === m.file)) continue;
+      const title = m.title.replace(/\b\w/g, (c) => c.toUpperCase());
+      components.push({ id: `m_${m.file.replace(/[^A-Za-z0-9_-]/g, '_')}`, kind: 'model', title, why: `3D model from the repository (${m.file})${m.facts?.animations?.length ? '; it has animations' : ''}`, score: m.score ?? 6, by: 'code', status: 'ready', source: { file: m.file }, model: m, preview: m.previewName });
+    }
     for (const [i, m] of mermaid.entries()) components.push({ id: `mermaid${i + 1}`, kind: 'diagram', title: m.heading ? short(m.heading, 80) : `Diagram from ${m.file}`, why: `Mermaid diagram in ${m.file}`, score: 7, by: 'code', status: 'ready', source: { file: m.file, line: m.line }, graph: { nodes: m.nodes, edges: m.edges }, mermaid: { raw: m.raw, heading: m.heading, type: m.type } });
     if (kit?.diagram && !mermaid.length && !problems.some((p) => p.startsWith('diagram'))) components.push({ id: 'diagram', kind: 'diagram', title: kit.diagram.title, why: 'Architecture built from the code graph', score: 7, by: 'kiro', status: 'ready', graph: kit.diagram });
     for (const c of components.filter((x) => (x.kind === 'palette' && x.colors?.length) || (x.kind === 'diagram' && x.graph?.nodes?.length))) {
@@ -450,44 +504,7 @@ Rules:
       c.preview = `kit/previews/${c.id}.png`;
     }
 
-    // 5b. the diagram artist redraws each diagram as a designed SVG (diagram-design skill), several at once
-    const diagrams = components.filter((c) => c.kind === 'diagram' && c.status === 'ready').slice(0, MAX_DESIGNED);
-    if (diagrams.length && !stop) {
-      const pal = { bg: '#0b0a10', surface: '#15131d', text: '#f4f1ff', muted: '#a9a4bd', accent: '#a78bfa', accent2: '#5eead4', ...paletteFrom({ components }) };
-      const lanes = Math.max(2, Math.min(diagrams.length, keys.length * 2, 8));
-      await event(`kit: designing ${diagrams.length} diagram(s), ${lanes} at once`);
-      let next = 0;
-      const t0 = Date.now();
-      await Promise.all(
-        Array.from({ length: lanes }, async () => {
-          const lanePage = await browser.newPage();
-          try {
-            while (next < diagrams.length && !stop) {
-              const c = diagrams[next++];
-              const g = c.graph ?? { nodes: [], edges: [] };
-              const labels = [...(g.nodes ?? []).map((n) => `${n.id}: ${n.label}`), ...(g.edges ?? []).map((e) => `${e.from} -> ${e.to}${e.label ? ` (${e.label})` : ''}`)];
-              const source = c.mermaid
-                ? `Section heading: ${c.mermaid.heading ?? 'none'}\nFile: ${c.source?.file}:${c.source?.line}\nNode ids: ${(g.nodes ?? []).map((n) => n.id).join(', ') || 'see the block'}\n\`\`\`mermaid\n${c.mermaid.raw}\n\`\`\``
-                : `An architecture diagram built from the code graph. Nodes (id: label, files):\n${(g.nodes ?? []).map((n) => `${n.id}: ${n.label} (${(n.sources ?? []).join(', ')})`).join('\n')}\nEdges:\n${(g.edges ?? []).map((e) => `${e.from} -> ${e.to}${e.label ? ` (${e.label})` : ''}`).join('\n')}`;
-              const allowedText = [c.title, c.mermaid?.raw ?? '', c.mermaid?.heading ?? '', ...labels, ...(g.nodes ?? []).flatMap((n) => n.sources ?? [])].join('\n');
-              const d = await designDiagram({ page: lanePage, keys, work, id: c.id, title: c.title, source, allowedText, nodeIds: (g.nodes ?? []).map((n) => n.id), palette: pal, onUsage, checkImage: path.join(work, 'check.png'), checkAnswer: [pair[0][0], pair[1][0]], event });
-              if (!d.ok) {
-                c.designError = d.error;
-                continue;
-              }
-              const name = `kit/data/${c.id}.diagram.json`;
-              put(name, Buffer.from(JSON.stringify({ svg: d.svg, steps: d.steps, type: d.meta?.type ?? null, focal: d.meta?.focal ?? [], ledger: d.meta?.ledger ?? null, palette: pal })), 'application/json');
-              put(`kit/previews/${c.id}.png`, Buffer.from(d.preview, 'base64'), 'image/png');
-              Object.assign(c, { designed: name, preview: `kit/previews/${c.id}.png`, design: { type: d.meta?.type ?? null, ledger: d.meta?.ledger ?? null, steps: d.steps, problems: d.problems.length, look: d.look, rounds: d.log } });
-              if (d.serious.length) c.warning = `The designed diagram still has ${d.serious.length} layout or wording problem(s): ${short(d.serious[0], 140)}`;
-            }
-          } finally {
-            await lanePage.close().catch(() => undefined);
-          }
-        })
-      );
-      await event(`kit: ${diagrams.filter((c) => c.designed).length} of ${diagrams.length} diagram(s) designed in ${Math.round((Date.now() - t0) / 1000)} s`);
-    }
+
 
     // 6. one vision check of decoded shapes: recognisable and the right way up?
     const shapes = components.filter((c) => c.status === 'ready' && (c.kind === 'point-set' || c.kind === 'svg-path') && c.preview?.endsWith('.png'));

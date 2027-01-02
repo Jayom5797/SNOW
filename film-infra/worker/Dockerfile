@@ -25,5 +25,7 @@ COPY --chown=pwuser:pwuser *.mjs ./
 COPY --chown=pwuser:pwuser engine.js ./
 # diagram-design references (MIT, see diagram-design/LICENSE): read as prompt text by the diagram artist, never run
 COPY --chown=pwuser:pwuser diagram-design ./diagram-design
+# Snow skills for designed scenes (catalog and guides), read as prompt text by the scene artist, never run
+COPY --chown=pwuser:pwuser skills ./skills
 ENV NODE_OPTIONS=--no-warnings
 CMD ["node", "worker.mjs"]

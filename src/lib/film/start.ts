@@ -57,7 +57,7 @@ export async function startFilmFor(kit: FilmJob, options: { durationSec?: number
       readJobs: [kit.id, collectId],
       durationSec: Math.min(180, Math.max(30, options.durationSec ?? kit.input.durationSec ?? 90)),
       story: kit.input.story,
-      maxCredits: 8,
+      maxCredits: 30,
     },
     events: [{ at: now, message: `Film created from kit ${kit.id}.` }],
     usage: [],

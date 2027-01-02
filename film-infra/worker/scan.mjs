@@ -493,8 +493,23 @@ function scanArchitecture(files, texts, root) {
   return { signals, folders, packageJsons, root: path.basename(root) };
 }
 
+const DOC_NOISE = /(^|\/)(CHANGELOG|CHANGES|HISTORY|LICENSE|CODE_OF_CONDUCT|CONTRIBUTING|SECURITY|tasks|TODO)[^/]*\.mdx?$/i;
+/** Lower is read first. */
+export function docRank(p) {
+  if (/^readme\.mdx?$/i.test(p)) return 0;
+  if (/^[^/]+\.mdx?$/.test(p)) return 1;
+  if (/readme\.mdx?$/i.test(p) && p.split('/').length <= 2) return 2;
+  if (/^(docs?|documents?|documentation)\//i.test(p)) return 3;
+  if (/(^|\/)(steering|product|about|overview|vision|pitch|story|blog|posts?)\b/i.test(p)) return 4;
+  if (/(^|\/)design\.mdx?$/i.test(p)) return 6;
+  if (/requirements\.mdx?$/i.test(p)) return 8;
+  return 5 + p.split('/').length / 10;
+}
+
 function scanFacts(files, texts) {
-  const docs = files.filter((f) => ['.md', '.mdx'].includes(f.ext) && (/^[^/]+\.md$/i.test(f.path) || /^docs?\//i.test(f.path))).sort((a, b) => Number(/readme/i.test(b.path)) - Number(/readme/i.test(a.path)) || a.path.split('/').length - b.path.split('/').length || a.path.localeCompare(b.path)).slice(0, 25);
+  // every Markdown file that tells the story, best first: the root README, other root docs, docs folders, steering and
+  // product notes, blog posts, then design specs. Checklists and changelogs are left out.
+  const docs = files.filter((f) => ['.md', '.mdx'].includes(f.ext) && !DOC_NOISE.test(f.path)).sort((a, b) => docRank(a.path) - docRank(b.path) || a.path.localeCompare(b.path)).slice(0, 60);
   const readme = docs.find((f) => /^readme\.md$/i.test(f.path)) ?? null;
   const facts = [];
   const headings = [];
@@ -551,19 +566,28 @@ function scanFacts(files, texts) {
   const strip = (s) => s.replace(/\*\*|__|`/g, '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/\s+/g, ' ').trim();
   // Feature points: bullets, numbered items and table rows under each heading of the README and top-level docs.
   const points = [];
-  for (const f of docs.slice(0, 8)) {
+  for (const f of docs.slice(0, 40)) {
+    const quota = f === readme ? 80 : 18;
+    const before = points.length;
+    let paras = 0;
     const text = texts.get(f.path);
     if (!text) continue;
     let section = null;
     let inFence = false;
     const lines = text.split('\n');
-    for (let i = 0; i < lines.length && points.length < 120; i++) {
+    for (let i = 0; i < lines.length && points.length < 320 && points.length - before < quota; i++) {
       const line = lines[i].trim();
       if (/^```/.test(line)) inFence = !inFence;
       if (inFence || !line) continue;
       const h = /^(#{1,4})\s+(.+)$/.exec(line);
       if (h) {
         section = strip(h[2]).slice(0, 100);
+        continue;
+      }
+      // a prose paragraph (blog posts and notes are written in prose): the first few per file
+      if (paras < 6 && /^[A-Z\p{Lu}]/u.test(line) && line.length >= 70 && !/^(?:[-*+|>]|\d+[.)])/.test(line)) {
+        paras++;
+        points.push({ section, kind: 'paragraph', text: strip(line).slice(0, 320), file: f.path, line: i + 1 });
         continue;
       }
       const bullet = /^(?:[-*+]|\d+[.)])\s+(.{12,})$/.exec(line);
@@ -660,6 +684,47 @@ export function scanImages(files) {
   return out.sort((a, b) => b.score - a.score || b.bytes - a.bytes).slice(0, 40);
 }
 
+// ---------------------------------------------------------------- 3D models kept in the repository
+/** Facts from a GLB's JSON chunk without loading it: meshes, animations, and whether it needs files outside it. */
+export function glbInfo(buf) {
+  if (buf.length < 20 || buf.toString('ascii', 0, 4) !== 'glTF') return null;
+  const len = buf.readUInt32LE(12);
+  if (buf.toString('ascii', 16, 20) !== 'JSON' || 20 + len > buf.length) return null;
+  try {
+    const j = JSON.parse(buf.toString('utf8', 20, 20 + len));
+    const external = [...(j.images ?? []), ...(j.buffers ?? [])].filter((x) => x.uri && !x.uri.startsWith('data:')).length;
+    return { meshes: (j.meshes ?? []).length, animations: (j.animations ?? []).map((a) => a.name ?? '').slice(0, 6), external, generator: j.asset?.generator ?? null };
+  } catch {
+    return null;
+  }
+}
+
+/** GLB models a film could turn on screen: characters, vehicles, buildings. Self-contained files only. */
+export function scanModels(files) {
+  const out = [];
+  for (const f of files) {
+    if (f.ext !== '.glb' || f.bytes < 8_000 || f.bytes > 10 * 1024 * 1024) continue;
+    let info = null;
+    try {
+      const fd = openSync(f.full, 'r');
+      const head = Buffer.alloc(Math.min(f.bytes, 512 * 1024));
+      readSync(fd, head, 0, head.length, 0);
+      closeSync(fd);
+      info = glbInfo(head);
+    } catch {
+      continue;
+    }
+    if (!info || !info.meshes || info.external) continue;
+    const name = path.basename(f.path, f.ext);
+    let score = 5;
+    if (/(^|\/)(models?|3d|assets|characters?|ships?|units?|props?)(\/|$)/i.test(path.dirname(f.path))) score += 1;
+    if (/(captain|hero|character|player|ship|boat|car|robot|mascot|logo|tower|castle|creature)/i.test(name)) score += 2;
+    if (info.animations.length) score += 1;
+    out.push({ file: f.path, bytes: f.bytes, ...info, score, title: name.replace(/[-_]+/g, ' ').trim() || name });
+  }
+  return out.sort((a, b) => b.score - a.score || b.bytes - a.bytes).slice(0, 12);
+}
+
 /** Scans an unpacked repository folder. `log` receives progress lines. */
 export function scanRepo(root, log = () => {}) {
   const files = walk(root);
@@ -702,5 +767,6 @@ export function scanRepo(root, log = () => {}) {
     codeGraph: scanCodeGraph(files, texts),
     docs: scanFacts(files, texts),
     images: scanImages(files),
+    models: scanModels(files),
   };
 }

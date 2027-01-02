@@ -80,6 +80,313 @@
     return [lines[0] || '', lines.slice(1).join(', ')];
   }
 
+  // ------------------------------------------------------------------ the toolbox for designed scenes
+  /**
+   * The drawing kit a scene artist's code gets as `s`. Everything is a pure function of the scene time, so a designed
+   * scene renders the same on any segment. All text goes through s.text, which wraps it and records its box for the checks.
+   * Techniques follow the Snow skills: kinetic type, isometric floor, blueprint grid, data bars and counters,
+   * annotation rings, code block, glow, particles, grain and vignette.
+   */
+  function makeTools(ctx, W, H, U, pal, images, boxes, fam) {
+    const mono = '"DejaVu Sans Mono", "JetBrains Mono", Menlo, monospace';
+    const colorOf = (c) => (c && pal[c] ? pal[c] : c || pal.text);
+    const tools = {
+      w: W,
+      h: H,
+      U,
+      palette: pal,
+      clamp,
+      lerp,
+      smooth,
+      ease: {
+        out: (x) => 1 - Math.pow(1 - clamp(x), 3),
+        inOut: (x) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2),
+        expo: (x) => (clamp(x) === 1 ? 1 : 1 - Math.pow(2, -10 * clamp(x))),
+        back: (x) => {
+          const k = clamp(x) - 1;
+          return 1 + 2.7 * k * k * k + 1.7 * k * k;
+        },
+      },
+      /** 0..1 progress between two scene times. */
+      at: (t, a, b) => clamp((t - a) / Math.max(1e-6, b - a)),
+      /** a stable pseudo-random number for a seed (never Math.random) */
+      rand: (seed) => {
+        const x = Math.sin(seed * 12.9898 + 78.233) * 43758.5453;
+        return x - Math.floor(x);
+      },
+      /** Wrapped text. opts: size (1080p px), weight, font 'sans'|'mono', color (hex or palette role), align, maxWidth, maxLines, alpha, lineHeight, baseline 'top'|'middle'. Returns {w, h, lines}. */
+      text(str, x, y, o) {
+        o = o || {};
+        const size = (o.size || 40) * U;
+        const f = o.font === 'mono' ? mono : fam;
+        const words = plain(str).split(' ').filter(Boolean);
+        if (!words.length) return { w: 0, h: 0, lines: 0 };
+        const maxW = o.maxWidth ? o.maxWidth : W * 0.8;
+        const { lines } = layoutWords(ctx, words, size, o.weight || 600, f, maxW);
+        const shown = lines.slice(0, o.maxLines || 6);
+        const lh = size * (o.lineHeight || 1.18);
+        ctx.save();
+        ctx.font = font(size, o.weight || 600, f);
+        ctx.fillStyle = colorOf(o.color);
+        ctx.globalAlpha *= clamp(o.alpha === undefined ? 1 : o.alpha);
+        ctx.textBaseline = 'alphabetic';
+        const top = o.baseline === 'middle' ? y - (shown.length * lh) / 2 : y;
+        let wMax = 0;
+        shown.forEach((line, i) => {
+          const text = line.words.map((q) => q.w).join(' ');
+          const lw = line.width;
+          wMax = Math.max(wMax, lw);
+          const lx = o.align === 'center' ? x - lw / 2 : o.align === 'right' ? x - lw : x;
+          const ly = top + i * lh + size * 0.82;
+          ctx.fillText(text, lx, ly);
+          boxes.push({ id: 'scene', text, x: lx, y: ly - size * 0.8, w: lw, h: size, size, alpha: ctx.globalAlpha });
+        });
+        ctx.restore();
+        return { w: wMax, h: shown.length * lh, lines: shown.length };
+      },
+      /** A preloaded picture or screen by id, cover or contain, with rounded corners. */
+      image(id, x, y, w, h, o) {
+        o = o || {};
+        const img = images[id];
+        if (!img) return false;
+        const iw = img.width || 1;
+        const ih = img.height || 1;
+        const k = o.fit === 'contain' ? Math.min(w / iw, h / ih) : Math.max(w / iw, h / ih);
+        const dw = iw * k * (o.zoom || 1);
+        const dh = ih * k * (o.zoom || 1);
+        ctx.save();
+        ctx.globalAlpha *= clamp(o.alpha === undefined ? 1 : o.alpha);
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, (o.radius || 0) * U);
+        ctx.clip();
+        ctx.drawImage(img, x + (w - dw) * (o.focusX === undefined ? 0.5 : o.focusX), y + (h - dh) * (o.focusY === undefined ? 0.5 : o.focusY), dw, dh);
+        ctx.restore();
+        return true;
+      },
+      /** Isometric projection of floor units (x, y) and height z (1080p px) around an origin. */
+      iso(x, y, z, o) {
+        o = o || {};
+        const s = (o.unit || 60) * U;
+        return [(o.ox === undefined ? W / 2 : o.ox) + (x - y) * s * 0.866, (o.oy === undefined ? H / 2 : o.oy) + (x + y) * s * 0.5 - (z || 0) * U];
+      },
+      /** An isometric box: floor position, footprint and height. Faces in palette roles or hex. */
+      isoBox(x, y, wx, wy, hz, o) {
+        o = o || {};
+        const p = (a, b, c) => tools.iso(a, b, c, o);
+        const face = (pts, fill) => {
+          ctx.beginPath();
+          pts.forEach((q, i) => (i ? ctx.lineTo(q[0], q[1]) : ctx.moveTo(q[0], q[1])));
+          ctx.closePath();
+          ctx.fillStyle = colorOf(fill);
+          ctx.fill();
+          ctx.strokeStyle = rgba(pal.text, 0.18);
+          ctx.lineWidth = 1 * U;
+          ctx.stroke();
+        };
+        ctx.save();
+        ctx.globalAlpha *= clamp(o.alpha === undefined ? 1 : o.alpha);
+        face([p(x, y + wy, 0), p(x + wx, y + wy, 0), p(x + wx, y + wy, hz), p(x, y + wy, hz)], o.left || pal.surface);
+        face([p(x + wx, y, 0), p(x + wx, y + wy, 0), p(x + wx, y + wy, hz), p(x + wx, y, hz)], o.right || rgba(pal.muted, 0.35));
+        face([p(x, y, hz), p(x + wx, y, hz), p(x + wx, y + wy, hz), p(x, y + wy, hz)], o.top || rgba(pal.accent, 0.5));
+        ctx.restore();
+      },
+      /** A background grid: 'blueprint' (fine and bold lines), 'lines' or 'dots'. */
+      grid(kind, o) {
+        o = o || {};
+        const sp = (o.spacing || 48) * U;
+        ctx.save();
+        ctx.strokeStyle = colorOf(o.color || 'muted');
+        ctx.fillStyle = colorOf(o.color || 'muted');
+        ctx.globalAlpha *= o.alpha === undefined ? 0.16 : o.alpha;
+        if (kind === 'dots') {
+          for (let y = sp / 2; y < H; y += sp) for (let x = sp / 2; x < W; x += sp) ctx.fillRect(x - U, y - U, 2 * U, 2 * U);
+        } else {
+          for (let x = 0, i = 0; x <= W; x += sp, i++) {
+            ctx.lineWidth = (kind === 'blueprint' && i % 4 === 0 ? 1.6 : 0.8) * U;
+            ctx.beginPath();
+            ctx.moveTo(x, 0);
+            ctx.lineTo(x, H);
+            ctx.stroke();
+          }
+          for (let y = 0, i = 0; y <= H; y += sp, i++) {
+            ctx.lineWidth = (kind === 'blueprint' && i % 4 === 0 ? 1.6 : 0.8) * U;
+            ctx.beginPath();
+            ctx.moveTo(0, y);
+            ctx.lineTo(W, y);
+            ctx.stroke();
+          }
+        }
+        ctx.restore();
+      },
+      /** Bars growing to their values (0..1 of the largest) in a rectangle, with labels under them. */
+      bars(x, y, w, h, values, labels, p, o) {
+        o = o || {};
+        const n = Math.max(1, values.length);
+        const max = Math.max(...values.map((v) => Math.abs(v)), 1e-9);
+        const gap = w * 0.06;
+        const bw = (w - gap * (n - 1)) / n;
+        values.forEach((v, i) => {
+          const k = tools.ease.out(clamp(p * n - i * 0.6));
+          const bh = (Math.abs(v) / max) * h * k;
+          ctx.fillStyle = colorOf(o.focus === i ? 'accent' : o.color || 'muted');
+          ctx.fillRect(x + i * (bw + gap), y + h - bh, bw, bh);
+          if (labels && labels[i]) tools.text(labels[i], x + i * (bw + gap) + bw / 2, y + h + 12 * U, { size: o.labelSize || 22, align: 'center', color: 'muted', maxWidth: bw + gap, font: 'mono' });
+        });
+      },
+      /** A value counting up: digits roll to the final string; non-digits stay. */
+      counter(value, x, y, p, o) {
+        o = o || {};
+        const str = String(value);
+        const k = tools.ease.expo(p);
+        const rolled = str.replace(/\d/g, (d, i) => String(Math.floor(Number(d) * k + (1 - k) * tools.rand(i + 1) * 9) % 10));
+        return tools.text(k > 0.98 ? str : rolled, x, y, Object.assign({ size: 160, weight: 700, color: 'accent' }, o));
+      },
+      /** A rounded ring that draws itself around a rectangle (0..1). */
+      ring(x, y, w, h, p, o) {
+        o = o || {};
+        const per = 2 * (w + h);
+        ctx.save();
+        ctx.strokeStyle = colorOf(o.color || 'accent');
+        ctx.lineWidth = (o.width || 3) * U;
+        ctx.setLineDash([per * clamp(p), per]);
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, (o.radius || 12) * U);
+        ctx.stroke();
+        ctx.restore();
+      },
+      /** A line or arrow drawing itself from (x1, y1) to (x2, y2). */
+      arrow(x1, y1, x2, y2, p, o) {
+        o = o || {};
+        const k = clamp(p);
+        const x = lerp(x1, x2, k);
+        const y = lerp(y1, y2, k);
+        ctx.save();
+        ctx.strokeStyle = colorOf(o.color || 'accent');
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.lineWidth = (o.width || 2.5) * U;
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x, y);
+        ctx.stroke();
+        if (o.head !== false && k > 0.05) {
+          const a = Math.atan2(y2 - y1, x2 - x1);
+          const s = 12 * U;
+          ctx.beginPath();
+          ctx.moveTo(x, y);
+          ctx.lineTo(x - s * Math.cos(a - 0.45), y - s * Math.sin(a - 0.45));
+          ctx.lineTo(x - s * Math.cos(a + 0.45), y - s * Math.sin(a + 0.45));
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.restore();
+      },
+      /** Lines of code in a panel, typed in by p, with highlighted line numbers. */
+      codeBlock(lines, x, y, o) {
+        o = o || {};
+        const size = (o.size || 24) * U;
+        const lh = size * 1.5;
+        const w = o.width || W * 0.5;
+        const p = o.p === undefined ? 1 : o.p;
+        ctx.save();
+        ctx.fillStyle = rgba(pal.surface, 0.92);
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, lines.length * lh + size * 1.6, 14 * U);
+        ctx.fill();
+        ctx.restore();
+        const total = lines.join('').length || 1;
+        let used = 0;
+        lines.forEach((line, i) => {
+          const visible = Math.max(0, Math.min(line.length, Math.floor(p * total * 1.05) - used));
+          used += line.length;
+          if ((o.highlight || []).includes(i)) {
+            ctx.fillStyle = rgba(pal.accent, 0.16);
+            ctx.fillRect(x, y + size * 0.8 + i * lh - size * 0.2, w, lh);
+          }
+          if (visible > 0) tools.text(line.slice(0, visible), x + size, y + size * 0.8 + i * lh, { size: size / U, font: 'mono', weight: 450, color: (o.highlight || []).includes(i) ? 'text' : 'muted', maxWidth: w - size * 2, maxLines: 1 });
+        });
+      },
+      /** A soft light. */
+      glow(x, y, r, color, alpha) {
+        const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, rgba(colorOf(color || 'accent'), alpha === undefined ? 0.35 : alpha));
+        g.addColorStop(1, rgba(colorOf(color || 'accent'), 0));
+        ctx.fillStyle = g;
+        ctx.fillRect(x - r, y - r, 2 * r, 2 * r);
+      },
+      /** Drifting motes, the same at any time t. */
+      particles(seed, count, t, o) {
+        o = o || {};
+        ctx.save();
+        const base = ctx.globalAlpha;
+        ctx.fillStyle = colorOf(o.color || 'text');
+        for (let i = 0; i < Math.min(count, 600); i++) {
+          const rx = tools.rand(seed + i * 3.1);
+          const ry = tools.rand(seed + i * 7.7);
+          const sp = (o.speed || 12) * (0.4 + tools.rand(seed + i)) * U;
+          const x = (rx * W + t * sp) % W;
+          const y = (ry * H - t * sp * 0.4 + H) % H;
+          ctx.globalAlpha = base * (o.alpha || 0.35) * (0.4 + 0.6 * tools.rand(seed + i * 1.3));
+          const s = (1 + 2 * tools.rand(seed + i * 5.3)) * U;
+          ctx.fillRect(x, y, s, s);
+        }
+        ctx.restore();
+      },
+      /** Film grain, seeded by time so each frame differs but renders the same every time. */
+      grain(t, alpha) {
+        ctx.save();
+        ctx.globalAlpha *= alpha === undefined ? 0.06 : alpha;
+        ctx.fillStyle = '#ffffff';
+        const f = Math.floor(t * 24);
+        for (let i = 0; i < 900; i++) ctx.fillRect(tools.rand(f * 1000 + i) * W, tools.rand(f * 1000 + i + 0.5) * H, U, U);
+        ctx.restore();
+      },
+      vignette(alpha) {
+        const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.3, W / 2, H / 2, W * 0.75);
+        g.addColorStop(0, 'rgba(0,0,0,0)');
+        g.addColorStop(1, `rgba(0,0,0,${alpha === undefined ? 0.55 : alpha})`);
+        ctx.fillStyle = g;
+        ctx.fillRect(0, 0, W, H);
+      },
+      /** Words that appear as they are spoken (words: [{w, t}] in scene seconds) or spread by p. Returns the text block size. */
+      kinetic(words, x, y, t, o) {
+        o = o || {};
+        const size = (o.size || 72) * U;
+        const f = o.font === 'mono' ? mono : fam;
+        const list = words.map((q) => (typeof q === 'string' ? { w: q } : q));
+        const { lines, space } = layoutWords(ctx, list.map((q) => plain(q.w)), size, o.weight || 700, f, o.maxWidth || W * 0.78);
+        const lh = size * 1.12;
+        let k = 0;
+        ctx.save();
+        const base = ctx.globalAlpha;
+        ctx.font = font(size, o.weight || 700, f);
+        lines.forEach((line, li) => {
+          let lx = o.align === 'center' ? x - line.width / 2 : x;
+          const ly = y + li * lh + size * 0.82;
+          for (const word of line.words) {
+            const q = list[k];
+            const when = q && q.t !== undefined ? q.t : (o.start || 0) + k * (o.step || 0.18);
+            k++;
+            const a = tools.ease.expo(clamp((t - when + 0.05) / 0.45));
+            ctx.globalAlpha = base * a;
+            ctx.fillStyle = (o.highlight || []).includes(word.w.toLowerCase().replace(/[^\p{L}\p{N}]/gu, '')) ? pal.accent : colorOf(o.color);
+            ctx.fillText(word.w, lx, ly + (1 - a) * 16 * U);
+            boxes.push({ id: 'scene', text: word.w, x: lx, y: ly - size * 0.8, w: word.width, h: size, size, alpha: a });
+            lx += word.width + space;
+          }
+        });
+        ctx.restore();
+        return { w: Math.max(0, ...lines.map((l) => l.width)), h: lines.length * lh };
+      },
+    };
+    return tools;
+  }
+
+  /** Compiles a scene artist's code. The checks in the director reject code that reaches outside the toolbox first. */
+  function compileScene(code) {
+    // eslint-disable-next-line no-new-func
+    return new Function('ctx', 's', `"use strict";\n${code}`);
+  }
+
   // ------------------------------------------------------------------ the film
   function createFilm(canvas, timeline, assets) {
     const ctx = canvas.getContext('2d', { alpha: false });
@@ -218,6 +525,18 @@
         ctx.fillRect(x - s / 2, y - s / 2, s, s);
       }
       ctx.restore();
+    }
+
+    // designed scenes: compiled once; a scene that throws on a frame is skipped for that frame and counted
+    const tools = makeTools(ctx, W, H, U, pal, assets.images, boxes, fam);
+    const scenes = {};
+    const sceneErrors = {};
+    for (const [id, sc] of Object.entries(timeline.scenes || {})) {
+      try {
+        scenes[id] = compileScene(sc.code);
+      } catch (err) {
+        sceneErrors[id] = String(err && err.message);
+      }
     }
 
     /** One colour version of an image (a dark logo made light for a dark film). Made once and kept. */
@@ -637,6 +956,46 @@
         ctx.restore();
       },
 
+      /** A 3D model from the repository turning on screen; its WebGL canvas is drawn at the shot's time. params: model, rpm, elevation, startAngle */
+      model(e, t) {
+        const m = assets.models && assets.models[e.model];
+        if (!m) return;
+        const a = window_(t, e.start, e.end, 0.8, 0.8);
+        if (a <= 0) return;
+        const dt = t - e.start;
+        const angle = (e.startAngle || 0.4) + (dt * (e.rpm || 9) * 2 * Math.PI) / 60;
+        const frame = m.draw(angle, dt, e.elevation || 0.28);
+        if (!frame) return;
+        const k = Math.min(W / frame.width, (H * 0.74) / frame.height);
+        const dw = frame.width * k;
+        const dh = frame.height * k;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.drawImage(frame, W / 2 - dw / 2, H * 0.47 - dh / 2, dw, dh);
+        ctx.restore();
+      },
+      /** A designed scene: the artist's code drawing with the toolbox. params: scene (id in timeline.scenes), data */
+      scene(e, t) {
+        const fn = scenes[e.scene];
+        if (!fn) return;
+        const a = window_(t, e.start, e.end, 0.45, 0.5);
+        if (a <= 0) return;
+        const d = Math.max(0.1, e.end - e.start);
+        const s = Object.create(tools);
+        s.t = t - e.start;
+        s.d = d;
+        s.p = clamp(s.t / d);
+        s.data = (timeline.scenes[e.scene] || {}).data || {};
+        ctx.save();
+        ctx.globalAlpha = a;
+        try {
+          fn(ctx, s);
+        } catch (err) {
+          sceneErrors[e.scene] = String(err && err.message);
+        }
+        ctx.restore();
+      },
+
       /**
        * A diagram designed by the diagram artist: the parts that are always there, then each step rising into place
        * at its time (timed to the narration by the director). A slow push-in keeps it alive while it is read.
@@ -795,7 +1154,7 @@
       return boxes.slice();
     }
 
-    return { seek, width: W, height: H, duration: timeline.durationSec };
+    return { seek, width: W, height: H, duration: timeline.durationSec, sceneErrors };
   }
 
   // ------------------------------------------------------------------ asset helpers
@@ -852,5 +1211,5 @@
     void img;
   }
 
-  root.SnowFilm = { createFilm, pointsFromImage, pointsFromText, version: 1 };
+  root.SnowFilm = { createFilm, pointsFromImage, pointsFromText, version: 2 };
 })(typeof window !== 'undefined' ? window : globalThis);

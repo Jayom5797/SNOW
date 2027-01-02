@@ -9,7 +9,8 @@ import { unzipSync } from 'fflate';
 // Images may be larger than text files: a game or design repo keeps its gallery art in the repository
 // (ghostlight-isles: 48 PNGs, 61.7 MB of its 64.8 MB). Everything else keeps the 1 MB cap.
 export const LIMITS = { maxDownloadBytes: 160 * 1024 * 1024, maxTotalBytes: 260 * 1024 * 1024, maxFiles: 8000, maxFileBytes: 1024 * 1024, maxImageBytes: 10 * 1024 * 1024, timeoutMs: 150_000 };
-const IMAGE_FILE = /\.(png|jpe?g|webp)$/i;
+// GLB models count as pictures here: a character or a ship is usually larger than 1 MB
+const IMAGE_FILE = /\.(png|jpe?g|webp|glb)$/i;
 const IGNORED_FOLDERS = new Set(['.git', 'node_modules', 'vendor', 'dist', 'build', '.next', 'target', '__pycache__', '.venv', '.turbo', '.amplify']);
 const GITHUB_URL = /^https:\/\/github\.com\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+?)(?:\.git)?\/?$/;
 

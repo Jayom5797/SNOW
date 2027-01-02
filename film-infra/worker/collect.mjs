@@ -8,6 +8,7 @@ import { BlockedAddressError } from './guard.mjs';
 import { scanRepo } from './scan.mjs';
 
 const MAX_REPO_IMAGES = 16;
+const MAX_REPO_MODELS = 6;
 const IMAGE_TYPES = { '.png': 'image/png', '.jpg': 'image/jpeg', '.webp': 'image/webp' };
 const message = (err) => (err instanceof Error ? err.message : String(err));
 
@@ -71,6 +72,16 @@ export async function runCollect({ job, report, uploadUrls }) {
           // unreadable: left without an upload, the kit skips it
         }
       }
+      for (const [i, m] of (scan.models ?? []).slice(0, MAX_REPO_MODELS).entries()) {
+        const name = `repo-models/m${String(i + 1).padStart(2, '0')}.glb`;
+        try {
+          uploader.put(name, readFileSync(path.join(archive.dir, m.file)), 'model/gltf-binary');
+          m.upload = name;
+        } catch {
+          // unreadable: left without an upload
+        }
+      }
+      if (scan.models?.length) await report({ type: 'event', message: `models: ${scan.models.length} 3D model(s) found, ${scan.models.filter((x) => x.upload).length} kept` });
       if (scan.images.length) await report({ type: 'event', message: `images: ${scan.images.length} pictures found in the repository, best ${scan.images.filter((x) => x.upload).length} kept` });
       uploader.put('scan.json', json(scan), 'application/json');
       result.archive = archive.info;

@@ -14,6 +14,7 @@ const TYPES: Record<string, string> = {
   txt: 'text/plain',
   mp3: 'audio/mpeg',
   webp: 'image/webp',
+  glb: 'model/gltf-binary',
   mp4: 'video/mp4',
   wav: 'audio/wav',
 };

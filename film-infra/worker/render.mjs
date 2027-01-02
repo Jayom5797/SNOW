@@ -6,10 +6,11 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright-core';
+import { modelHead, routeThree, WEBGL_ARGS } from './models.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ORIGIN = 'http://film.local';
-const TYPES = { '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.html': 'text/html', '.woff2': 'font/woff2', '.woff': 'font/woff' };
+const TYPES = { '.json': 'application/json', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.png': 'image/png', '.webp': 'image/webp', '.glb': 'model/gltf-binary', '.svg': 'image/svg+xml', '.js': 'text/javascript', '.html': 'text/html', '.woff2': 'font/woff2', '.woff': 'font/woff' };
 
 function ffmpeg(args, { input } = {}) {
   return new Promise((resolve, reject) => {
@@ -45,6 +46,7 @@ async function downloadAssets(timeline, downloadUrls, dir) {
   for (const v of Object.values(timeline.assets?.points ?? {})) if (typeof v === 'string' || v.src) keys.add(typeof v === 'string' ? v : v.src);
   for (const v of Object.values(timeline.assets?.svgs ?? {})) keys.add(typeof v === 'string' ? v : v.src);
   for (const v of Object.values(timeline.assets?.diagrams ?? {})) keys.add(typeof v === 'string' ? v : v.src);
+  for (const v of Object.values(timeline.assets?.models ?? {})) keys.add(typeof v === 'string' ? v : v.src);
   const byJob = new Map();
   for (const k of keys) {
     const [job, ...rest] = String(k).split('/');
@@ -61,7 +63,7 @@ async function downloadAssets(timeline, downloadUrls, dir) {
   }
 }
 
-const PAGE = `<!doctype html><html><head><meta charset="utf-8"></head><body style="margin:0;background:#000">
+const PAGE = `<!doctype html><html><head><meta charset="utf-8">${modelHead(ORIGIN)}</head><body style="margin:0;background:#000">
 <canvas id="c"></canvas><script src="${ORIGIN}/engine.js"></script><script>
 window.boot = async (tl, W, H) => {
   const c = document.getElementById('c'); c.width = W; c.height = H;
@@ -105,14 +107,25 @@ window.boot = async (tl, W, H) => {
     }
     diagrams[id] = { base, layers };
   }
+  // 3D models from the repository: three.js loads each GLB; a model that fails to load is left out of the film
+  const models = {};
+  if (Object.keys(tl.assets.models || {}).length) {
+    await new Promise((res) => { const iv = setInterval(() => { if (window.SnowModelsReady) { clearInterval(iv); res(); } }, 50); setTimeout(() => { clearInterval(iv); res(); }, 15000); });
+    for (const [id, v] of Object.entries(tl.assets.models)) {
+      try {
+        await window.SnowModels.load(id, '${ORIGIN}/a/' + (typeof v === 'string' ? v : v.src), { width: W, height: H, accent: (tl.palette || {}).accent });
+        models[id] = { draw: (angle, t, elevation) => window.SnowModels.draw(id, angle, t, elevation) };
+      } catch (err) { console.warn('model failed to load ' + id + ': ' + err); }
+    }
+  }
   for (const [id, v] of Object.entries(tl.assets.points || {})) {
     if (v.fromImage) points[id] = SnowFilm.pointsFromImage(images[v.fromImage], v.count || 9000, 7);
     else if (v.fromText) points[id] = SnowFilm.pointsFromText(v.fromText, v.count || 9000, tl.font, 11);
     else points[id] = (await (await fetch('${ORIGIN}/a/' + (typeof v === 'string' ? v : v.src))).json()).points;
   }
   await document.fonts.ready;
-  window.film = SnowFilm.createFilm(c, tl, { images, points, diagrams });
-  return { images: Object.keys(images).length, diagrams: Object.keys(diagrams).length, points: Object.fromEntries(Object.entries(points).map(([k, p]) => [k, p.length])) };
+  window.film = SnowFilm.createFilm(c, tl, { images, points, diagrams, models });
+  return { images: Object.keys(images).length, diagrams: Object.keys(diagrams).length, models: Object.keys(models).length, points: Object.fromEntries(Object.entries(points).map(([k, p]) => [k, p.length])) };
 };
 window.frames = (t0, count, fps, quality, keepBoxesEvery) => {
   const out = [], boxes = [];
@@ -148,7 +161,7 @@ export async function runRender({ job, report, uploadUrls, downloadUrls }) {
   const last = segment.to; // exclusive
   const engine = readFileSync(path.join(HERE, 'engine.js'), 'utf8');
 
-  const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage', ...(job.input.gpu ? [] : ['--disable-gpu'])], env: { PATH: process.env.PATH, HOME: process.env.HOME, PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } });
+  const browser = await chromium.launch({ headless: true, args: ['--disable-dev-shm-usage', ...(Object.keys(timeline.assets?.models ?? {}).length ? WEBGL_ARGS : job.input.gpu ? [] : ['--disable-gpu'])], env: { PATH: process.env.PATH, HOME: process.env.HOME, PLAYWRIGHT_BROWSERS_PATH: process.env.PLAYWRIGHT_BROWSERS_PATH } });
   const out = path.join(work, `seg-${String(segment.index).padStart(3, '0')}.mp4`);
   const stats = { frames: last - first, downloadSec };
   try {
@@ -170,6 +183,8 @@ export async function runRender({ job, report, uploadUrls, downloadUrls }) {
       }
       return route.fulfill({ status: 404, body: '' });
     });
+    // registered after the general route, so it wins: three.js from the worker's own package, nothing from the network
+    await routeThree(page, ORIGIN);
     await page.route(/^(?!http:\/\/film\.local)/, (route) => route.abort('blockedbyclient'));
     await page.goto(`${ORIGIN}/`);
     const booted = await page.evaluate(([tl, w, h]) => window.boot(tl, w, h), [timeline, W, H]);

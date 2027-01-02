@@ -11,6 +11,7 @@ import path from 'node:path';
 import { z } from 'zod';
 import { extractJson, runKiro } from './kiro.mjs';
 import { labelOf } from './scan.mjs';
+import { designDiagrams, designScenes } from './studio.mjs';
 
 const MODEL = 'claude-sonnet-5.5';
 // Polly neural Matthew at the default rate: 396 words took 141 s of speech in film-mydiqv4x-7de4e9 (2.8 words a second)
@@ -68,11 +69,11 @@ const norm = (s) => plain(s).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').repla
 export function defaultChoice(kit) {
   const ready = kit.components.filter((c) => c.status === 'ready');
   const ids = new Set(ready.filter((c) => (c.score ?? 0) >= 6).map((c) => c.id));
-  for (const kind of ['screen', 'picture']) {
+  for (const kind of ['screen', 'picture', 'model']) {
     ready
       .filter((c) => c.kind === kind && !c.emptyState)
       .sort((a, b) => (b.score ?? 0) - (a.score ?? 0))
-      .slice(0, kind === 'screen' ? 3 : 4)
+      .slice(0, kind === 'screen' ? 3 : kind === 'picture' ? 4 : 2)
       .forEach((c) => ids.add(c.id));
   }
   return [...ids];
@@ -89,6 +90,7 @@ export function shotMenu(kit, chosenIds) {
     if (!chosen.has(c.id) || c.status !== 'ready') continue;
     const base = { id: c.id, title: plain(c.title), why: plain(c.why) };
     if (c.kind === 'screen' && c.screen?.screenshot) usable.push({ ...base, shot: 'screen', seen: plain(c.seen).slice(0, 400) });
+    else if (c.kind === 'model' && c.model?.upload) usable.push({ ...base, shot: 'model', seen: plain(`A 3D model of ${c.title}, turning on screen.` + (c.model.facts?.animations?.length ? ' It is animated.' : '')) });
     else if (c.kind === 'picture' && c.picture?.upload) usable.push({ ...base, shot: 'picture', seen: plain(c.seen || c.title).slice(0, 400) });
     else if (c.kind === 'diagram' && (c.designed || c.graph?.nodes?.length)) {
       // a designed diagram is narrated in the order its steps appear
@@ -155,11 +157,11 @@ export function checkScript(script, { usable, grounding, targetWords, mustSay, d
   const diagramRoom = Math.max(1, Math.round(script.chapters.length * 0.3));
   if (diagramShots > diagramRoom) errors.push(`${diagramShots} chapters show a diagram; use at most ${diagramRoom} and show pictures, screens and facts in the others`);
   // every kind of material the kit has gets at least one shot: a film without its diagram is what made FindMyDeal basic
-  for (const kind of ['diagram', 'screen', 'picture', 'particles', 'logo']) {
+  for (const kind of ['diagram', 'screen', 'picture', 'model', 'particles', 'logo']) {
     const ofKind = usable.filter((u) => u.shot === kind);
     if (ofKind.length && !ofKind.some((u) => used.has(u.id))) errors.push(`no ${kind} shot is used; use at least one of ${ofKind.map((u) => u.id).join(', ')}`);
   }
-  for (const [u, count] of used) if (['screen', 'picture'].includes(ids.get(u)?.shot) && count > 2) errors.push(`${ids.get(u).shot} ${u} is used ${count} times; at most 2`);
+  for (const [u, count] of used) if (['screen', 'picture', 'model'].includes(ids.get(u)?.shot) && count > 2) errors.push(`${ids.get(u).shot} ${u} is used ${count} times; at most 2`);
   const total = script.chapters.reduce((s, c) => s + wordCount(c.narration), 0);
   if (total < targetWords * 0.75 || total > targetWords * 1.15) errors.push(`the narration has ${total} words; it must be between ${Math.round(targetWords * 0.8)} and ${Math.round(targetWords * 1.1)}`);
   const spokenText = norm(script.chapters.map((c) => c.narration).join(' '));
@@ -196,7 +198,7 @@ Return one JSON object, nothing else:
 Rules:
 - ${Math.max(6, Math.round(durationSec / 14))} to ${maxChapters(durationSec)} chapters, ${targetWords} words of narration in total (about ${WORDS_PER_SEC} words a second). Each chapter 10 to 45 words.
 - ${usable.length <= maxChapters(durationSec) ? 'Use every shot listed above at least once.' : `There are more shots than chapters: choose the ${maxChapters(durationSec)} strongest and leave the rest out.`} A screen or picture at most twice. Put related shots next to each other.
-- Use at least one shot of every kind listed (diagram, screen, picture, particles, logo). A diagram shot explains how the product is built or how it works: narrate it in the order its parts are listed, naming each part, so the parts appear as they are said.
+- Use at least one shot of every kind listed (diagram, screen, picture, model, particles, logo). A model shot shows a 3D model from the product turning on screen: say what it is and what it does in the product. A diagram shot explains how the product is built or how it works: narrate it in the order its parts are listed, naming each part, so the parts appear as they are said.
 - Tell it in this order: hook, what it is and who it is for, how it works or plays, how it is built, proof (facts), close on the name.
 - Start with the strongest opening (a particles or logo shot if there is one, otherwise the most striking picture, otherwise "title"). End on the product name.
 - A picture shot fills the screen: narrate what it shows, in the product's own voice, without inventing story details beyond the notes.
@@ -304,24 +306,52 @@ export function screenQuote(text, maxWords = 24) {
   return list.length <= maxWords ? joined : `${list.slice(0, maxWords).join(' ').replace(/[,;:]$/, '')}…`;
 }
 
+export const filmLength = (chapters) => {
+  const last = chapters[chapters.length - 1];
+  return Math.round((last.start + last.duration + OUTRO) * 10) / 10;
+};
+
+/**
+ * When a chapter's shot is on screen. A short crossfade: the next shot starts fading in while this one fades out.
+ * Without the overlap every cut dipped to the empty background for about 0.9 s (blank frames on a FindMyDeal sheet).
+ */
+export function shotWindow(chapters, i) {
+  const ch = chapters[i];
+  const next = chapters[i + 1];
+  return { start: i === 0 ? 0 : ch.start - 0.55, end: next ? next.start - 0.1 : filmLength(chapters) };
+}
+
+/** What a designed scene gets as s.data, from the script and the kit. Words are in scene seconds. */
+export function sceneData({ kit, script, chapters, i }) {
+  const shot = script.chapters[i].shot;
+  const c = kit.components.find((x) => x.id === shot.use);
+  const { start, end } = shotWindow(chapters, i);
+  const ch = chapters[i];
+  const words = ch.words.map((w) => ({ w: w.w, t: Math.round((ch.start + w.t - start) * 100) / 100 }));
+  const base = { duration: end - start, words };
+  if (shot.use === 'title' || (!c && shot.use !== 'words')) return { ...base, kind: 'title', data: { heading: plain(script.title), text: plain(script.tagline), words } };
+  if (shot.use === 'words') return { ...base, kind: 'words', data: { heading: plain(shot.words ?? ''), highlight: (shot.highlight ?? []).map(norm), words } };
+  if (c?.kind === 'fact' && c.sources?.length) {
+    const src = c.sources[0];
+    return { ...base, kind: 'fact', data: { heading: plain(shot.heading ?? c.title), text: screenQuote(src.text), source: `${src.file}${src.line ? `, line ${src.line}` : ''}`, highlight: (shot.highlight ?? []).map(norm), words } };
+  }
+  return null;
+}
+
 /** Builds the engine timeline from the checked script and the spoken word times. Pure, so it can be checked locally. */
-export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey }) {
+export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey, scenes = {} }) {
   const byId = new Map(kit.components.map((c) => [c.id, c]));
   const events = [];
   const particles = [];
-  const assets = { images: {}, svgs: {}, points: {}, diagrams: {} };
+  const assets = { images: {}, svgs: {}, points: {}, diagrams: {}, models: {} };
   const words = [];
-  const last = chapters[chapters.length - 1];
-  const durationSec = Math.round((last.start + last.duration + OUTRO) * 10) / 10;
+  const durationSec = filmLength(chapters);
+  const sceneScripts = {};
   events.push({ id: 'bg', type: 'background', start: 0, end: durationSec });
   let phrase = -1;
 
   chapters.forEach((ch, i) => {
-    const next = chapters[i + 1];
-    // a short crossfade: the next shot starts fading in while this one fades out. Without the overlap every cut dipped
-    // to the empty background for about 0.9 s (blank frames on the FindMyDeal contact sheet)
-    const start = i === 0 ? 0 : ch.start - 0.55;
-    const end = next ? next.start - 0.1 : durationSec;
+    const { start, end } = shotWindow(chapters, i);
     // captions come in phrases that never cross a sentence or a chapter: a new one after . ! ? , ; : (at 4+ words) or at 8 words
     phrase++;
     let inPhrase = 0;
@@ -340,6 +370,14 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
     const heading = shot.heading ? plain(shot.heading) : null;
     const c = byId.get(shot.use);
     const id = `ch${i + 1}`;
+    // a designed scene replaces the plain layout of a text chapter
+    const designedScene = scenes[i];
+    const sd = designedScene ? sceneData({ kit, script, chapters, i }) : null;
+    if (designedScene && sd) {
+      sceneScripts[id] = { code: designedScene.code, data: sd.data, skill: designedScene.skill };
+      events.push({ id, type: 'scene', start, end, scene: id });
+      return;
+    }
     if (shot.use === 'title' || !c) {
       if (shot.use === 'words' && shot.words) {
         events.push({ id, type: 'words', start, end, size: 76, text: plain(shot.words), highlight: (shot.highlight ?? []).map((h) => norm(h)), reveal: 0.22 });
@@ -348,7 +386,12 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
       }
       return;
     }
-    if (c.kind === 'picture') {
+    if (c.kind === 'model') {
+      const mid = `mdl_${c.id}`;
+      assets.models[mid] = `${collectJobId}/${c.model.upload}`;
+      events.push({ id, type: 'model', start, end, model: mid, rpm: 9, startAngle: 0.4 + (i % 3) * 1.1, elevation: 0.28 });
+      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.75, end: end - 0.3, size: 58, y: 0.12, x: 0.07, align: 'left', text: heading, reveal: 0.14, shadow: true, highlight: (shot.highlight ?? []).map(norm) });
+    } else if (c.kind === 'picture') {
       const img = `pic_${c.id}`;
       assets.images[img] = `${collectJobId}/${c.picture.upload}`;
       // each picture drifts its own way, so a run of pictures does not repeat one move
@@ -368,7 +411,8 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
       if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.75, end: end - 0.3, size: 46, y: 0.075, text: heading, reveal: 0.14, highlight: (shot.highlight ?? []).map(norm) });
     } else if (c.kind === 'diagram' && c.designed) {
       const did = `dia_${c.id}`;
-      assets.diagrams[did] = `${kitJobId}/${c.designed}`;
+      // designed in the film step (option 1): the file sits in the film's own folder
+      assets.diagrams[did] = c.designedKey ?? `${kitJobId}/${c.designed}`;
       events.push({ id, type: 'designed', start, end, diagram: did, steps: stepTimes(c.design?.steps ?? [], ch, start, end) });
       events.push({ id: `${id}h`, type: 'words', start: start + 0.75, end: end - 0.3, size: 46, y: 0.06, text: heading ?? plain(c.title), reveal: 0.14 });
     } else if (c.kind === 'diagram') {
@@ -421,6 +465,7 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
     particles,
     events,
     words,
+    scenes: sceneScripts,
     audio: audioKey,
   };
 }
@@ -454,8 +499,16 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
   const targetWords = Math.round((durationSec - LEAD - OUTRO - GAP * (durationSec / 12)) * WORDS_PER_SEC * 0.96);
   await event(`director: ${usable.length} shots from ${chosen.length} chosen components, aiming at ${targetWords} words for ${durationSec} s`);
 
-  // 1. the script
   const work = mkdtempSync(path.join(tmpdir(), 'direct-'));
+  const palette = { bg: '#0b0a10', surface: '#15131d', text: '#f4f1ff', muted: '#a9a4bd', accent: '#a78bfa', accent2: '#5eead4', ...paletteFrom(kit) };
+  // 0. the chosen diagrams are designed while the script is written (they need only the kit)
+  const studioUsage = onUsage;
+  const diagramsReady = designDiagrams({ kit, chosen, keys, work, palette, onUsage: studioUsage, uploadUrls, jobId: job.id, event }).catch(async (err) => {
+    await event(`studio: diagrams skipped (${String(err instanceof Error ? err.message : err).slice(0, 120)})`);
+    return {};
+  });
+
+  // 1. the script
   const prompt = scriptPrompt({ kit, usable, story, durationSec, targetWords });
   const ctx = { durationSec, usable, grounding: `${grounding}\n${Object.values(story).filter((v) => typeof v === 'string').join('\n')}`, targetWords, mustSay: mustSayLines(story) };
   let script = null;
@@ -514,8 +567,23 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
   const filter = `${spoken.map((_, i) => `[${i}:a]adelay=${Math.round(chapters[i].start * 1000)}:all=1[a${i}]`).join(';')};${spoken.map((_, i) => `[a${i}]`).join('')}amix=inputs=${spoken.length}:normalize=0:dropout_transition=0,apad=pad_dur=${OUTRO}[out]`;
   await run('ffmpeg', ['-hide_banner', '-loglevel', 'error', '-y', ...inputs, '-filter_complex', filter, '-map', '[out]', '-ar', '48000', '-ac', '2', wav]);
 
-  // 3. the timeline
-  const timeline = buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette: paletteFrom(kit), audioKey: `${job.id}/narration.wav` });
+  // 3. the studio: designed diagrams land on the kit components; text chapters get designed scenes
+  const designed = await diagramsReady;
+  for (const [id, d] of Object.entries(designed)) {
+    const c = kit.components.find((x) => x.id === id);
+    if (c) Object.assign(c, { designed: true, designedKey: d.key, design: { ...(c.design ?? {}), steps: d.steps, type: d.type } });
+  }
+  const sceneChapters = script.chapters
+    .map((_, i) => ({ i, sd: sceneData({ kit, script, chapters, i }) }))
+    .filter((x) => x.sd)
+    .map(({ i, sd }) => ({ index: i, kind: sd.kind, duration: sd.duration, data: sd.data }));
+  const scenes = await designScenes({ chapters: sceneChapters, keys, work, palette, product: plain(script.title), onUsage: studioUsage, event }).catch(async (err) => {
+    await event(`studio: scenes skipped (${String(err instanceof Error ? err.message : err).slice(0, 120)})`);
+    return {};
+  });
+
+  // 4. the timeline
+  const timeline = buildTimeline({ kit, kitJobId, collectJobId, script, chapters, palette, audioKey: `${job.id}/narration.wav`, scenes });
   writeFileSync(path.join(work, 'timeline.json'), JSON.stringify(timeline));
   writeFileSync(path.join(work, 'script.json'), JSON.stringify({ script, voice, chapters: chapters.map((c) => ({ start: c.start, duration: c.duration })) }, null, 2));
   const files = [

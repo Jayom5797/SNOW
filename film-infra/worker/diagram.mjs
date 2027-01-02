@@ -134,10 +134,12 @@ const stem = (w) => w.replace(/(ies|es|s|ing|ed)$/, '');
 export function findProblems(measured, allowedText, nodeIds) {
   const problems = [];
   const allowed = new Set(words(allowedText).map(stem));
+  // a word split across two lines, or cut with an ellipsis, is a piece of a source word: it passes
+  const allowedJoined = ` ${words(allowedText).join(' ')} `;
   const allowedNums = new Set(numbersIn(allowedText));
   const { texts, nodes, items } = measured;
   for (const t of texts) {
-    const unknown = words(t.text).filter((w) => w.length > 2 && !STOP.has(w) && !/^\d/.test(w) && !allowed.has(stem(w)));
+    const unknown = words(t.text).filter((w) => w.length > 2 && !STOP.has(w) && !/^\d/.test(w) && !allowed.has(stem(w)) && !(w.length >= 4 && allowedJoined.includes(w)));
     if (unknown.length) problems.push(`label "${t.text}" uses words that are not in the source (${unknown.slice(0, 4).join(', ')}); use the source's own words`);
     for (const n of numbersIn(t.text)) if (!allowedNums.has(n)) problems.push(`label "${t.text}" has the number ${n}, which is not in the source`);
     if (t.x < SAFE.left - 1 || t.x + t.w > SAFE.right + 1 || t.y < SAFE.top - 1 || t.y + t.h > SAFE.bottom + 1) problems.push(`label "${t.text}" leaves the allowed area (x ${SAFE.left}..${SAFE.right}, y ${SAFE.top}..${SAFE.bottom}): it spans x ${Math.round(t.x)}..${Math.round(t.x + t.w)}, y ${Math.round(t.y)}..${Math.round(t.y + t.h)}`);
@@ -172,7 +174,8 @@ export function findProblems(measured, allowedText, nodeIds) {
   if (!items.length) problems.push('no part carries data-motion-item and data-step; mark the parts in story order');
   const steps = [...new Set(items.map((i) => i.step))];
   if (steps.some((s) => !Number.isInteger(s) || s < 1 || s > 8)) problems.push('data-step must be a whole number from 1 to 8');
-  for (const s of steps) if (items.filter((i) => i.step === s).length > 3) problems.push(`step ${s} has ${items.filter((i) => i.step === s).length} parts; at most two or three per step`);
+  // a step holds a layer: its boxes and the connectors that arrive with them
+  for (const s of steps) if (items.filter((i) => i.step === s).length > 10) problems.push(`step ${s} has ${items.filter((i) => i.step === s).length} parts; at most ten per step`);
   if (nodes.length < 2) problems.push('fewer than two nodes carry data-node; wrap each node in <g data-node="ID">');
   return [...new Set(problems)].slice(0, 30);
 }
@@ -253,4 +256,18 @@ List the diagram's visible defects: clipped or overlapping text; a label away fr
   // a diagram with serious problems left is still shown, but the kit card says so
   const serious = best.problems.filter((p) => /not in the source|overlap|leaves the allowed|spills/.test(p));
   return { ok: true, svg: best.svg, steps, preview: best.preview, meta: best.meta, problems: best.problems, serious, look: best.look ?? null, credits, log };
+}
+
+/** Cleans and measures an SVG made by code (or by Kiro) and lists its problems. Returns {svg, measured, problems}. */
+export async function checkDiagramSvg({ page, svg, allowedText, nodeIds }) {
+  if (!(await page.evaluate(() => typeof window.measure === 'function'))) await page.setContent(CHECK_PAGE);
+  const cleaned = await page.evaluate((t) => window.clean(t), svg);
+  if (cleaned.error) return { svg: null, measured: null, problems: [cleaned.error] };
+  const measured = await page.evaluate((t) => window.measure(t), cleaned.svg);
+  return { svg: cleaned.svg, measured, problems: findProblems(measured, allowedText, nodeIds) };
+}
+
+/** A preview PNG (base64) of an SVG on the palette background. */
+export async function previewSvg(page, svg, bg) {
+  return page.evaluate(([t, b]) => window.preview(t, b), [svg, bg]);
 }

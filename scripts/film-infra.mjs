@@ -153,6 +153,19 @@ async function main() {
     const stage = path.join(dir, 'src');
     cpSync(workerDir, stage, { recursive: true, filter: (p) => !p.includes(`${path.sep}node_modules`) });
     cpSync(path.join(ROOT, 'public', 'film-engine', 'engine.js'), path.join(stage, 'engine.js'));
+    // the Snow skills (designed scenes): the catalog and only the guides it lists as designed scenes
+    const skillsSrc = path.join(ROOT, 'snow-skills', 'Snow-PrePeoduction');
+    const catalog = JSON.parse(readFileSync(path.join(skillsSrc, 'catalog.json'), 'utf8'));
+    const list = Array.isArray(catalog) ? catalog : catalog.skills ?? catalog.entries ?? Object.values(catalog);
+    const kept = list.filter((s) => s.route === 'Designed scene');
+    mkdirSync(path.join(stage, 'skills'), { recursive: true });
+    writeFileSync(path.join(stage, 'skills', 'catalog.json'), JSON.stringify(kept));
+    for (const s of kept) {
+      const dest = path.join(stage, 'skills', s.path);
+      mkdirSync(path.dirname(dest), { recursive: true });
+      cpSync(path.join(skillsSrc, s.path), dest);
+    }
+    console.log(`build stage: ${kept.length} designed-scene skills`);
     const t = spawnSync('tar', ['-a', '-c', '-f', zip, '-C', stage, ...readdirSync(stage)], { encoding: 'utf8' });
     if (t.status !== 0) throw new Error(`zip failed: ${t.stderr}`);
     aws(['s3', 'cp', zip, `s3://${o.SourceBucket}/worker.zip`, '--only-show-errors'], { json: false });
@@ -205,7 +218,7 @@ async function main() {
     const id = `probe-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const key = `${DATA_PREFIX}films/${id}/job.json`;
     const now = new Date().toISOString();
-    const job = { id, kind: 'probe', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { maxCredits: Number(flagValue('credits') ?? 8), burst: 5 }, events: [], usage: [] };
+    const job = { id, kind: 'probe', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { maxCredits: Number(flagValue('credits') ?? 30), burst: 5 }, events: [], usage: [] };
     const dir = mkdtempSync(path.join(os.tmpdir(), 'film-probe-'));
     const file = path.join(dir, 'job.json');
     writeFileSync(file, JSON.stringify(job));
@@ -393,7 +406,7 @@ async function main() {
     const id = `film-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const now = new Date().toISOString();
     const voice = flagValue('voice');
-    const job = { id, kind: 'film', status: 'queued', stage: 'directing', createdAt: now, updatedAt: now, ownerId: 'cli', input: { kitJobId, sourceJobId: kitJobId, readJobs: [kitJobId, kitJob.input.sourceJobId], durationSec: Number(flagValue('duration') ?? 180), story: kitJob.input.story ?? {}, maxCredits: Number(flagValue('credits') ?? 8), ...(voice ? { voice } : {}) }, events: [{ at: now, message: `Film created by the CLI from kit ${kitJobId}.` }], usage: [] };
+    const job = { id, kind: 'film', status: 'queued', stage: 'directing', createdAt: now, updatedAt: now, ownerId: 'cli', input: { kitJobId, sourceJobId: kitJobId, readJobs: [kitJobId, kitJob.input.sourceJobId], durationSec: Number(flagValue('duration') ?? 180), story: kitJob.input.story ?? {}, maxCredits: Number(flagValue('credits') ?? 30), ...(voice ? { voice } : {}) }, events: [{ at: now, message: `Film created by the CLI from kit ${kitJobId}.` }], usage: [] };
     writeFileSync(file, JSON.stringify(job));
     aws(['s3', 'cp', file, `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${id}/job.json`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
     const started = Date.now();

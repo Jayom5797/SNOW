@@ -91,10 +91,10 @@ export default function NewFilmPage() {
         setKit(data.kit);
         // Pre-select ready components Kiro rated well; empty screens start unselected. The user decides.
         // Same rule as defaultChoice in the worker's director.mjs: rated 6 or more, plus the best three non-empty screens
-        // and the best four repository pictures.
+        // the best four repository pictures and the best two 3D models.
         const ready = data.kit.components.filter((x) => x.status === 'ready');
         const best = (kind: string, n: number) => ready.filter((x) => x.kind === kind && !x.emptyState).sort((a, b) => b.score - a.score).slice(0, n);
-        setChosen(new Set(data.choices?.chosen ?? [...ready.filter((x) => x.score >= 6 && !x.emptyState), ...best('screen', 3), ...best('picture', 4)].map((x) => x.id)));
+        setChosen(new Set(data.choices?.chosen ?? [...ready.filter((x) => x.score >= 6 && !x.emptyState), ...best('screen', 3), ...best('picture', 4), ...best('model', 2)].map((x) => x.id)));
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Could not read the progress.');
         stop();
@@ -163,6 +163,8 @@ export default function NewFilmPage() {
     }
   };
 
+  // one shot about every 8 s (director.mjs maxChapters)
+  const room = Math.max(4, Math.round(durationSec / 8));
   const running = Boolean(collect && !kit && collect.status !== 'failed' && kitJob?.status !== 'failed');
   const making = Boolean(film && film.status !== 'completed' && film.status !== 'failed');
   const events = [...(collect?.events ?? []), ...(kitJob?.events ?? []), ...(film?.events ?? [])];
@@ -278,6 +280,11 @@ export default function NewFilmPage() {
               <label className={label} htmlFor="missed">Something we missed?</label>
               <textarea id="missed" className={field} rows={2} placeholder="A file path, or describe the effect or screen" value={missed} onChange={(e) => setMissed(e.target.value)} />
             </div>
+            {chosen.size > room && (
+              <p className="text-xs text-[var(--warn,#d7a542)]">
+                A {durationSec} s film has room for about {room} shots and you chose {chosen.size}. Snow will use the strongest {room}, and at least one of each kind. Choose fewer, or make the film longer, to decide for yourself.
+              </p>
+            )}
             <div className="flex flex-wrap gap-3">
               <button type="button" className={primary} disabled={making || chosen.size === 0} onClick={() => void make()}>
                 {making ? 'Making the film...' : `Make the film (${chosen.size} parts, ${durationSec} s)`}

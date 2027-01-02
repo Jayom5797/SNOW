@@ -4,13 +4,17 @@
 import assert from 'node:assert/strict';
 import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { buildTimeline, checkScript, mustSayLines, numbersIn, paletteFrom, shotMenu } from './director.mjs';
+import { buildTimeline, checkScript, mustSayLines, numbersIn, paletteFrom, sceneData, shotMenu } from './director.mjs';
 
 const [dir, kitJobId, out] = process.argv.slice(2);
 const kit = JSON.parse(readFileSync(path.join(dir, 'kit.json'), 'utf8'));
 // a stand-in repository picture, so the picture path is checked even on a kit that has none
 if (!kit.components.some((c) => c.kind === 'picture')) {
   kit.components.push({ id: 'r1', kind: 'picture', title: 'blood moon', why: 'Picture in the repository', score: 7, by: 'code', status: 'ready', seen: 'A ship under a red moon', picture: { ref: 'r1', file: 'Documents/gallery/08-blood-moon.png', upload: 'repo-images/r01.png', width: 1920, height: 1080 } });
+}
+// a stand-in 3D model, so the model shot is built too
+if (!kit.components.some((c) => c.kind === 'model')) {
+  kit.components.push({ id: 'm1', kind: 'model', title: 'Captain', why: '3D model from the repository', score: 7, by: 'code', status: 'ready', model: { file: 'public/models/captain.glb', upload: 'repo-models/m01.glb', facts: { animations: ['Walk'] } } });
 }
 // a stand-in designed diagram on the first diagram, so the designed path is built too
 const firstDiagram = kit.components.find((c) => c.kind === 'diagram');
@@ -25,6 +29,7 @@ const chapters = [
   { narration: filler, shot: { use: 'title' } },
   ...pick('screen').map((id) => ({ narration: filler, shot: { use: id, heading: 'The sample review' } })),
   ...pick('picture').map((id) => ({ narration: filler, shot: { use: id, heading: 'Under a blood moon' } })),
+  ...pick('model').map((id) => ({ narration: filler, shot: { use: id, heading: 'Meet the captain' } })),
   ...pick('fact').map((id) => ({ narration: filler, shot: { use: id, heading: 'Unknown stays unknown' } })),
   ...pick('diagram').map((id) => ({ narration: filler, shot: { use: id, heading: 'How it is built' } })),
   { narration: filler, shot: { use: 'words', words: 'Evidence first. A person decides.', highlight: ['evidence'] } },
@@ -55,7 +60,14 @@ const timed = chapters.map((c) => {
   cursor += ch.duration + 0.45;
   return ch;
 });
-const timeline = buildTimeline({ kit, kitJobId, collectJobId: kit.sourceJobId, script, chapters: timed, palette: paletteFrom(kit), audioKey: 'film-x/narration.wav' });
+const factAt = chapters.findIndex((c) => kit.components.find((x) => x.id === c.shot.use)?.kind === 'fact');
+assert.ok(sceneData({ kit, script, chapters: timed, i: factAt }), 'a fact chapter has scene data');
+assert.equal(sceneData({ kit, script, chapters: timed, i: chapters.findIndex((c) => c.shot.use === 'title') })?.kind, 'title');
+assert.equal(sceneData({ kit, script, chapters: timed, i: chapters.findIndex((c) => kit.components.find((x) => x.id === c.shot.use)?.kind === 'picture') }), null, 'a picture chapter keeps its own shot');
+const timeline = buildTimeline({ kit, kitJobId, collectJobId: kit.sourceJobId, script, chapters: timed, palette: paletteFrom(kit), audioKey: 'film-x/narration.wav', scenes: { [factAt]: { code: 's.text(s.data.heading, 100, 100, {});', skill: 'snow-x' } } });
+assert.ok(timeline.events.some((e) => e.type === 'scene' && e.scene === `ch${factAt + 1}`), 'the designed scene replaces the plain fact layout');
+assert.ok(timeline.scenes[`ch${factAt + 1}`]?.data?.heading, 'the scene carries its data');
+assert.ok(timeline.events.some((e) => e.type === 'model') && Object.keys(timeline.assets.models).length === 1, 'the model shot and asset are built');
 console.log(`timeline: ${timeline.durationSec} s, ${timeline.events.length} events, ${timeline.words.length} words, palette ${JSON.stringify(timeline.palette)}`);
 console.log(`assets: ${JSON.stringify(timeline.assets)}`);
 if (out) writeFileSync(out, JSON.stringify(timeline, null, 1));
