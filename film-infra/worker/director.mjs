@@ -311,9 +311,10 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
 
   chapters.forEach((ch, i) => {
     const next = chapters[i + 1];
-    // shots hand over instead of overlapping: the outgoing one has faded out when the next one starts fading in
-    const start = i === 0 ? 0 : ch.start - 0.3;
-    const end = next ? next.start - 0.3 : durationSec;
+    // a short crossfade: the next shot starts fading in while this one fades out. Without the overlap every cut dipped
+    // to the empty background for about 0.9 s (blank frames on the FindMyDeal contact sheet)
+    const start = i === 0 ? 0 : ch.start - 0.55;
+    const end = next ? next.start - 0.1 : durationSec;
     // captions come in phrases that never cross a sentence or a chapter: a new one after . ! ? , ; : (at 4+ words) or at 8 words
     phrase++;
     let inPhrase = 0;
