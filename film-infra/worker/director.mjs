@@ -118,7 +118,7 @@ const Script = z.object({
 });
 
 /** Checks the model's script against the kit. Returns a list of problems in plain words. */
-export function checkScript(script, { usable, grounding, targetWords, mustSay }) {
+export function checkScript(script, { usable, grounding, targetWords, mustSay, durationSec }) {
   const errors = [];
   const ids = new Map(usable.map((u) => [u.id, u]));
   const allowed = new Set(numbersIn(grounding));
@@ -136,7 +136,11 @@ export function checkScript(script, { usable, grounding, targetWords, mustSay })
     }
     if (/[\p{Extended_Pictographic}]/u.test(ch.narration)) errors.push(`chapter ${n}: narration has emoji`);
   });
-  for (const u of usable) if (!used.has(u.id)) errors.push(`component ${u.id} (${u.title}) was chosen by the user but is not used`);
+  // every chosen shot must appear, unless there are more of them than the film has chapters for
+  const unused = usable.filter((u) => !used.has(u.id));
+  const room = durationSec ? maxChapters(durationSec) : Infinity;
+  if (usable.length <= room) for (const u of unused) errors.push(`component ${u.id} (${u.title}) was chosen by the user but is not used`);
+  else if (used.size < Math.min(usable.length, room) * 0.7) errors.push(`only ${used.size} different shots are used; use at least ${Math.ceil(room * 0.7)} of the listed shots`);
   for (const [u, count] of used) if (['screen', 'picture'].includes(ids.get(u)?.shot) && count > 2) errors.push(`${ids.get(u).shot} ${u} is used ${count} times; at most 2`);
   const total = script.chapters.reduce((s, c) => s + wordCount(c.narration), 0);
   if (total < targetWords * 0.75 || total > targetWords * 1.15) errors.push(`the narration has ${total} words; it must be between ${Math.round(targetWords * 0.8)} and ${Math.round(targetWords * 1.1)}`);
@@ -144,6 +148,9 @@ export function checkScript(script, { usable, grounding, targetWords, mustSay })
   for (const line of mustSay ?? []) if (!spokenText.includes(norm(line))) errors.push(`the narration must contain, word for word: "${line}"`);
   return errors;
 }
+
+/** The most chapters a film of this length has room for (one about every 8 s). */
+export const maxChapters = (durationSec) => Math.max(4, Math.round(durationSec / 8));
 
 function scriptPrompt({ kit, usable, story, durationSec, targetWords }) {
   const lines = usable.map((u) => `- ${u.id} [${u.shot}] ${u.title}. ${u.why}${u.seen ? ` On screen: ${u.seen}` : ''}${u.quote ? ` Source text: "${u.quote}"` : ''}${u.nodes ? ` Boxes: ${u.nodes.join('; ')}` : ''}`);
@@ -169,8 +176,8 @@ Return one JSON object, nothing else:
 {"title":"product name","tagline":"up to 8 words","chapters":[{"narration":"what the voice says","shot":{"use":"component id | title | words","heading":"up to 6 words on screen, for fact, diagram, screen and picture shots (optional for pictures)","words":"for words shots: up to 12 words","highlight":["one word from words or heading"]}}]}
 
 Rules:
-- ${Math.max(6, Math.round(durationSec / 14))} to ${Math.round(durationSec / 8)} chapters, ${targetWords} words of narration in total (about ${WORDS_PER_SEC} words a second). Each chapter 10 to 45 words.
-- Use every shot listed above at least once. A screen at most twice. Put related shots next to each other.
+- ${Math.max(6, Math.round(durationSec / 14))} to ${maxChapters(durationSec)} chapters, ${targetWords} words of narration in total (about ${WORDS_PER_SEC} words a second). Each chapter 10 to 45 words.
+- ${usable.length <= maxChapters(durationSec) ? 'Use every shot listed above at least once.' : `There are more shots than chapters: choose the ${maxChapters(durationSec)} strongest and leave the rest out.`} A screen or picture at most twice. Put related shots next to each other.
 - Start with the strongest opening (a particles or logo shot if there is one, otherwise the most striking picture, otherwise "title"). End on the product name.
 - A picture shot fills the screen: narrate what it shows, in the product's own voice, without inventing story details beyond the notes.
 - Say only what the notes and source texts support. Never write a number, name, customer or result that is not in them.
@@ -404,7 +411,7 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
   // 1. the script
   const work = mkdtempSync(path.join(tmpdir(), 'direct-'));
   const prompt = scriptPrompt({ kit, usable, story, durationSec, targetWords });
-  const ctx = { usable, grounding: `${grounding}\n${Object.values(story).filter((v) => typeof v === 'string').join('\n')}`, targetWords, mustSay: mustSayLines(story) };
+  const ctx = { durationSec, usable, grounding: `${grounding}\n${Object.values(story).filter((v) => typeof v === 'string').join('\n')}`, targetWords, mustSay: mustSayLines(story) };
   let script = null;
   let problems = [];
   let reply = await runKiro({ keys, prompt, model: MODEL, cwd: work, onUsage, step: 'script' });
@@ -431,12 +438,13 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
 
   // 2. the voice, all chapters at once (a few at a time, to stay under Polly's request rate)
   const { PollyClient } = await pollySdk();
-  const polly = new PollyClient({ region: process.env.AWS_REGION || 'us-east-1' });
+  // adaptive retries slow down on "Rate exceeded" instead of failing (8 requests at once were refused on the first game film)
+  const polly = new PollyClient({ region: process.env.AWS_REGION || 'us-east-1', maxAttempts: 8, retryMode: 'adaptive' });
   const spoken = new Array(script.chapters.length);
   let next = 0;
   const t0 = Date.now();
   await Promise.all(
-    Array.from({ length: 4 }, async () => {
+    Array.from({ length: 2 }, async () => {
       while (next < script.chapters.length) {
         const i = next++;
         const { mp3, words } = await speak(polly, script.chapters[i].narration, voice);
