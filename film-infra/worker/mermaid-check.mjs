@@ -15,4 +15,14 @@ assert.ok(has('A', 'B'), 'A-->B without spaces');
 assert.ok(has('my-node', 'C'), 'dashed id');
 assert.ok(has('C', 'D') && g.edges.find((e) => e.from === 'C').label === 'job API', 'edge label');
 assert.ok(has('X', 'Y') && has('Y', 'Z') && !has('X', 'Z'), 'chain');
+
+// text between the dashes is an edge label, not a box (this drew boxes named "yes", "no", "your", "ship", "sinks")
+const t = parseMermaid(['flowchart TD', 'A{Lit by your lantern?} -- yes --> B[Revealed]', 'A -- no --> C[Guns cannot aim]', 'S[Ship] == your ship sinks ==> D[Davy Jones Locker]', 'E -. maybe .-> F'].join('\n'));
+const ids = t.nodes.map((n) => n.id).sort().join(',');
+assert.equal(ids, 'A,B,C,D,E,F,S', `no word boxes from edge text (got ${ids})`);
+const lab = (f, to) => t.edges.find((e) => e.from === f && e.to === to)?.label;
+assert.equal(lab('A', 'B'), 'yes');
+assert.equal(lab('A', 'C'), 'no');
+assert.equal(lab('S', 'D'), 'your ship sinks');
+assert.equal(lab('E', 'F'), 'maybe');
 console.log('mermaid parser: all checks passed', g.edges.length, 'edges');

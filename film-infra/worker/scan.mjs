@@ -167,6 +167,8 @@ function scanBrand(files, texts) {
 // An id may hold single dashes (my-node) but not the dashes of an arrow (A-->B).
 const NODE = String.raw`([A-Za-z_]\w*(?:-(?![-.>])\w+)*)(?:\s*(\[\[[^\]]*\]\]|\[[^\]]*\]|\(\([^)]*\)\)|\([^)]*\)|\{[^}]*\}|>[^\]]*\]))?`;
 const EDGE = String.raw`(-->|---|-\.->|-\.-|==>|===|--[xo])(?:\s*\|([^|]*)\|)?`;
+// an arrow with its text between the dashes: A -- yes --> B, A == text ==> B, A -. text .-> B
+const EDGE_TEXT = String.raw`(?:--|==)\s+([^\n=>|-][^\n=>|]*?)\s+(?:-->|==>|---|===)|-\.\s+([^\n.>|]+?)\s+\.->`;
 
 /**
  * The text of a node shape. Shapes nest ([(db)], ([stadium]), [[sub]]), so wrappers and quotes are removed until none are left.
@@ -193,7 +195,7 @@ export function parseMermaid(block) {
   if (type !== 'flowchart') return { type, nodes: [], edges: [], parsed: false };
   const nodes = new Map();
   const edges = [];
-  const re = new RegExp(`${NODE}|${EDGE}`, 'g');
+  const re = new RegExp(`${EDGE_TEXT}|${NODE}|${EDGE}`, 'g');
   for (const line of lines.slice(1)) {
     if (/^(subgraph|end|classDef|class|style|linkStyle|click|direction)\b/i.test(line)) continue;
     // "A & B --> C & D" links every node before an arrow to every node after it; chains link step by step.
@@ -202,17 +204,22 @@ export function parseMermaid(block) {
     let pendingEdge = null;
     re.lastIndex = 0;
     for (let m; (m = re.exec(line)); ) {
-      if (m[1]) {
-        const id = m[1];
-        const label = labelOf(m[2]);
+      if (m[1] !== undefined || m[2] !== undefined) {
+        // text between the dashes is the arrow's label, never a box
+        prevGroup = group;
+        group = [];
+        pendingEdge = { label: labelOf(m[1] ?? m[2]) };
+      } else if (m[3]) {
+        const id = m[3];
+        const label = labelOf(m[4]);
         const existing = nodes.get(id);
         nodes.set(id, { id, label: label ?? existing?.label ?? id });
         if (pendingEdge) for (const from of prevGroup) edges.push({ from, to: id, label: pendingEdge.label });
         group.push(id);
-      } else if (m[3]) {
+      } else if (m[5]) {
         prevGroup = group;
         group = [];
-        pendingEdge = { label: m[4] ? labelOf(m[4]) : null };
+        pendingEdge = { label: m[6] ? labelOf(m[6]) : null };
       }
     }
   }

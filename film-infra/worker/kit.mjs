@@ -11,6 +11,7 @@ import { chromium } from 'playwright-core';
 import { z } from 'zod';
 import { runDecoder } from './decode.mjs';
 import { extractJson, keyStatus, runKiro } from './kiro.mjs';
+import { parseMermaid } from './scan.mjs';
 
 const MODEL_KIT = 'claude-sonnet-5.5';
 const MODEL_LOOK = 'claude-haiku-5.5';
@@ -301,7 +302,11 @@ export async function runKit({ job, keys, report, uploadUrls, downloadUrls }) {
       })
       .join('\n\n');
     // every Mermaid block the artist can redraw (flowcharts and the other types alike), not just the first few
-    const mermaid = (scan?.mermaid ?? []).filter((m) => m.parsed || /^(sequenceDiagram|stateDiagram|classDiagram|erDiagram|journey|timeline|gitGraph)/.test(String(m.raw ?? '').trim())).slice(0, MAX_DIAGRAMS);
+    // parsed again here from the saved block with the current parser, so a collect made with an older parser is not redone
+    const mermaid = (scan?.mermaid ?? [])
+      .map((m) => (m.raw && String(m.raw).length < 3900 ? { ...m, ...parseMermaid(m.raw) } : m))
+      .filter((m) => m.parsed || /^(sequenceDiagram|stateDiagram|classDiagram|erDiagram|journey|timeline|gitGraph)/.test(String(m.raw ?? '').trim()))
+      .slice(0, MAX_DIAGRAMS);
     const graph = scan?.codeGraph;
     const graphText = graph
       ? graph.suggestedLevel === 'folder'
