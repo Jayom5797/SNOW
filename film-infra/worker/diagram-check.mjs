@@ -2,7 +2,7 @@
 // Run: node film-infra/worker/diagram-check.mjs
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { findProblems, H, W } from './diagram.mjs';
+import { findProblems, H, typesFor, W } from './diagram.mjs';
 import { stepTimes } from './director.mjs';
 
 // the page script inside diagram.mjs parses
@@ -36,4 +36,8 @@ const times = stepTimes([{ step: 1, labels: ['Hono server'] }, { step: 2, labels
 assert.equal(times[0].at, 10.85);
 assert.equal(times[1].at, 13.45);
 assert.ok(times[2].at > times[1].at && times[2].at <= 16.5, 'unnamed step spread, in order, before the end');
+const fence = '```';
+assert.deepEqual(typesFor(`x\n${fence}mermaid\nsequenceDiagram\n  A->>B: hi\n${fence}`), ['type-sequence']);
+assert.deepEqual(typesFor(`x\n${fence}mermaid\nflowchart LR\nA-->B\n${fence}`), ['type-architecture', 'type-flowchart', 'type-data-flow']);
+assert.deepEqual(typesFor('An architecture diagram built from the code graph.'), ['type-architecture', 'type-data-flow']);
 console.log('diagram checks: all passed', JSON.stringify(times));
