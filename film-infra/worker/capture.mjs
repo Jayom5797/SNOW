@@ -278,7 +278,9 @@ export async function captureSite({ liveUrl, put, flush, log }) {
         if (first) {
           // Record from before the navigation until well after the page loaded: effects change state over time (ReAmplify's tree forms from its ribbon a few seconds after the app starts).
           const rec = await recordFrames(ctx, page, async (t0, frames) => {
-            const resp = await page.goto(url, { waitUntil: 'load', timeout: 45_000 });
+            // domcontentloaded, then the recording: waiting for 'load' on a WebGL game took minutes of CPU time (speed work)
+            const resp = await page.goto(url, { waitUntil: 'domcontentloaded', timeout: 45_000 });
+            await page.waitForLoadState('load', { timeout: 8000 }).catch(() => undefined);
             const loadedAt = Date.now() - t0;
             // Keep recording while the picture keeps changing. A still page (no new frame for 3 s, no animation loop) stops early.
             await sleep(3000);
@@ -397,7 +399,10 @@ export async function captureSite({ liveUrl, put, flush, log }) {
           await flush();
 
           // Are the canvases in the first screen drawn, or blank (software rendering can fail on WebGL)?
+          const webglPage = await page.evaluate(() => (window.__film?.contexts?.length ?? 0) > 0).catch(() => false);
+          entry.webglPage = webglPage;
           for (const c of entry.canvases) {
+            if (webglPage || left() < 60_000) break;
             if (c.w * c.h < 40_000 || c.y > VIEW.height) continue;
             const clip = { x: Math.max(0, c.x), y: Math.max(0, c.y), width: Math.min(c.w, VIEW.width - Math.max(0, c.x)), height: Math.min(c.h, VIEW.height - Math.max(0, c.y)) };
             if (clip.width < 40 || clip.height < 40) continue;
@@ -432,13 +437,16 @@ export async function captureSite({ liveUrl, put, flush, log }) {
         await freezeAnimations(page);
         const cssHeight = await page.evaluate(() => document.documentElement.scrollHeight);
         const clipHeight = Math.min(cssHeight, MAX_FULLPAGE_CSS_HEIGHT);
-        let shot;
-        try {
-          shot = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: true, timeout: first ? Math.max(20_000, Math.min(60_000, left())) : 25_000, ...(cssHeight > clipHeight ? { clip: { x: 0, y: 0, width: VIEW.width, height: clipHeight } } : {}) });
+        let shot = null;
+        const loadFrame = first ? manifest.sequences.find((q) => q.name === 'load' && q.pageId === id)?.frames?.at(-1) : null;
+        const skipShots = first && entry.webglPage && loadFrame;
+        if (skipShots) entry.errors.push('WebGL page: the last load frame is the screenshot (painting it again on CPU takes minutes)');
+        else try {
+          shot = await page.screenshot({ type: 'jpeg', quality: 82, fullPage: true, timeout: first ? Math.max(10_000, Math.min(45_000, left())) : 25_000, ...(cssHeight > clipHeight ? { clip: { x: 0, y: 0, width: VIEW.width, height: clipHeight } } : {}) });
         } catch (err) {
           // a heavy WebGL page can take minutes to paint in full on CPU: the first screen is kept instead
           entry.errors.push(`full-page screenshot skipped: ${short(err.message, 80)}`);
-          shot = await page.screenshot({ type: 'jpeg', quality: 82, timeout: 20_000 }).catch((e2) => {
+          shot = await page.screenshot({ type: 'jpeg', quality: 82, timeout: first ? Math.max(8000, Math.min(20_000, left())) : 20_000 }).catch((e2) => {
             entry.errors.push(`screen screenshot skipped: ${short(e2.message, 80)}`);
             return null;
           });
