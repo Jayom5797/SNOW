@@ -148,7 +148,8 @@ async function storeFrames(analyzer, put, prefix, raw, max) {
     const jpg = Buffer.from(f.data, 'base64');
     const file = `${prefix}/f${String(i + 1).padStart(3, '0')}.jpg`;
     put(file, jpg, 'image/jpeg');
-    const a = await analyze(analyzer, jpg).catch(() => null);
+    // analyzer null: the frame is stored without its stats (nothing downstream reads them; on a WebGL page they cost about 15 s a frame)
+    const a = analyzer ? await analyze(analyzer, jpg).catch(() => null) : null;
     grids.push(a?.grid ?? null);
     frames.push({ file, tMs: f.at, scrollY: f.scrollY, mean: a?.mean ?? null, std: a?.std ?? null, colors: a?.colors ?? null, motion: motionBetween(grids[i - 1], a?.grid) });
   }
@@ -298,7 +299,7 @@ export async function captureSite({ liveUrl, put, flush, log }) {
           const stepAt = Date.now();
           const earlyWebgl = await page.evaluate(() => (window.__film?.contexts?.length ?? 0) > 0).catch(() => false);
           if (earlyWebgl) await freezeAnimations(page).catch(() => undefined);
-          const stored = await storeFrames(analyzer, put, 'capture/seq-load', rec.raw, 24);
+          const stored = await storeFrames(earlyWebgl ? null : analyzer, put, 'capture/seq-load', rec.raw, 24);
           log(`capture: load frames stored in ${Math.round((Date.now() - stepAt) / 100) / 10}s${earlyWebgl ? ' (WebGL loop stopped first)' : ''}`);
           manifest.sequences.push({ name: 'load', pageId: id, loadedAtMs: rec.outcome.loadedAt, totalMs: rec.totalMs, framesProduced: stored.produced, frames: stored.frames });
           manifest.pageState = await page.evaluate(() => {
