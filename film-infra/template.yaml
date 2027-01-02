@@ -13,12 +13,13 @@ Parameters:
     Type: String
     Default: snow-v2.amplify.app
     Description: The only host the worker may call back to.
+  # 2 vCPU: the film step runs Kiro calls and Chromium side by side (six scene calls on 1 vCPU took over 300 s each)
   WorkerCpu:
     Type: String
-    Default: '1024'
+    Default: '2048'
   WorkerMemory:
     Type: String
-    Default: '4096'
+    Default: '8192'
   CaptureCpu:
     Type: String
     Default: '2048'

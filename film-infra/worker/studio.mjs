@@ -31,7 +31,9 @@ function capped(onUsage) {
   return { state, wrapped };
 }
 
-const lanesFor = (keys, n) => Math.max(1, Math.min(n, Math.max(2, keys.length * 2), 8));
+// Kiro calls at once: one per key, at most MAX_LANES. Six at once on the film task were CPU-starved and one Kiro process crashed.
+const MAX_LANES = 3;
+const lanesFor = (keys, n) => Math.max(1, Math.min(n, Math.max(2, keys.length), MAX_LANES));
 
 async function pool(items, lanes, fn) {
   let next = 0;
@@ -323,7 +325,9 @@ export async function designScenes({ chapters, keys, work, palette, product, onU
       const base = scenePrompt({ chapter, candidates, palette, product });
       let prompt = base;
       for (let round = 0; round < 2; round++) {
-        const reply = await runKiro({ keys, prompt, model: MODEL, cwd: work, onUsage, step: `scene-${chapter.index}${round ? '-fix' : ''}`, timeoutMs: 300_000 });
+        let reply = await runKiro({ keys, prompt, model: MODEL, cwd: work, onUsage, step: `scene-${chapter.index}${round ? '-fix' : ''}`, timeoutMs: 420_000 });
+        // the Kiro CLI sometimes stops under load ("server shut down unexpectedly" or killed): one more try
+        if (!reply.ok && /shut down|exit null|internal error/i.test(String(reply.error))) reply = await runKiro({ keys, prompt, model: MODEL, cwd: work, onUsage, step: `scene-${chapter.index}-again`, timeoutMs: 420_000 });
         if (!reply.ok) return void (await event(`studio: scene ${chapter.index} not written (${String(reply.error).slice(0, 100)})`));
         const { meta, code } = parseScene(reply.text);
         let problems = codeProblems(code);
