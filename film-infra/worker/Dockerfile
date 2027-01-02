@@ -4,7 +4,7 @@
 FROM mcr.microsoft.com/playwright:v1.66.0-noble
 
 RUN apt-get update \
- && apt-get install -y --no-install-recommends curl unzip ca-certificates ffmpeg fonts-inter \
+ && apt-get install -y --no-install-recommends curl unzip ca-certificates ffmpeg fonts-inter fonts-dejavu-core \
  && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app
@@ -23,5 +23,7 @@ RUN curl -fsSL https://cli.kiro.dev/install | bash -s -- --no-modify-path --forc
 COPY --chown=pwuser:pwuser *.mjs ./
 # The film engine is kept in public/film-engine/ so the site can show the same drawing; the build script copies it here.
 COPY --chown=pwuser:pwuser engine.js ./
+# diagram-design references (MIT, see diagram-design/LICENSE): read as prompt text by the diagram artist, never run
+COPY --chown=pwuser:pwuser diagram-design ./diagram-design
 ENV NODE_OPTIONS=--no-warnings
 CMD ["node", "worker.mjs"]

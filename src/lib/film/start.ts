@@ -57,7 +57,7 @@ export async function startFilmFor(kit: FilmJob, options: { durationSec?: number
       readJobs: [kit.id, collectId],
       durationSec: Math.min(180, Math.max(30, options.durationSec ?? kit.input.durationSec ?? 90)),
       story: kit.input.story,
-      maxCredits: 3,
+      maxCredits: 8,
     },
     events: [{ at: now, message: `Film created from kit ${kit.id}.` }],
     usage: [],
@@ -79,7 +79,7 @@ export async function startKitFor(collect: FilmJob): Promise<string | null> {
     updatedAt: now,
     ownerId: collect.ownerId,
     ownerEmail: collect.ownerEmail,
-    input: { sourceJobId: collect.id, maxCredits: 2, durationSec: collect.input.durationSec, story: collect.input.story },
+    input: { sourceJobId: collect.id, maxCredits: 12, durationSec: collect.input.durationSec, story: collect.input.story },
     events: [{ at: now, message: `Job created from ${collect.id}.` }],
     usage: [],
   };

@@ -40,7 +40,9 @@ const fakeImg = { width: 1920, height: 5200 };
 const images = Object.fromEntries([...Object.keys(timeline.assets?.images ?? {}), ...Object.keys(timeline.assets?.svgs ?? {})].map((k) => [k, fakeImg]));
 const points = {};
 for (const k of Object.keys(timeline.assets?.points ?? {})) points[k] = Array.from({ length: 5000 }, (_, i) => [Math.sin(i) * 0.8, Math.cos(i * 1.3) * 0.8, 0, i % 30]);
-const film = sandbox.SnowFilm.createFilm(canvas(W, H), timeline, { images, points });
+const diagrams = Object.fromEntries(Object.keys(timeline.assets?.diagrams ?? {}).map((k) => [k, { base: fakeImg, layers: [1, 2, 3].map((step) => ({ step, img: fakeImg })) }]));
+const film = sandbox.SnowFilm.createFilm(canvas(W, H), timeline, { images, points, diagrams });
+console.log(`stand-in assets: ${Object.keys(images).length} images, ${Object.keys(points).length} point sets, ${Object.keys(diagrams).length} designed diagrams`);
 
 const fps = timeline.fps ?? 30;
 let frames = 0;

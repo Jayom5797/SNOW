@@ -637,6 +637,36 @@
         ctx.restore();
       },
 
+      /**
+       * A diagram designed by the diagram artist: the parts that are always there, then each step rising into place
+       * at its time (timed to the narration by the director). A slow push-in keeps it alive while it is read.
+       * params: diagram (asset id), steps [{step, at}]
+       */
+      designed(e, t) {
+        const d = assets.diagrams && assets.diagrams[e.diagram];
+        if (!d) return;
+        const a = window_(t, e.start, e.end, 0.5, 0.6);
+        if (a <= 0) return;
+        const z = lerp(1, 1.035, smooth(e.start, e.end, t));
+        const dw = W * z;
+        const dh = H * z;
+        const x0 = (W - dw) / 2;
+        const y0 = (H - dh) / 2;
+        const times = {};
+        for (const s of e.steps || []) times[s.step] = s.at;
+        ctx.save();
+        ctx.globalAlpha = a;
+        ctx.drawImage(d.base, x0, y0, dw, dh);
+        d.layers.forEach((layer, i) => {
+          const at = times[layer.step] !== undefined ? times[layer.step] : e.start + 0.6 + i * 0.7;
+          const p = expo(at, at + 0.6, t);
+          if (p <= 0) return;
+          ctx.globalAlpha = a * p;
+          ctx.drawImage(layer.img, x0, y0 + (1 - p) * 10 * U, dw, dh);
+        });
+        ctx.restore();
+      },
+
       /** A fact on screen: a big value or line, a supporting line, and where it comes from. */
       fact(e, t) {
         const a = window_(t, e.start, e.end, 0.5, 0.5);

@@ -44,6 +44,7 @@ async function downloadAssets(timeline, downloadUrls, dir) {
   for (const v of Object.values(timeline.assets?.images ?? {})) keys.add(typeof v === 'string' ? v : v.src);
   for (const v of Object.values(timeline.assets?.points ?? {})) if (typeof v === 'string' || v.src) keys.add(typeof v === 'string' ? v : v.src);
   for (const v of Object.values(timeline.assets?.svgs ?? {})) keys.add(typeof v === 'string' ? v : v.src);
+  for (const v of Object.values(timeline.assets?.diagrams ?? {})) keys.add(typeof v === 'string' ? v : v.src);
   const byJob = new Map();
   for (const k of keys) {
     const [job, ...rest] = String(k).split('/');
@@ -80,14 +81,38 @@ window.boot = async (tl, W, H) => {
     }
     images[id] = await load('data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(svg))));
   }
+  // designed diagrams: one picture of the parts that are always there, and one per step, so steps can build up in order.
+  // SVG visibility is inherited but can be turned back on by a child, which is how one step is shown on its own.
+  const diagrams = {};
+  for (const [id, v] of Object.entries(tl.assets.diagrams || {})) {
+    const data = await (await fetch('${ORIGIN}/a/' + (typeof v === 'string' ? v : v.src))).json();
+    if (!data.svg) continue;
+    const doc = new DOMParser().parseFromString(data.svg, 'image/svg+xml');
+    const root = doc.documentElement;
+    root.setAttribute('width', '1920'); root.setAttribute('height', '1080');
+    const items = [...root.querySelectorAll('[data-motion-item]')];
+    const steps = [...new Set(items.map((el) => Number(el.getAttribute('data-step')) || 0))].sort((a, b) => a - b);
+    const snap = async () => load('data:image/svg+xml;base64,' + btoa(unescape(encodeURIComponent(new XMLSerializer().serializeToString(root)))));
+    items.forEach((el) => el.setAttribute('visibility', 'hidden'));
+    const base = await snap();
+    const layers = [];
+    root.setAttribute('visibility', 'hidden');
+    // arrowheads and masks inherit from where they are defined, so they stay visible
+    root.querySelectorAll('marker, mask, clipPath, linearGradient, radialGradient').forEach((el) => el.setAttribute('visibility', 'visible'));
+    for (const s of steps) {
+      items.forEach((el) => el.setAttribute('visibility', Number(el.getAttribute('data-step')) === s ? 'visible' : 'hidden'));
+      layers.push({ step: s, img: await snap() });
+    }
+    diagrams[id] = { base, layers };
+  }
   for (const [id, v] of Object.entries(tl.assets.points || {})) {
     if (v.fromImage) points[id] = SnowFilm.pointsFromImage(images[v.fromImage], v.count || 9000, 7);
     else if (v.fromText) points[id] = SnowFilm.pointsFromText(v.fromText, v.count || 9000, tl.font, 11);
     else points[id] = (await (await fetch('${ORIGIN}/a/' + (typeof v === 'string' ? v : v.src))).json()).points;
   }
   await document.fonts.ready;
-  window.film = SnowFilm.createFilm(c, tl, { images, points });
-  return { images: Object.keys(images).length, points: Object.fromEntries(Object.entries(points).map(([k, p]) => [k, p.length])) };
+  window.film = SnowFilm.createFilm(c, tl, { images, points, diagrams });
+  return { images: Object.keys(images).length, diagrams: Object.keys(diagrams).length, points: Object.fromEntries(Object.entries(points).map(([k, p]) => [k, p.length])) };
 };
 window.frames = (t0, count, fps, quality, keepBoxesEvery) => {
   const out = [], boxes = [];

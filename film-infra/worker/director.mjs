@@ -87,7 +87,11 @@ export function shotMenu(kit, chosenIds) {
     const base = { id: c.id, title: plain(c.title), why: plain(c.why) };
     if (c.kind === 'screen' && c.screen?.screenshot) usable.push({ ...base, shot: 'screen', seen: plain(c.seen).slice(0, 400) });
     else if (c.kind === 'picture' && c.picture?.upload) usable.push({ ...base, shot: 'picture', seen: plain(c.seen || c.title).slice(0, 400) });
-    else if (c.kind === 'diagram' && c.graph?.nodes?.length) usable.push({ ...base, shot: 'diagram', nodes: c.graph.nodes.slice(0, 14).map((n) => plain(n.label).slice(0, 60)) });
+    else if (c.kind === 'diagram' && (c.designed || c.graph?.nodes?.length)) {
+      // a designed diagram is narrated in the order its steps appear
+      const order = c.design?.steps?.length ? c.design.steps.map((s) => s.labels.map(plain).join(' / ')).filter(Boolean) : c.graph.nodes.map((n) => plain(n.label));
+      usable.push({ ...base, shot: 'diagram', nodes: order.slice(0, 14).map((l) => l.slice(0, 80)), ...(c.design?.type ? { why: `${base.why} Drawn as a ${c.design.type} diagram; it builds up in this order.` } : {}) });
+    }
     else if (c.kind === 'fact' && c.sources?.length) usable.push({ ...base, shot: 'fact', quote: plain(c.sources[0].text).slice(0, 300) });
     else if (c.kind === 'point-set') usable.push({ ...base, shot: 'particles' });
     else if (c.kind === 'svg-path') usable.push({ ...base, shot: 'logo' });
@@ -143,6 +147,11 @@ export function checkScript(script, { usable, grounding, targetWords, mustSay, d
   const room = durationSec ? maxChapters(durationSec) : Infinity;
   if (usable.length <= room) for (const u of unused) errors.push(`component ${u.id} (${u.title}) was chosen by the user but is not used`);
   else if (used.size < Math.min(usable.length, room) * 0.7) errors.push(`only ${used.size} different shots are used; use at least ${Math.ceil(room * 0.7)} of the listed shots`);
+  // every kind of material the kit has gets at least one shot: a film without its diagram is what made FindMyDeal basic
+  for (const kind of ['diagram', 'screen', 'picture', 'particles', 'logo']) {
+    const ofKind = usable.filter((u) => u.shot === kind);
+    if (ofKind.length && !ofKind.some((u) => used.has(u.id))) errors.push(`no ${kind} shot is used; use at least one of ${ofKind.map((u) => u.id).join(', ')}`);
+  }
   for (const [u, count] of used) if (['screen', 'picture'].includes(ids.get(u)?.shot) && count > 2) errors.push(`${ids.get(u).shot} ${u} is used ${count} times; at most 2`);
   const total = script.chapters.reduce((s, c) => s + wordCount(c.narration), 0);
   if (total < targetWords * 0.75 || total > targetWords * 1.15) errors.push(`the narration has ${total} words; it must be between ${Math.round(targetWords * 0.8)} and ${Math.round(targetWords * 1.1)}`);
@@ -180,6 +189,8 @@ Return one JSON object, nothing else:
 Rules:
 - ${Math.max(6, Math.round(durationSec / 14))} to ${maxChapters(durationSec)} chapters, ${targetWords} words of narration in total (about ${WORDS_PER_SEC} words a second). Each chapter 10 to 45 words.
 - ${usable.length <= maxChapters(durationSec) ? 'Use every shot listed above at least once.' : `There are more shots than chapters: choose the ${maxChapters(durationSec)} strongest and leave the rest out.`} A screen or picture at most twice. Put related shots next to each other.
+- Use at least one shot of every kind listed (diagram, screen, picture, particles, logo). A diagram shot explains how the product is built or how it works: narrate it in the order its parts are listed, naming each part, so the parts appear as they are said.
+- Tell it in this order: hook, what it is and who it is for, how it works or plays, how it is built, proof (facts), close on the name.
 - Start with the strongest opening (a particles or logo shot if there is one, otherwise the most striking picture, otherwise "title"). End on the product name.
 - A picture shot fills the screen: narrate what it shows, in the product's own voice, without inventing story details beyond the notes.
 - Say only what the notes and source texts support. Never write a number, name, customer or result that is not in them.
@@ -257,6 +268,26 @@ function spokenAfter(ch, k) {
   return m ? m[0] : '';
 }
 
+/**
+ * When each diagram step appears: at the first spoken word that names it (a word of 4+ letters from its labels),
+ * otherwise spread evenly. Times never go backwards, and the last step lands 1.5 s before the shot ends.
+ */
+export function stepTimes(steps, ch, start, end) {
+  if (!steps.length) return [];
+  const spoken = ch.words.map((w) => ({ t: ch.start + w.t, n: norm(w.w) }));
+  const first = start + 0.6;
+  const last = Math.max(first, end - 1.5);
+  const even = (i) => first + ((last - first) * i) / Math.max(1, steps.length - 1);
+  let floor = first;
+  return steps.map((s, i) => {
+    const names = new Set(s.labels.flatMap((l) => norm(l).split(' ')).filter((w) => w.length >= 4));
+    const hit = spoken.find((w) => w.t >= floor - 0.2 && names.has(w.n));
+    const at = Math.min(last, Math.max(floor, hit ? hit.t - 0.15 : even(i)));
+    floor = at + 0.25;
+    return { step: s.step, at: Math.round(at * 100) / 100 };
+  });
+}
+
 /** A quote for the screen: whole when short, otherwise cut at a word with an ellipsis. Table rows lose their bars. */
 export function screenQuote(text, maxWords = 24) {
   const clean = plain(text).replace(/\s*\/\s*/g, ' / ').replace(/^\/\s*|\s*\/$/g, '');
@@ -271,7 +302,7 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
   const byId = new Map(kit.components.map((c) => [c.id, c]));
   const events = [];
   const particles = [];
-  const assets = { images: {}, svgs: {}, points: {} };
+  const assets = { images: {}, svgs: {}, points: {}, diagrams: {} };
   const words = [];
   const last = chapters[chapters.length - 1];
   const durationSec = Math.round((last.start + last.duration + OUTRO) * 10) / 10;
@@ -327,6 +358,11 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
       assets.images[img] = `${collectJobId}/${c.screen.screenshot}`;
       events.push({ id, type: 'screen', start, end, image: img, scale: 1.5, from: 0, toFrac: 0.55, width: 0.64, y: 0.53 });
       if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.3, end, size: 46, y: 0.075, text: heading, reveal: 0.14, highlight: (shot.highlight ?? []).map(norm) });
+    } else if (c.kind === 'diagram' && c.designed) {
+      const did = `dia_${c.id}`;
+      assets.diagrams[did] = `${kitJobId}/${c.designed}`;
+      events.push({ id, type: 'designed', start, end, diagram: did, steps: stepTimes(c.design?.steps ?? [], ch, start, end) });
+      events.push({ id: `${id}h`, type: 'words', start: start + 0.3, end, size: 46, y: 0.06, text: heading ?? plain(c.title), reveal: 0.14 });
     } else if (c.kind === 'diagram') {
       const nodes = c.graph.nodes;
       const edges = c.graph.edges ?? [];

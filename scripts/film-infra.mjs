@@ -90,13 +90,14 @@ function readEnvKeys() {
   if (!existsSync(file)) throw new Error('.env not found');
   const found = [];
   for (const line of readFileSync(file, 'utf8').split(/\r?\n/)) {
-    const m = /^\s*(?:export\s+)?(KIRO_API_KEY\d*)\s*=(.*)$/.exec(line);
+    // any number of keys: KIRO_API_KEY, KIRO_API_KEY2, KIRO_API_KEY_3, ...
+    const m = /^\s*(?:export\s+)?KIRO_API_KEY_?(\d*)\s*=(.*)$/.exec(line);
     if (!m) continue;
     const value = m[2].trim().replace(/^["']|["']$/g, '');
-    if (value) found.push([m[1], value]);
+    if (value) found.push([Number(m[1] || 0), value]);
   }
-  found.sort((a, b) => Number(a[0].slice(13) || 0) - Number(b[0].slice(13) || 0));
-  return found.map(([, v]) => v);
+  found.sort((a, b) => a[0] - b[0]);
+  return [...new Set(found.map(([, v]) => v))];
 }
 
 function failureEvents() {
@@ -204,7 +205,7 @@ async function main() {
     const id = `probe-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const key = `${DATA_PREFIX}films/${id}/job.json`;
     const now = new Date().toISOString();
-    const job = { id, kind: 'probe', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { maxCredits: Number(flagValue('credits') ?? 3), burst: 5 }, events: [], usage: [] };
+    const job = { id, kind: 'probe', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { maxCredits: Number(flagValue('credits') ?? 8), burst: 5 }, events: [], usage: [] };
     const dir = mkdtempSync(path.join(os.tmpdir(), 'film-probe-'));
     const file = path.join(dir, 'job.json');
     writeFileSync(file, JSON.stringify(job));
@@ -325,7 +326,7 @@ async function main() {
     const token = getSecret(PARAM_TOKEN);
     const id = `kit-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const now = new Date().toISOString();
-    const job = { id, kind: 'kit', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { sourceJobId, maxCredits: Number(flagValue('credits') ?? 2) }, events: [], usage: [] };
+    const job = { id, kind: 'kit', status: 'queued', createdAt: now, updatedAt: now, ownerId: 'cli', input: { sourceJobId, maxCredits: Number(flagValue('credits') ?? 12) }, events: [], usage: [] };
     const dir = mkdtempSync(path.join(os.tmpdir(), 'film-kit-'));
     const file = path.join(dir, 'job.json');
     writeFileSync(file, JSON.stringify(job));
@@ -392,7 +393,7 @@ async function main() {
     const id = `film-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
     const now = new Date().toISOString();
     const voice = flagValue('voice');
-    const job = { id, kind: 'film', status: 'queued', stage: 'directing', createdAt: now, updatedAt: now, ownerId: 'cli', input: { kitJobId, sourceJobId: kitJobId, readJobs: [kitJobId, kitJob.input.sourceJobId], durationSec: Number(flagValue('duration') ?? 180), story: kitJob.input.story ?? {}, maxCredits: Number(flagValue('credits') ?? 3), ...(voice ? { voice } : {}) }, events: [{ at: now, message: `Film created by the CLI from kit ${kitJobId}.` }], usage: [] };
+    const job = { id, kind: 'film', status: 'queued', stage: 'directing', createdAt: now, updatedAt: now, ownerId: 'cli', input: { kitJobId, sourceJobId: kitJobId, readJobs: [kitJobId, kitJob.input.sourceJobId], durationSec: Number(flagValue('duration') ?? 180), story: kitJob.input.story ?? {}, maxCredits: Number(flagValue('credits') ?? 8), ...(voice ? { voice } : {}) }, events: [{ at: now, message: `Film created by the CLI from kit ${kitJobId}.` }], usage: [] };
     writeFileSync(file, JSON.stringify(job));
     aws(['s3', 'cp', file, `s3://${DATA_BUCKET}/${DATA_PREFIX}films/${id}/job.json`, '--only-show-errors', '--content-type', 'application/json'], { json: false });
     const started = Date.now();

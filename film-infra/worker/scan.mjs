@@ -228,7 +228,10 @@ function scanMermaid(files, texts) {
     const re = /```mermaid[^\n]*\n([\s\S]*?)```/g;
     for (let m; (m = re.exec(text)) && out.length < 30; ) {
       const parsed = parseMermaid(m[1]);
-      out.push({ file: f.path, line: lineOf(text, m.index), ...parsed, raw: parsed.parsed ? undefined : short(m[1], 1500) });
+      // the raw block and the heading above it go to the diagram artist, which redraws any Mermaid type
+      const before = text.slice(0, m.index);
+      const heading = [...before.matchAll(/^#{1,4}\s+(.+)$/gm)].pop()?.[1]?.trim() ?? null;
+      out.push({ file: f.path, line: lineOf(text, m.index), heading: heading ? short(heading, 120) : null, ...parsed, raw: short(m[1], 4000) });
     }
   }
   return out;

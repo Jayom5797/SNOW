@@ -12,6 +12,9 @@ const kit = JSON.parse(readFileSync(path.join(dir, 'kit.json'), 'utf8'));
 if (!kit.components.some((c) => c.kind === 'picture')) {
   kit.components.push({ id: 'r1', kind: 'picture', title: 'blood moon', why: 'Picture in the repository', score: 7, by: 'code', status: 'ready', seen: 'A ship under a red moon', picture: { ref: 'r1', file: 'Documents/gallery/08-blood-moon.png', upload: 'repo-images/r01.png', width: 1920, height: 1080 } });
 }
+// a stand-in designed diagram on the first diagram, so the designed path is built too
+const firstDiagram = kit.components.find((c) => c.kind === 'diagram');
+if (firstDiagram && !firstDiagram.designed) Object.assign(firstDiagram, { designed: `kit/data/${firstDiagram.id}.diagram.json`, design: { type: 'architecture', steps: [{ step: 1, labels: ['Keyboard'] }, { step: 2, labels: ['battle runner'] }] } });
 const { usable, grounding } = shotMenu(kit, null);
 console.log(`shots: ${usable.map((u) => `${u.id}:${u.shot}`).join(' ')}`);
 

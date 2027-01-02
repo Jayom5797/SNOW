@@ -1,0 +1,2 @@
+https://github.com/cathrynlavery/diagram-design at commit d11bed3ec1e1da14d7c35999b493090a4f28f69a (MIT, see LICENSE).
+Copied references only; nothing here is run.
