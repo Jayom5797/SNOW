@@ -7,6 +7,7 @@ import { AppHeader } from '@/components/layout/app-header';
 import { Clouds } from '@/components/snow/clouds';
 import { LegacyFooter } from '@/components/snow/legacy-footer';
 import { SkyFlight } from '@/components/snow/sky-flight';
+import { FILM_MAKER_PATH } from '@/lib/film/routes';
 import { formatTimecode } from '@/lib/utils';
 
 interface GalleryItem {
@@ -118,6 +119,9 @@ export default function LandingPage() {
             aria-label="Project links"
             className="relative z-10 mt-8 flex flex-wrap items-center justify-center gap-3 px-6"
           >
+            <Link href={FILM_MAKER_PATH} className="btn-sm button-cream whitespace-nowrap">
+              <span className="relative">Film Maker</span>
+            </Link>
             <a
               href="https://github.com/Utsav-Singh-35/SNOW"
               target="_blank"

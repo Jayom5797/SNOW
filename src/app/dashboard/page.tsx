@@ -7,6 +7,7 @@ import {
   Code2,
   Download,
   Eye,
+  Film,
   Globe,
   Lock,
   Play,
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 import { AppHeader } from '@/components/layout/app-header';
 import { AuthGate } from '@/components/layout/auth-gate';
+import { FILM_MAKER_PATH } from '@/lib/film/routes';
 import { formatTimecode } from '@/lib/utils';
 
 interface DashboardJob {
@@ -119,6 +121,12 @@ export default function DashboardPage() {
               className="inline-flex items-center gap-2 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-4 py-2 text-sm font-medium"
             >
               <Code2 className="h-4 w-4 text-[var(--accent)]" /> Snow Studio Editor
+            </Link>
+            <Link
+              href={FILM_MAKER_PATH}
+              className="inline-flex items-center gap-2 rounded-lg border border-[var(--accent)] bg-[var(--surface)] px-4 py-2 text-sm font-semibold"
+            >
+              <Film className="h-4 w-4 text-[var(--accent)]" /> Film Maker
             </Link>
           </div>
         </div>
