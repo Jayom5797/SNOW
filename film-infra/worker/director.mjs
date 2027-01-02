@@ -9,7 +9,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
-import { extractJson, runKiro } from './kiro.mjs';
+import { extractJson, keyStatus, runKiro } from './kiro.mjs';
 import { labelOf } from './scan.mjs';
 import { designDiagrams, designScenes } from './studio.mjs';
 
@@ -596,5 +596,6 @@ export async function runDirector({ job, keys, report, uploadUrls, downloadUrls 
     const res = await fetch(u.url, { method: 'PUT', headers: { 'content-type': u.contentType }, body: readFileSync(path.join(work, u.name)), signal: AbortSignal.timeout(120_000) });
     if (!res.ok) throw new Error(`upload of ${u.name} answered ${res.status}`);
   }
+  await event(`director: Kiro keys set aside: ${keyStatus(keys).setAside} of ${keyStatus(keys).total}, credits used ${Math.round(credits * 100) / 100}`);
   return { durationSec: timeline.durationSec, chapters: chapters.length, words: timeline.words.length, voice, credits: Math.round(credits * 1000) / 1000, script: { title: script.title, tagline: script.tagline } };
 }

@@ -10,7 +10,7 @@ import { unzipSync } from 'fflate';
 import { chromium } from 'playwright-core';
 import { z } from 'zod';
 import { runDecoder } from './decode.mjs';
-import { extractJson, runKiro } from './kiro.mjs';
+import { extractJson, keyStatus, runKiro } from './kiro.mjs';
 
 const MODEL_KIT = 'claude-sonnet-5.5';
 const MODEL_LOOK = 'claude-haiku-5.5';
@@ -566,7 +566,7 @@ ${shapes.map((s) => `${s.id}: ${path.join(work, `${s.id}.png`)} (${s.title})`).j
         if (!res.ok) throw new Error(`upload of ${b.name} answered ${res.status}`);
       }
     }
-    await event(`kit: ${result.components.filter((c) => c.status === 'ready').length} ready, ${result.components.filter((c) => c.status === 'failed').length} failed, ${result.credits} credits`);
+    await event(`kit: ${result.components.filter((c) => c.status === 'ready').length} ready, ${result.components.filter((c) => c.status === 'failed').length} failed, ${result.credits} credits; Kiro keys set aside: ${keyStatus(keys).setAside} of ${keyStatus(keys).total}`);
     return {
       components: result.components.map((c) => ({ id: c.id, kind: c.kind, title: c.title, score: c.score, status: c.status, by: c.by, error: c.error ?? null, stats: c.stats ?? null, look: c.look ?? null, emptyState: c.emptyState ?? null })),
       summary: result.summary,
