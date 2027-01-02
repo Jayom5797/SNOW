@@ -242,9 +242,16 @@ Reply with exactly two fenced blocks and nothing else:
 \`\`\``;
 }
 
-function parseScene(text) {
-  const meta = extractJson(String(text ?? '').split(/```js/)[0]) ?? {};
-  const m = /```(?:js|javascript)\s*([\s\S]*?)```/.exec(String(text ?? ''));
+/**
+ * The skill id and the code from a reply of two fenced blocks. "```js" must not match the start of "```json": that
+ * took the JSON as code in the first Ghostlight film (every scene refused with "Unexpected token ':'" or an empty block).
+ */
+export function parseScene(text) {
+  const s = String(text ?? '');
+  const codeFence = /```(?:javascript|js)(?![A-Za-z])[^\n]*\n([\s\S]*?)```/;
+  const m = codeFence.exec(s);
+  const before = m ? s.slice(0, m.index) : s;
+  const meta = extractJson(before) ?? {};
   return { meta, code: m ? m[1].trim() : null };
 }
 

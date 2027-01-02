@@ -6,7 +6,14 @@ import { fileURLToPath } from 'node:url';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 process.env.SNOW_SKILLS_DIR = path.join(here, '..', '..', 'snow-skills', 'Snow-PrePeoduction');
-const { codeProblems, diagramsToDesign, frameProblems, layoutsFor, skillCandidates } = await import('./studio.mjs');
+const { codeProblems, diagramsToDesign, frameProblems, layoutsFor, parseScene, skillCandidates } = await import('./studio.mjs');
+
+// the reply: a json block then a js block; "```js" must not match "```json"
+const f3 = '```';
+const reply = `${f3}json\n{"skill":"snow-lemo-countdown"}\n${f3}\n${f3}js\n// the body\ns.text(s.data.heading, 100, 100, {});\n${f3}`;
+assert.deepEqual(parseScene(reply), { meta: { skill: 'snow-lemo-countdown' }, code: '// the body\ns.text(s.data.heading, 100, 100, {});' });
+assert.equal(parseScene(`${f3}json\n{"skill":"x"}\n${f3}`).code, null, 'no js block means no code');
+assert.equal(parseScene(`${f3}javascript\nctx.save();\n${f3}`).code, 'ctx.save();');
 
 // code that reaches outside the toolbox is refused, comments and strings do not count
 const good = `// draw this scene
