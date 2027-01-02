@@ -82,7 +82,10 @@ export function defaultChoice(kit) {
 export function shotMenu(kit, chosenIds) {
   const chosen = new Set(chosenIds?.length ? chosenIds : defaultChoice(kit));
   const usable = [];
+  // once the artist has designed any diagram, the undesigned ones stay out (their plain drawing looked broken next to them)
+  const anyDesigned = kit.components.some((c) => c.kind === 'diagram' && c.designed);
   for (const c of kit.components) {
+    if (anyDesigned && c.kind === 'diagram' && !c.designed) continue;
     if (!chosen.has(c.id) || c.status !== 'ready') continue;
     const base = { id: c.id, title: plain(c.title), why: plain(c.why) };
     if (c.kind === 'screen' && c.screen?.screenshot) usable.push({ ...base, shot: 'screen', seen: plain(c.seen).slice(0, 400) });
@@ -147,6 +150,10 @@ export function checkScript(script, { usable, grounding, targetWords, mustSay, d
   const room = durationSec ? maxChapters(durationSec) : Infinity;
   if (usable.length <= room) for (const u of unused) errors.push(`component ${u.id} (${u.title}) was chosen by the user but is not used`);
   else if (used.size < Math.min(usable.length, room) * 0.7) errors.push(`only ${used.size} different shots are used; use at least ${Math.ceil(room * 0.7)} of the listed shots`);
+  // diagrams explain; they do not carry the film. At most about a third of the chapters (8 of 15 in one Ghostlight film)
+  const diagramShots = script.chapters.filter((c) => ids.get(c.shot.use)?.shot === 'diagram').length;
+  const diagramRoom = Math.max(1, Math.round(script.chapters.length * 0.3));
+  if (diagramShots > diagramRoom) errors.push(`${diagramShots} chapters show a diagram; use at most ${diagramRoom} and show pictures, screens and facts in the others`);
   // every kind of material the kit has gets at least one shot: a film without its diagram is what made FindMyDeal basic
   for (const kind of ['diagram', 'screen', 'picture', 'particles', 'logo']) {
     const ofKind = usable.filter((u) => u.shot === kind);
@@ -353,17 +360,17 @@ export function buildTimeline({ kit, kitJobId, collectJobId, script, chapters, p
       ];
       const [z0, z1, fx, fy] = moves[i % moves.length];
       events.push({ id, type: 'still', start, end, image: img, zoomFrom: z0, zoomTo: z1, focusX: fx, focusY: fy });
-      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.5, end, size: 58, y: 0.12, x: 0.07, align: 'left', text: heading, reveal: 0.14, shadow: true, highlight: (shot.highlight ?? []).map(norm) });
+      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.75, end: end - 0.3, size: 58, y: 0.12, x: 0.07, align: 'left', text: heading, reveal: 0.14, shadow: true, highlight: (shot.highlight ?? []).map(norm) });
     } else if (c.kind === 'screen') {
       const img = `screen_${c.id}`;
       assets.images[img] = `${collectJobId}/${c.screen.screenshot}`;
       events.push({ id, type: 'screen', start, end, image: img, scale: 1.5, from: 0, toFrac: 0.55, width: 0.64, y: 0.53 });
-      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.3, end, size: 46, y: 0.075, text: heading, reveal: 0.14, highlight: (shot.highlight ?? []).map(norm) });
+      if (heading) events.push({ id: `${id}h`, type: 'words', start: start + 0.75, end: end - 0.3, size: 46, y: 0.075, text: heading, reveal: 0.14, highlight: (shot.highlight ?? []).map(norm) });
     } else if (c.kind === 'diagram' && c.designed) {
       const did = `dia_${c.id}`;
       assets.diagrams[did] = `${kitJobId}/${c.designed}`;
       events.push({ id, type: 'designed', start, end, diagram: did, steps: stepTimes(c.design?.steps ?? [], ch, start, end) });
-      events.push({ id: `${id}h`, type: 'words', start: start + 0.3, end, size: 46, y: 0.06, text: heading ?? plain(c.title), reveal: 0.14 });
+      events.push({ id: `${id}h`, type: 'words', start: start + 0.75, end: end - 0.3, size: 46, y: 0.06, text: heading ?? plain(c.title), reveal: 0.14 });
     } else if (c.kind === 'diagram') {
       const nodes = c.graph.nodes;
       const edges = c.graph.edges ?? [];
