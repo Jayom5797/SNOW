@@ -346,7 +346,8 @@ export async function designScenes({ chapters, keys, work, palette, product, onU
           const page = await context.newPage();
           try {
             await page.setContent(TRIAL_PAGE(engine));
-            const moments = [0.9, chapter.duration * 0.5, Math.max(1, chapter.duration - 0.2)];
+            // the last moment is before the scene's 0.5 s fade-out: sampled inside it, every held title looked unreadable
+            const moments = [0.9, chapter.duration * 0.5, Math.max(1, chapter.duration - 0.75)];
             result = await Promise.race([
               page.evaluate(([c, d, pal, dur, m, pics]) => window.trial(c, d, pal, dur, m, pics), [code, chapter.data, palette, chapter.duration, moments, chapter.pictures ?? []]),
               new Promise((resolve) => setTimeout(() => resolve({ error: 'the scene did not finish drawing in 8 s (a loop that never ends?)' }), 8000)),
