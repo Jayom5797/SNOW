@@ -130,7 +130,7 @@ async function main() {
     const subnets = aws(['ec2', 'describe-subnets', '--filters', `Name=vpc-id,Values=${vpc}`, 'Name=default-for-az,Values=true']).Subnets.filter((s) => s.MapPublicIpOnLaunch).map((s) => s.SubnetId);
     if (!subnets.length) throw new Error('No public subnets in the default VPC.');
     console.log(`default VPC ${vpc}, ${subnets.length} public subnets`);
-    const r = spawnSync('aws', ['cloudformation', 'deploy', '--region', REGION, '--stack-name', STACK, '--template-file', path.join(ROOT, 'film-infra', 'template.yaml'), '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--parameter-overrides', `VpcId=${vpc}`, `SubnetIds=${subnets.join(',')}`, 'MaxRunningTasks=12', '--tags', ...Object.entries(TAGS).map(([k, v]) => `${k}=${v}`)], { encoding: 'utf8', env: { ...process.env, AWS_PAGER: '' } });
+    const r = spawnSync('aws', ['cloudformation', 'deploy', '--region', REGION, '--stack-name', STACK, '--template-file', path.join(ROOT, 'film-infra', 'template.yaml'), '--capabilities', 'CAPABILITY_IAM', '--no-fail-on-empty-changeset', '--parameter-overrides', `VpcId=${vpc}`, `SubnetIds=${subnets.join(',')}`, 'MaxRunningTasks=12', 'WorkerCpu=2048', 'WorkerMemory=8192', '--tags', ...Object.entries(TAGS).map(([k, v]) => `${k}=${v}`)], { encoding: 'utf8', env: { ...process.env, AWS_PAGER: '' } });
     console.log((r.stdout || '').trim());
     if (r.status !== 0) {
       console.error((r.stderr || '').trim().slice(0, 1200));
