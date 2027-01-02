@@ -24,6 +24,8 @@ export interface FilmRenderPart extends FilmSegment {
 export interface FilmStory {
   origin?: string;
   aha?: string;
+  /** Everything the maker wants Snow to know, in one field. Text in double quotes is said word for word. */
+  notes?: string;
   mustSay?: string;
   oneImage?: string;
   missed?: string;

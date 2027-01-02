@@ -48,12 +48,14 @@ export const plain = (s) =>
     .trim();
 export const numbersIn = (s) => (String(s).match(/\d[\d,.]*/g) ?? []).map((n) => n.replace(/[,.]+$/, '').replace(/,/g, ''));
 /** The maker's must-say items: one per line. */
-export const mustSayLines = (story) =>
-  String(story?.mustSay ?? '')
-    .split('\n')
+export const mustSayLines = (story) => {
+  // the older form had its own field (one item per line); the single notes field marks them with double quotes
+  const quoted = [...String(story?.notes ?? '').matchAll(/["“”]([^"“”\n]{2,120})["“”]/g)].map((m) => m[1]);
+  return [...String(story?.mustSay ?? '').split('\n'), ...quoted]
     .map(plain)
     .filter((l) => l.length >= 2)
     .slice(0, 5);
+};
 const wordCount = (s) => plain(s).split(/\s+/).filter(Boolean).length;
 const norm = (s) => plain(s).toLowerCase().replace(/[^\p{L}\p{N} ]/gu, '').replace(/\s+/g, ' ').trim();
 
@@ -156,7 +158,7 @@ function scriptPrompt({ kit, usable, story, durationSec, targetWords }) {
   const lines = usable.map((u) => `- ${u.id} [${u.shot}] ${u.title}. ${u.why}${u.seen ? ` On screen: ${u.seen}` : ''}${u.quote ? ` Source text: "${u.quote}"` : ''}${u.nodes ? ` Boxes: ${u.nodes.join('; ')}` : ''}`);
   const storyLines = Object.entries(story ?? {})
     .filter(([, v]) => typeof v === 'string' && v.trim())
-    .map(([k, v]) => `- ${k}: ${plain(v).slice(0, 700)}`);
+    .map(([k, v]) => `- ${k}: ${plain(v).slice(0, k === 'notes' ? 3000 : 700)}`);
   const features = (kit.summary?.features ?? []).map((f) => `- ${plain(f.text)}`);
   return `You are writing the narration for a ${durationSec}-second launch video of a product (an app, a tool or a game). A voice will read it; the screen shows one shot per chapter.
 

@@ -33,6 +33,7 @@ const total = chapters.reduce((s, c) => s + c.narration.split(' ').length, 0);
 // the checks catch a made-up number, a missing must-say line and an unknown id
 assert.deepEqual(numbersIn('from 69 to 84, and 1,200 users.'), ['69', '84', '1200']);
 assert.deepEqual(mustSayLines({ mustSay: 'AWS Hackathon\n\n  Built in 30 days ' }), ['AWS Hackathon', 'Built in 30 days']);
+assert.deepEqual(mustSayLines({ notes: 'Made for “Kiroween 2026” by a team of two. Say "You run your business. We find your deal."' }), ['Kiroween 2026', 'You run your business. We find your deal.']);
 const ctx = { usable, grounding, targetWords: total, mustSay: ['never invented'] };
 const bad = structuredClone(script);
 bad.chapters[0].narration += ' It has 4000 users.';

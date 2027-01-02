@@ -16,7 +16,8 @@ const Body = z.object({
   ref: z.string().trim().regex(/^[A-Za-z0-9._/-]{0,120}$/, 'The branch name is not valid.').optional(),
   liveUrl: z.string().trim().max(300).optional(),
   durationSec: z.number().int().min(30).max(180).default(60),
-  story: z.object({ origin: text(4000), aha: text(3000), mustSay: text(600), oneImage: text(600), missed: text(1500) }).optional(),
+  // notes: the one field on /film/new. The older separate fields are still accepted.
+  story: z.object({ notes: text(6000), origin: text(4000), aha: text(3000), mustSay: text(600), oneImage: text(600), missed: text(1500) }).optional(),
 });
 
 /**

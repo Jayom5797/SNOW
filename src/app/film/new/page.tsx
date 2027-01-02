@@ -41,12 +41,8 @@ interface KitView {
   credits: number;
 }
 
-const QUESTIONS: Array<{ key: 'origin' | 'aha' | 'mustSay' | 'oneImage'; title: string; help: string; rows: number }> = [
-  { key: 'origin', title: 'How did the product start?', help: 'The origin story, in your own words. It is used as written, never invented.', rows: 4 },
-  { key: 'aha', title: 'The aha moments', help: 'One or two moments that changed how you saw the problem.', rows: 3 },
-  { key: 'mustSay', title: 'Must be said, word for word', help: 'For example a competition name. One item per line.', rows: 2 },
-  { key: 'oneImage', title: 'The one image you want to see', help: 'Optional. For example "the logo forming from particles".', rows: 2 },
-];
+const NOTES_HINT =
+  'Anything that helps Snow tell your story: how the product started, the problem it solves and for whom, the moment it clicked, what makes it different, results you can point to, the event or competition it is for, and the one shot you would love to see. Put anything that must be said word for word in double quotes, for example "Kiroween 2026". Snow uses your words as written and never invents story details.';
 
 async function readJson<T>(res: Response): Promise<T> {
   const data = (await res.json().catch(() => ({}))) as T & { error?: string };
@@ -200,14 +196,10 @@ export default function NewFilmPage() {
               <input id="len" type="range" min={30} max={180} step={10} value={durationSec} onChange={(e) => setDurationSec(Number(e.target.value))} className="w-full" />
             </div>
           </div>
-          <div className="grid gap-4 md:grid-cols-2">
-            {QUESTIONS.map((q) => (
-              <div key={q.key}>
-                <label className={label} htmlFor={q.key}>{q.title}</label>
-                <textarea id={q.key} className={field} rows={q.rows} value={story[q.key] ?? ''} onChange={(e) => setStory({ ...story, [q.key]: e.target.value })} />
-                <p className={hint}>{q.help}</p>
-              </div>
-            ))}
+          <div>
+            <label className={label} htmlFor="notes">About your product (optional)</label>
+            <textarea id="notes" className={field} rows={6} maxLength={6000} placeholder={NOTES_HINT} value={story.notes ?? ''} onChange={(e) => setStory({ ...story, notes: e.target.value })} />
+            <p className={hint}>Use quotes for exact words, for example &quot;Kiroween 2026&quot;. Everything else is optional.</p>
           </div>
           <button type="button" className={primary} disabled={!repoUrl || running} onClick={() => void start()}>
             {running ? 'Working...' : 'Find my material'}
